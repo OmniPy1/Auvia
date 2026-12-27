@@ -15,7 +15,8 @@ class PdfReaderTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val file = File.createTempFile("page-", ".pdf", context.cacheDir)
         try {
-            PdfDocument().use { pdf ->
+            val pdf = PdfDocument()
+            try {
                 listOf("FIRST PAGE", "HELLO WORLD").forEachIndexed { index, text ->
                     val page = pdf.startPage(PdfDocument.PageInfo.Builder(1024, 360, index + 1).create())
                     page.canvas.drawColor(Color.WHITE)
@@ -27,7 +28,7 @@ class PdfReaderTest {
                     pdf.finishPage(page)
                 }
                 file.outputStream().use { pdf.writeTo(it) }
-            }
+            } finally { pdf.close() }
             fun read(page: Int) = readPdfPage(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY), page)
             val content = read(2)
             assertEquals(2, content.pages)

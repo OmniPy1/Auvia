@@ -38,11 +38,16 @@ private fun price(value: Any?): BigDecimal? {
 internal fun catalog(raw: String): List<Offer> {
     val rows = JSONObject(raw).getJSONArray("data")
     require(rows.length() <= 5000)
-    val valid = Regex("[a-zA-Z0-9._:/-]{1,128}")
+    val valid = Regex("[a-zA-Z0-9._:/~-]{1,128}")
     return (0 until rows.length()).mapNotNull { i ->
         val row = rows.optJSONObject(i) ?: return@mapNotNull null
         val id = row.opt("id") as? String ?: return@mapNotNull null
         if (!valid.matches(id) || id.startsWith("openrouter/auto")) return@mapNotNull null
+        if (id.endsWith(":batch")) return@mapNotNull null
+        val endpoints = row.optJSONArray("endpoints")
+        if (endpoints != null && (0 until endpoints.length()).none {
+                endpoints.optString(it) == Route.ROUTER.chatPath
+            }) return@mapNotNull null
         val arch = row.optJSONObject("architecture") ?: return@mapNotNull null
         for (key in listOf("input_modalities","output_modalities")) {
             val modes = arch.optJSONArray(key) ?: return@mapNotNull null
@@ -91,6 +96,14 @@ internal fun RouterMarket(vm: AuviaModel) {
     }
     Text("Load the public text catalog without your key or draft. Rates and availability can change. The provider’s terms and limits apply.")
     Button(enabled = enabled, onClick = vm::discover) { Text(if (vm.listing) "Loading…" else "Refresh catalog") }
+    if (vm.hasKey) {
+        OutlinedButton(enabled = enabled, onClick = { vm.discoverForAccount() }) { Text("Check my account’s models") }
+        Text("Sends the saved key to OpenRouter to filter by account preferences and privacy rules. No prompt is sent. Quotas and runtime availability can still change.", style = MaterialTheme.typography.bodySmall)
+    }
+    if (vm.offers.isNotEmpty()) {
+        val freeCount = vm.offers.count { it.free }
+        Text((if (vm.accountCatalog) "Account" else "Public") + " · " + freeCount + " free · " + (vm.offers.size - freeCount) + " paid · chat candidates")
+    }
     val auto = vm.offers.find { it.id == "openrouter/free" && it.free }
     if (auto != null) {
         OutlinedButton(enabled = enabled, onClick = {

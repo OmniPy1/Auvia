@@ -50,6 +50,8 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
             try {
                 vault.write(value)
                 hasKey = value.isNotEmpty()
+                if (accountCatalog) offers = emptyList()
+                accountCatalog = false
                 notice = if (hasKey) "Key saved. Access is checked on an approved request." else "Key removed from this device."
             } catch (_: Exception) {
                 notice = "Could not change the saved key."
@@ -220,7 +222,13 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         dismiss()
     }
 
-    fun discover() {
+    internal var accountCatalog by mutableStateOf(false)
+        private set
+    fun discover() = discoverModels(false)
+    fun discoverForAccount() {
+        if (!keyBusy && hasKey && state.provider == Route.ROUTER) discoverModels(true)
+    }
+    private fun discoverModels(forAccount: Boolean) {
         if (busy || listing || localOnly) return
         if (state.provider == Route.WEBUI && !webReady) { notice = "Enter the Open WebUI session key."; return }
         val host = origin.trim().trimEnd('/')
@@ -233,7 +241,8 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 if (state.provider == Route.ROUTER) {
-                    offers = engines.market()
+                    offers = engines.market(if (forAccount) requireNotNull(vault.read()) else null)
+                    accountCatalog = forAccount
                     notice = if (offers.isEmpty()) "No compatible priced text models found." else ""
                     return@launch
                 }
@@ -246,7 +255,8 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                notice = if (state.provider == Route.ROUTER) "Can’t load OpenRouter’s public catalog. Check your connection and retry."
+                notice = if (forAccount) "Could not load account models. Check OpenRouter access and your key."
+                    else if (state.provider == Route.ROUTER) "Can’t load OpenRouter’s public catalog. Check your connection and retry."
                     else "Couldn’t list models. Check the server address, certificate and access to " + state.provider.catalogPath
             } finally { listing = false }
         }

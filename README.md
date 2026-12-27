@@ -8,15 +8,15 @@ Intelligence without boundaries.
 
 Auvia is a native Android project for choosing models, managing personal knowledge, creating across media and supervising delegated tasks. A user should always know which account will act, what data will leave the device and how to stop the work.
 
-**Private Android preview · Development in progress**
+**Private Android candidate 0.7.0 · Development in progress**
 
-The [planning baseline](https://github.com/OmniPy1/Auvia/tree/1189d83f478b6c3fc5e3a26b155f6571c6d9d6ed) predates implementation. The specifications below describe the full target. See [preview coverage](PREVIEW.md) for the current subset, build instructions and limitations.
+The [planning baseline](https://github.com/OmniPy1/Auvia/tree/1189d83f478b6c3fc5e3a26b155f6571c6d9d6ed) predates implementation. The specifications below describe the full target. See [installation and feature coverage](PREVIEW.md) and the [model, voice and file guide](MODEL-GUIDE.md) before using private data.
 
 | Start here | What to review |
 | --- | --- |
 | [Interface reference](planning/INTERFACE-REFERENCES.md) | Chat, voice, navigation and settings design intent from the private screenshots |
 | [Remaining delivery work](planning/DELIVERY.md) and [expanded audit](planning/DIRECTIVE-AUDIT.md) | Current gaps, priority order and evidence needed across all 29 sections |
-| [Build and validation record](planning/VERIFICATION.md) | Tested preview, checksums and outstanding checks |
+| [Build and validation record](planning/VERIFICATION.md) | Build outcomes, checksums and outstanding checks |
 | [Master blueprint](docs/MASTER-BLUEPRINT.md) | Scope, decision rules and complete reading map |
 | [Product vision](docs/PRODUCT-VISION.md) and [feature inventory](docs/COMPLETE-FEATURE-INVENTORY.md) | 72 outcomes and subsystem specifications |
 | [System architecture](docs/SYSTEM-ARCHITECTURE.md) | State ownership and six architecture views |

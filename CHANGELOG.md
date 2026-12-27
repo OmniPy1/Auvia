@@ -1,5 +1,9 @@
 # Change history
 
+## 2026-12-27 · 0.7.0 private candidate
+
+Added projects, workspace search, a command center, six text studios, named themes and higher contrast. Added OpenRouter catalog filtering, pricing and key controls, llama.cpp and Open WebUI server connections, model instructions and voice choices. Chat can review arbitrary file excerpts, browse ZIP entries, read PDF pages and submit a whole file to a configured Open WebUI server. The private candidate uses a separate app ID and disposable key. See the [setup guide](MODEL-GUIDE.md), [installation notes](PREVIEW.md) and [test evidence](planning/VERIFICATION.md).
+
 ## 2026-12-27 · 0.6.0 private preview
 
 Added Photos and Camera to the chat tool sheet for bundled Latin text recognition. A review dialog checks the destination, draft and length before inserting edited text. Camera capture uses a narrowly scoped file provider. See [scan details](PREVIEW.md).

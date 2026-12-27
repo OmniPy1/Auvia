@@ -28,6 +28,16 @@ class MarketTest {
         assertTrue(entries.matching(Tier.PAID,"",Listing.TAGGED).isEmpty())
         assertTrue(taggedModel("dolphin-llama3:8b"))
     }
+    @Test fun aliasNamesWorkWhileNonChatAndBatchRowsAreExcluded() {
+        val alias = "~org/fast-latest:free"
+        val batch = row("org/generation:batch","1")
+        val other = row("org/background","1").replaceFirst("{","{\"endpoints\":[\"/api/v1/embeddings\"],")
+        val found = catalog("""{"data":[${row(alias,"0")},$batch,$other]}""")
+        assertEquals(alias, found.single().id)
+        val request = Request(Route.ROUTER,ROUTER_HOST,alias,"Hello")
+        assertTrue(request.authorized(false,request))
+        assertNotNull(speakerKey(Route.ROUTER, ROUTER_HOST,alias))
+    }
     @Test fun informationAndModelSettingsRoundTrip() {
         val info = serverDescriptions("""{"models":[{"name":"one","details":{"family":"test","parameter_size":"3B","quantization_level":"Q4"}}]}""", Route.OLLAMA)
         assertEquals("test · 3B · Q4",info["one"])

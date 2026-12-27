@@ -19,7 +19,7 @@ data class Request(val route: Route, val origin: String, val model: String, val 
         if (route == Route.DEVICE) return true
         if (route == Route.ROUTER && origin != ROUTER_HOST) return false
         return !localOnly && approved == this && validOrigin(origin) &&
-            model.matches(Regex("[a-zA-Z0-9._:/-]{1,128}"))
+            model.matches(Regex("[a-zA-Z0-9._:/~-]{1,128}"))
     }
 }
 

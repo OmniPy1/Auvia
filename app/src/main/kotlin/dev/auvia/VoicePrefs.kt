@@ -18,7 +18,7 @@ data class VoiceOutput(val id: String, val speed: Int, val pitch: Int) {
 // No credentials, endpoint strings or model names enter the voice preferences.
 internal fun speakerKey(route: Route, host: String, model: String): String? {
     if (route == Route.DEVICE) return "device"
-    if (!validOrigin(host) || host.length > 256 || !model.matches(Regex("[a-zA-Z0-9._:/-]{1,128}"))) return null
+    if (!validOrigin(host) || host.length > 256 || !model.matches(Regex("[a-zA-Z0-9._:/~-]{1,128}"))) return null
     val binding = listOf(route.name, host.lowercase(Locale.ROOT), model).joinToString("\n")
     return MessageDigest.getInstance("SHA-256").digest(binding.toByteArray())
         .joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }

@@ -1,4 +1,4 @@
-# Auvia · private Android preview 0.6.0
+# Auvia · private Android candidate 0.7.0
 
 **Development in progress** · [Build evidence](planning/VERIFICATION.md) · [Remaining milestones](planning/DELIVERY.md) · [Full directive](planning/DIRECTIVE-AUDIT.md)
 
@@ -6,13 +6,20 @@ The table describes source behavior. For executed checks and limitations, use th
 
 ## Install and build
 
-Download Auvia-debug from the [private workflow](https://github.com/OmniPy1/Auvia/actions/workflows/android.yml) for the verified source commit. The artifact expires after seven days. Check SHA256SUMS before installing the extracted APK. The package is `dev.auvia.debug`, minimum API 26, target API 35. The temporary debug certificate can differ between runs. Export important data first. Uninstalling erases local data, including credentials. Earlier versions have fewer export options. Keep an existing installation if you cannot preserve your work.
+Download **Auvia-candidate** from the [private workflow](https://github.com/OmniPy1/Auvia/actions/workflows/android.yml) for the verified source commit. The archive expires after seven days. Check both files against SHA256SUMS. The app uses the release build type, package `dev.auvia.candidate`, minimum API 26, target 35. It installs beside the former `dev.auvia.debug`. Look for the version under **Studio → System**. Use different synthetic drafts to identify the two installs.
 
-Use JDK 17, Gradle 8.11.1, Android SDK 35 and build tools 35.0.0. From the project root run `gradle :core:test :app:testDebugUnitTest :app:assembleDebug :app:debugInventory :app:lintDebug`. With a test device connected run `gradle :app:connectedDebugAndroidTest`. CI pins Gradle and runs an API 35 emulator. There is no checked-in wrapper binary. The debug runtime inventory includes resolved dependencies, available artifact hashes and direct license labels. Review missing licenses and transitive terms separately.
+**Protect your work.** Keep the previous install. Use **Studio → System → Backups** there and import the encrypted copy here. Verify regular conversations, drafts and notes before removing anything. Credentials, profile, settings, skills and saved themes do not transfer with text backups. Use Appearance Studio’s separate file transfer for individual themes. Each CI run generates a disposable candidate key. Another candidate signed with a different key cannot update this install in place. Uninstalling erases local data.
+
+Use JDK 17, Gradle 8.11.1, Android SDK 35 and build tools 35.0.0. From the project root run `gradle :core:test :app:testDebugUnitTest :app:assembleDebug :app:debugInventory :app:lintDebug`. With a test device connected run `gradle :app:connectedDebugAndroidTest`. The private CI job uses the corresponding Release tasks, the candidate property, signature checks and an API 35 emulator. There is no checked-in wrapper binary. The runtime inventory includes resolved dependencies, available artifact hashes and direct license labels. Review missing licenses and transitive terms separately.
+
+### Signing paths
+
+- **Private evaluation** · CI runs only for private repositories and supplies `-PauviaCandidate=true` via a Gradle environment property. A single temporary certificate signs both the release APK and its test application. Publication of the artifact requires passing assembly, tests, lint, manifest and signature checks. The key is removed before artifact upload.
+- **Owner release** · For an eventual private installation with update continuity, use a controlled, backed-up signing key outside the repository. Set `AUVIA_RELEASE_STORE` to its absolute path and provide `AUVIA_RELEASE_STORE_PASSWORD`, `AUVIA_RELEASE_ALIAS` and `AUVIA_RELEASE_KEY_PASSWORD` through a private build environment. Leave the candidate property unset. Build with `gradle :app:assembleRelease` and verify the expected certificate and package `dev.auvia`. With no owner store this path produces an unsigned APK. This path and upgrade compatibility still need verification. Never put a key, password or store in a commit or chat.
 
 ## First session
 
-1. Open **Studio → AI tools → Models** and check Gemini Nano availability. Download only if offered. Without a supported device or trusted Ollama server, AI answers are unavailable. Notes, text extraction and local skills still work.
+1. Open **Studio → AI tools → Models** and check Gemini Nano availability. Download only if offered. For alternatives, see the [model, voice and file guide](MODEL-GUIDE.md). Inference requires a supported device or configured provider. Notes, text extraction and local skills still work.
 2. Enter a regular draft. Save a tested recipe in **Studio → AI tools → Labs**. Open **Studio → Workspace → Activity**, queue a check, then review the suggested change. Edit the draft before approval to invalidate the proposal.
 3. Save a note, edit it and insert it into your draft. Preview another theme and return to Chat. Confirm the same draft. Try a temporary conversation separately.
 4. Under **Studio → System → Backups** choose a few items, write a passphrase-protected file, then open it, inspect the selection and add copies. Keep the passphrase separately. Check the restored content before relying on it.
@@ -30,11 +37,18 @@ Use the gear at the top of a screen to open Studio. On Studio, choose **Personal
 | Studio section | Features |
 | --- | --- |
 | Personal | Appearance Studio, Navigation & layout, Personal intelligence, Assistant, Voice |
-| Workspace | Chat, Notes, Activity |
-| AI tools | Models, Agents, Labs, Benchmark |
+| Workspace | Projects, Command center, Chat, Notes, Activity |
+| AI tools | Models, Studios, Agents, Labs, Benchmark |
 | System | GitHub, Backups, Device |
 
 In Chat use the conversation menu to organize, search or start a temporary chat. Enter a saved draft to access Text Studio through **Find key sentences offline**. Use the plus button beside the composer for files and tools. On supported devices tap the microphone to dictate.
+
+## Organize work and customize the display
+
+- **Projects** organizes saved chats by folder. Start a project, rename it, move a chat, filter pinned conversations, or search. Global notes are available in the all-projects view. Review each insertion. Exporting a project writes unencrypted text, includes the entire project regardless of filters and excludes unsent drafts unless selected. A folder does not confer separate account permissions.
+- **Command center** shows the current model, task, queued checks, local memory mode, recent events and counts for saved work. The median uses recorded positive answer durations. It has no provider billing feed.
+- **Studios** uses an unsent regular draft. Extract a document outline, inspect code lines, collect links, prepare a translation worksheet, make scene cards or summarize simple CSV columns. Keep the local result or prepare a model prompt in a separate draft. External research, executing source, automatic translation and media generation are outside these tools.
+- **Appearance Studio → My themes** stores up to 24 named previews locally. Recall a theme into preview before applying it. Higher contrast changes panel separation and controls. Theme and navigation preferences remain separate.
 
 ## Chat, voice and personal controls
 
@@ -42,7 +56,7 @@ In Chat use the conversation menu to organize, search or start a temporary chat.
 - The profile button opens an on-device display name and photo editor. Use **Edit profile** to preview the crop, save, change or remove your photo. The local display name can personalize the greeting. This profile signs into no service. Profile data and the saved summary are excluded from text backups.
 - Under **Personal → Personal intelligence** write and save up to 1,500 characters of personal context. Enable **Use saved memory** separately. Direct summary insertion is limited to regular on-device chat prompts. Earlier answers, quoted text and exported copies can still contain personal details. Review exact remote context before approving a request. Deleting a summary does not edit independent copies.
 - Under **Personal → Voice** turn **Live voice visual** on or off. Choose Silk, Orbit or Chimes for a silent preview. Microphone level events drive listening when available. Generation has its own movement. Playback uses speech start, range and completion events. Engines without word boundaries use a general speaking animation. These are visual cues, not a recording or a measured playback waveform. Reduce motion in Appearance Studio to use static visuals.
-- **Read replies aloud** starts off. With a matching offline Android voice, it can speak completed regular replies from either chat route while the app is in the foreground. Temporary chat is excluded. Use **Read aloud** manually on an answer or **Stop audio** to interrupt. Dictation is single-turn with a visible microphone prompt. Review the text and send it yourself. There is no continuous background listening.
+- **Read replies aloud** starts off. With a matching offline Android voice, it can speak completed regular replies from any supported chat route while the app is in the foreground. Temporary chat is excluded. Use **Read aloud** manually on an answer or **Stop audio** to interrupt. Dictation is single-turn with a visible microphone prompt. Review the text and send it yourself. There is no continuous background listening.
 - Layout edits and theme edits have distinct Apply actions. Some switches, including voice visualization, take effect immediately. Check the [interface acceptance notes](planning/INTERFACE-REFERENCES.md) for remaining checks.
 
 ## Scan printed text
@@ -60,8 +74,8 @@ Open **Chat → + → Photos** to choose an image, or **Camera** to take a pictu
 | Area | Present behavior | Boundary |
 | --- | --- | --- |
 | Chat | Threads, pinning, folders, search, edit by branching, regeneration, text import, Markdown export, streaming and stop | History uses up to eight complete prior exchanges within a 12,000-character prompt budget. A cancelled remote request may have reached the server. |
-| Storage | Version 5 workspace in Keystore-protected encrypted DataStore. Reads versions 1–5. Draft saves are delayed while typing. Temporary chat stays in memory. | One local workspace. Unflushed changes can be lost. No guaranteed recovery of in-flight inference. Temporary mode cannot control a remote service's retention. |
-| Models | On-device by default. Optional HTTPS Ollama model discovery and per-request review of exact text, endpoint and model | Use a trusted, secured deployment with a valid certificate. Ollama requests carry no access token. Never expose an unauthenticated server publicly. Remote models may forward data. No silent fallback. |
+| Storage | Version 6 workspace in Keystore-protected encrypted DataStore. Reads versions 1–6. Draft saves are delayed while typing. Temporary chat stays in memory. | One local workspace. Unflushed changes can be lost. No guaranteed recovery of in-flight inference. Temporary mode cannot control a remote service's retention. |
+| Models | On-device by default. Optional OpenRouter, Open WebUI, Ollama and llama.cpp routes with explicit review | Use a trusted, secured deployment with a valid certificate. Ollama and llama.cpp requests carry no access token. Never expose an unauthenticated server publicly. Remote models may forward data. No silent fallback. |
 | Notes and Text Studio | Up to 50 notes. Local text search, explicit insertion, sentence highlights and filters | Deletion excludes independent copies in chats, files and remote systems. No automatic semantic memory. |
 | Appearance and identity | Ten presets, preview, apply, theme transfer, assistant name, greeting and style. Navigation uses selected semantics without a visible indicator. | Check accessibility, large screens and playback continuity on hardware. |
 | Voice and device | Device speech services, available offline voices and on-device dictation where supported. Resource snapshots and recommendations. | Check installed services and microphone permission. No bundled neural pack or sustained performance guarantee. |
@@ -81,3 +95,5 @@ Reviewed December 26–27, 2026. Confirm platform, distribution and credential r
 - [Keystore](https://developer.android.com/privacy-and-security/keystore), [cryptography](https://developer.android.com/privacy-and-security/cryptography), [document picker](https://developer.android.com/training/data-storage/shared/documents-files), [CycloneDX 1.6](https://cyclonedx.org/docs/1.6/json/)
 
 - [ML Kit text recognition](https://developers.google.com/ml-kit/vision/text-recognition/v2/android), [system photo picker](https://developer.android.com/training/data-storage/shared/photo-picker), [camera capture](https://developer.android.com/reference/androidx/activity/result/contract/ActivityResultContracts.TakePicture), [private content URIs](https://developer.android.com/reference/androidx/core/content/FileProvider) · reviewed December 27, 2026
+
+- [Signing requirements](https://developer.android.com/studio/publish/app-signing), [APK verification](https://developer.android.com/tools/apksigner) and [provider-specific references](MODEL-GUIDE.md) · reviewed December 27, 2026

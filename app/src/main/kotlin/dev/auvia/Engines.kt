@@ -76,8 +76,15 @@ class Engines {
         }
     }
 
-    internal suspend fun market(): List<Offer> {
-        val request = okhttp3.Request.Builder().url(endpoint(ROUTER_HOST, "tags", Route.ROUTER)).build()
+    internal suspend fun market(accountKey: String?): List<Offer> {
+        val url = endpoint(ROUTER_HOST, "tags", Route.ROUTER)
+        val builder = okhttp3.Request.Builder().url(url)
+        if (accountKey != null) {
+            require(accountKey.isNotBlank())
+            builder.url(url.newBuilder().addPathSegment("user").build())
+                .header("Authorization", "Bearer " + accountKey)
+        }
+        val request = builder.build()
         return exchange(request) { source ->
             require(!source.request(8L * 1024 * 1024 + 1))
             catalog(source.readUtf8())

@@ -89,7 +89,7 @@ internal fun modelNames(raw: String, route: Route = Route.OLLAMA): List<String> 
     require(!result.has("error"))
     val models = result.getJSONArray(if (route == Route.LLAMA) "data" else "models")
     require(models.length() <= 1024)
-    val allowed = Regex("[a-zA-Z0-9._:/-]{1,128}")
+    val allowed = Regex("[a-zA-Z0-9._:/~-]{1,128}")
     return (0 until models.length()).mapNotNull { i ->
         val item = models.optJSONObject(i) ?: return@mapNotNull null
         val name = if (route == Route.LLAMA) item.opt("id") as? String else item.opt("name") as? String ?: item.opt("model") as? String
