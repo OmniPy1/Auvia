@@ -12,6 +12,7 @@ The [planning baseline](https://github.com/OmniPy1/Auvia/tree/1189d83f478b6c3fc5
 
 | Start here | What to review |
 | --- | --- |
+| [Build and validation record](planning/VERIFICATION.md) | Tested preview, checksums and outstanding checks |
 | [Master blueprint](docs/MASTER-BLUEPRINT.md) | Scope, decision rules and complete reading map |
 | [Product vision](docs/PRODUCT-VISION.md) and [feature inventory](docs/COMPLETE-FEATURE-INVENTORY.md) | 72 outcomes and subsystem specifications |
 | [System architecture](docs/SYSTEM-ARCHITECTURE.md) | State ownership and six architecture views |
