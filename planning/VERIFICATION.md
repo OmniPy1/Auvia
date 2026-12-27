@@ -66,3 +66,21 @@ After reconnecting the workspace, the earlier source tree matched GitHub. The fi
 **VERIFIED IMPLEMENTATION** · All 14 core JVM, 55 app JVM and 11 Android 15 emulator tests passed, with zero failures and zero skips. [ScanDeviceTest](../app/src/androidTest/kotlin/dev/auvia/ScanDeviceTest.kt) ran the bundled recognizer on a generated bitmap and checked that discarding a camera URI removed the temporary file. [ScanTest](../app/src/test/kotlin/dev/auvia/ScanTest.kt) exercised chat and draft binding and text limits. The UI suite checked the three attachment buttons. Physical camera capture and the complete user-mediated picker flow remain unverified.
 
 Assembly, lint and Android debug signature checks passed. The downloaded archive matched GitHub's digest. The extracted APK matched SHA256SUMS, passed ZIP integrity and contained the manifest, resources, DEX, Latin recognition assets and four Android ABI libraries. The APK is 64,447,760 bytes, SHA-256 `ca41d8e7600c7478ae110814ceadd4311d4b1591d5b11ce1d2baffdf5e7af02c`. The runtime inventory reported 162 components, 125 artifact hashes and 153 modules without direct cached license names. This is a personal debug build. The hardware, release and integration limitations in the earlier records still apply.
+
+## Private candidate 0.7.0 · December 27, 2026
+
+[Source adca258](https://github.com/OmniPy1/Auvia/commit/adca258af87804d22d18d7069d0be7161593622c) · [Run 12](https://github.com/OmniPy1/Auvia/actions/runs/52128124117) · [How to use it](../MODEL-GUIDE.md)
+
+**VERIFIED IMPLEMENTATION** applies to these observed checks. Runs 9 and 10 were superseded by source changes. Run 11 passed its JVM suites but PDF test compilation failed. The fix closes PdfDocument explicitly and moves test compilation before emulator startup. Run 12 passed release assembly, lint, signature checks and all 110 tests with zero failures and zero skipped.
+
+| Suite | Executed | Examples |
+| --- | ---: | --- |
+| Core JVM | 14 | Request authorization, conversation context and local text operations |
+| Android module JVM | 83 | Model catalog pricing, aliases and exclusions, host restrictions, per-model voice persistence, server stream parsing, project search, studio transformations, large-file offsets, safe ZIP selection, multipart byte identity and failed indexing |
+| Android 15 emulator | 13 | Project navigation and return to chat, the attachment menu, generated PDF page selection and OCR, local storage, draft separation, WorkManager and theme controls |
+
+- Package `dev.auvia.candidate` is a non-debuggable release variant with a single-run signer. CI verified the manifest, APK signature scheme v2 and the non-debuggable application flag. Certificate SHA-256 was `e896e56252e5848f1f3dfc617f3d2fa0ffc28fb80b025b955322e6f0b45b69f7`.
+- Downloaded artifact 17984085924 matched GitHub’s SHA-256 digest. Both the APK and the inventory matched SHA256SUMS. The APK passed ZIP integrity and includes its manifest, DEX, resources and ML Kit recognition libraries for four ABIs. The saved copy is 58,234,556 bytes with SHA-256 `5fffbeb79a6478f48ea9aa5e67fa4aa136267a6a52914d9e7e5268d6f021b865`.
+- The release runtime inventory contained 162 components and 125 artifact hashes. Missing direct license labels for 153 external modules require review. No license clearance, comprehensive vulnerability assessment or reproducible binary certification is implied.
+- Separately, the public OpenRouter catalog was checked without authentication. The [guide](../MODEL-GUIDE.md) records the evaluated categories. Test fixtures exercise filtering and protocol behavior. No hosted prompt, private account lookup, actual remote file upload, provider billing or live speech-quality test was performed.
+- **RESEARCH REQUIRED** · Real OnePlus 15 and tablet use, live providers, system pickers, very large file transfers, accessibility and audio quality remain open. Permanent signing and upgrade continuity are **BLOCKED** pending an owner-controlled Auvia key and verified update path. See [remaining delivery work](DELIVERY.md) for broader system gaps.
