@@ -39,29 +39,77 @@ internal fun StudioHome(vm: AuviaModel, list: LazyListState, go: (Place) -> Unit
         val position = if (group == Section.PERSONAL) list else key(group) { rememberLazyListState() }
         LazyColumn(state = position, verticalArrangement = Arrangement.spacedBy(vm.state.dock.gap.dp),
             contentPadding = PaddingValues(top = 6.dp, bottom = 22.dp)) {
-            if (group == Section.PERSONAL) item {
-                AppearanceControls(vm)
+            item {
+                Text(when (group) {
+                    Section.PERSONAL -> "Preferences"
+                    Section.WORK -> "Conversations and activity"
+                    Section.AI -> "Intelligence"
+                    Section.SYSTEM -> "Connections and data"
+                }, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = .76f))
             }
-            items(group.places.toList(), key = { it.name }) { place ->
+            item {
                 Surface(shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = vm.state.appearance.alpha),
-                    modifier = Modifier.fillMaxWidth().testTag("open-" + place.name).clickable { go(place) }) {
-                    Row(Modifier.padding(vm.state.appearance.padding.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(place.mark.vector, null, tint = MaterialTheme.colorScheme.primary)
-                        Column(Modifier.weight(1f)) {
-                            Text(if (place == Place.LAYOUT) "Navigation & layout" else place.title,
-                                style = MaterialTheme.typography.titleMedium)
-                            Text(place.summary, style = MaterialTheme.typography.bodySmall)
+                    color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = vm.state.appearance.alpha)) {
+                    Column(Modifier.fillMaxWidth()) {
+                        if (group == Section.PERSONAL) AppearanceControls(vm)
+                        group.places.forEachIndexed { index, place ->
+                            if (index > 0 || group == Section.PERSONAL) {
+                                HorizontalDivider(Modifier.padding(start = 52.dp, end = 16.dp),
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = .12f))
+                            }
+                            PreferenceRow(
+                                title = if (place == Place.LAYOUT) "Navigation & layout" else place.title,
+                                subtitle = when (place) {
+                                    Place.IDENTITY -> vm.state.persona?.name ?: "Auvia"
+                                    Place.MODELS -> if (vm.localOnly) "Gemini Nano · on device" else vm.model.ifBlank { "Configure Ollama" }
+                                    Place.LAYOUT -> vm.state.dock.tabs.size.toString() + " shortcuts · spacing and fields"
+                                    Place.VOICE -> "Voice, language and playback"
+                                    Place.GITHUB -> "Read-only repository access"
+                                    else -> place.summary
+                                },
+                                mark = place.mark, modifier = Modifier.testTag("open-" + place.name)
+                            ) { go(place) }
                         }
-                        Icon(Icons.Rounded.ChevronRight, null)
                     }
                 }
             }
             if (group == Section.SYSTEM) item {
-                Text("Private preview 0.4.0 · One encrypted workspace on this device. No cloud sync. Export before changing installations. Uninstalling removes local data.")
+                Text("Private preview 0.5.0 · Stored on this device. No cloud sync. Export before uninstalling.",
+                    Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = .76f))
             }
         }
+    }
+}
+
+@Composable
+internal fun PreferenceRow(title: String, subtitle: String, mark: Mark, modifier: Modifier = Modifier, open: () -> Unit) {
+    val style = LocalStyle.current
+    Row(modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open)
+        .heightIn(min = 60.dp).padding(horizontal = style.padding.dp, vertical = (LocalDock.current.gap * .9f).dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Icon(mark.vector, null, tint = MaterialTheme.colorScheme.onSurface)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(subtitle, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .73f),
+                style = MaterialTheme.typography.bodyMedium)
+        }
+        Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = .66f))
+    }
+}
+
+@Composable
+private fun LayoutPreview(prefs: DockPrefs, fields: Boolean) {
+    if (fields) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = prefs.margin.dp),
+            verticalArrangement = Arrangement.spacedBy(prefs.gap.dp)) {
+            Text("Field preview", style = MaterialTheme.typography.labelMedium)
+            OutlinedTextField("Sample message", {}, readOnly = true, singleLine = true,
+                modifier = Modifier.fillMaxWidth(), shape = fieldShape(prefs))
+        }
+    } else {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { DockPreview(prefs) }
     }
 }
 
@@ -73,88 +121,113 @@ internal fun NavigationEditor(vm: AuviaModel, list: LazyListState) {
     fun change(value: DockPrefs) { raw = value.encode().toString() }
     var picker by remember { mutableIntStateOf(-1) }
     val unused = Place.entries.filter { p -> prefs.tabs.none { it.place == p } }
-    Column {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Navigation & layout", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            Button(enabled = prefs != saved, onClick = {
-                vm.update(vm.state.copy(dock = prefs))
-            }) { Text("Apply layout") }
-        }
-        LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(bottom = 24.dp)) {
-            item {
-                Text(if (prefs == saved) "Applied · " + saved.tabs.size + " icons" else "Preview · apply to save your changes",
-                    color = MaterialTheme.colorScheme.primary)
-                DockPreview(prefs)
-                Text("Choose 2–6 shortcuts. Use the gear to reach all sections, even when Studio is hidden.",
-                    style = MaterialTheme.typography.bodyMedium)
-                Box {
-                    OutlinedButton(enabled = prefs.tabs.size < 6, onClick = { picker = prefs.tabs.size }) {
-                        Icon(Icons.Rounded.Add, null)
-                        Text("Add shortcut")
-                    }
-                    DropdownMenu(picker == prefs.tabs.size, { picker = -1 }, Modifier.heightIn(max = 320.dp)) {
-                        unused.forEach { place ->
-                            DropdownMenuItem(text = { Text(place.title) }, leadingIcon = { Icon(place.mark.vector, null) },
-                                modifier = Modifier.testTag("add-" + place.name), onClick = {
-                                    picker = -1
-                                    change(prefs.copy(tabs = prefs.tabs + Shortcut(place)))
-                                })
+    var fields by rememberSaveable { mutableStateOf(false) }
+    val fieldList = rememberLazyListState()
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val previewLimit = maxHeight * .34f
+        Column {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    listOf("Shortcuts", "Spacing & fields").forEachIndexed { index, title ->
+                        val active = fields == (index == 1)
+                        Box(Modifier.heightIn(min = 48.dp).selectable(active, role = Role.RadioButton,
+                            onClick = { fields = index == 1; picker = -1 }), contentAlignment = Alignment.Center) {
+                            Text(title, style = MaterialTheme.typography.titleSmall,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                         }
                     }
                 }
+                Button(enabled = prefs != saved, onClick = {
+                    vm.update(vm.state.copy(dock = prefs))
+                }) { Text("Apply layout") }
             }
-            itemsIndexed(prefs.tabs, key = { _, t -> t.place.name }) { index, tab ->
-                AuviaPanel {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(tab.mark.vector, null, tint = MaterialTheme.colorScheme.primary)
-                        Text(tab.place.title, Modifier.weight(1f).padding(start = 10.dp), style = MaterialTheme.typography.titleMedium)
-                        IconButton(enabled = prefs.tabs.size > 2, onClick = {
-                            change(prefs.copy(tabs = prefs.tabs - tab))
-                        }) { Icon(Icons.Rounded.Close, "Remove " + tab.place.title) }
-                    }
-                    Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+            key(fields) {
+                Column(Modifier.fillMaxWidth().heightIn(max = previewLimit)
+                    .verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
+                    Text(if (prefs == saved) "Applied · " + saved.tabs.size + " icons" else "Preview · apply to save",
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    LayoutPreview(prefs, fields)
+                }
+            }
+            LazyColumn(state = if (fields) fieldList else list, verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)) {
+                if (!fields) {
+                    item {
+                        Text("Choose 2–6 shortcuts. Use the gear to reach all sections, even when Studio is hidden.",
+                            style = MaterialTheme.typography.bodyMedium)
                         Box {
-                            TextButton(onClick = { picker = index }, modifier = Modifier.testTag("icon-" + tab.place.name)) {
-                                Text("Change icon")
+                            OutlinedButton(enabled = prefs.tabs.size < 6, onClick = { picker = prefs.tabs.size }) {
+                                Icon(Icons.Rounded.Add, null)
+                                Text("Add shortcut")
                             }
-                            DropdownMenu(picker == index, { picker = -1 }, Modifier.heightIn(max = 320.dp)) {
-                                Mark.entries.forEach { mark ->
-                                    DropdownMenuItem(text = { Text(mark.title) }, leadingIcon = { Icon(mark.vector, null) },
-                                        onClick = {
+                            DropdownMenu(picker == prefs.tabs.size, { picker = -1 }, Modifier.heightIn(max = 320.dp)) {
+                                unused.forEach { place ->
+                                    DropdownMenuItem(text = { Text(place.title) }, leadingIcon = { Icon(place.mark.vector, null) },
+                                        modifier = Modifier.testTag("add-" + place.name), onClick = {
                                             picker = -1
-                                            change(prefs.edit(index, tab.copy(mark = mark)))
+                                            change(prefs.copy(tabs = prefs.tabs + Shortcut(place)))
                                         })
                                 }
                             }
                         }
-                        IconButton(enabled = index > 0, onClick = { change(prefs.move(index, index - 1)) }) {
-                            Icon(Icons.Rounded.KeyboardArrowUp, "Move " + tab.place.title + " earlier")
+                    }
+                    itemsIndexed(prefs.tabs, key = { _, t -> t.place.name }) { index, tab ->
+                        AuviaPanel {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(tab.mark.vector, null, tint = MaterialTheme.colorScheme.primary)
+                                Text(tab.place.title, Modifier.weight(1f).padding(start = 10.dp), style = MaterialTheme.typography.titleMedium)
+                                IconButton(enabled = prefs.tabs.size > 2, onClick = {
+                                    change(prefs.copy(tabs = prefs.tabs - tab))
+                                }) { Icon(Icons.Rounded.Close, "Remove " + tab.place.title) }
+                            }
+                            Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                                Box {
+                                    TextButton(onClick = { picker = index }, modifier = Modifier.testTag("icon-" + tab.place.name)) {
+                                        Text("Change icon")
+                                    }
+                                    DropdownMenu(picker == index, { picker = -1 }, Modifier.heightIn(max = 320.dp)) {
+                                        Mark.entries.forEach { mark ->
+                                            DropdownMenuItem(text = { Text(mark.title) }, leadingIcon = { Icon(mark.vector, null) },
+                                                onClick = {
+                                                    picker = -1
+                                                    change(prefs.edit(index, tab.copy(mark = mark)))
+                                                })
+                                        }
+                                    }
+                                }
+                                IconButton(enabled = index > 0, onClick = { change(prefs.move(index, index - 1)) }) {
+                                    Icon(Icons.Rounded.KeyboardArrowUp, "Move " + tab.place.title + " earlier")
+                                }
+                                IconButton(enabled = index < prefs.tabs.lastIndex, onClick = { change(prefs.move(index, index + 1)) }) {
+                                    Icon(Icons.Rounded.KeyboardArrowDown, "Move " + tab.place.title + " later")
+                                }
+                            }
                         }
-                        IconButton(enabled = index < prefs.tabs.lastIndex, onClick = { change(prefs.move(index, index + 1)) }) {
-                            Icon(Icons.Rounded.KeyboardArrowDown, "Move " + tab.place.title + " later")
+                    }
+                    item {
+                        AuviaPanel {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Show labels when they fit", Modifier.weight(1f))
+                                Switch(prefs.labels, { change(prefs.copy(labels = it)) }, modifier = Modifier.testTag("dock-labels"))
+                            }
+                            Adjust("Icon size", prefs.iconSize, 20..32, " dp") { change(prefs.copy(iconSize = it)) }
                         }
+                    }
+                } else item {
+                    AuviaPanel {
+                        Adjust("Side margins", prefs.margin, 8..28, " dp") { change(prefs.copy(margin = it)) }
+                        Adjust("Section spacing", prefs.gap, 8..22, " dp") { change(prefs.copy(gap = it)) }
+                        Adjust("Field corners", if (prefs.fieldRadius < 0) vm.state.appearance.corner / 2 else prefs.fieldRadius,
+                            0..28, " dp") { change(prefs.copy(fieldRadius = it)) }
+                        TextButton(enabled = prefs.fieldRadius >= 0, onClick = {
+                            change(prefs.copy(fieldRadius = -1))
+                        }) { Text("Use theme corners") }
+                        Text("Use Appearance Studio for text size, panel padding and theme colors.")
                     }
                 }
-            }
-            item {
-                AuviaPanel {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Show labels when they fit", Modifier.weight(1f))
-                        Switch(prefs.labels, { change(prefs.copy(labels = it)) }, modifier = Modifier.testTag("dock-labels"))
-                    }
-                    Adjust("Icon size", prefs.iconSize, 20..32, " dp") { change(prefs.copy(iconSize = it)) }
-                    Adjust("Side margins", prefs.margin, 8..28, " dp") { change(prefs.copy(margin = it)) }
-                    Adjust("Section spacing", prefs.gap, 8..22, " dp") { change(prefs.copy(gap = it)) }
-                    Adjust("Field corners", if (prefs.fieldRadius < 0) vm.state.appearance.corner / 2 else prefs.fieldRadius,
-                        0..28, " dp") { change(prefs.copy(fieldRadius = it)) }
-                    Column(Modifier.fillMaxWidth().padding(horizontal = (prefs.margin / 2).dp),
-                        verticalArrangement = Arrangement.spacedBy(prefs.gap.dp)) {
-                        Text("Field preview", style = MaterialTheme.typography.labelLarge)
-                        OutlinedTextField("Sample message", {}, readOnly = true, modifier = Modifier.fillMaxWidth(),
-                            shape = fieldShape(prefs))
-                    }
-                    Text("Use Appearance Studio for text size, panel padding and theme colors.")
+                item {
                     TextButton(onClick = { change(saved) }, enabled = saved != prefs) { Text("Discard changes") }
                     OutlinedButton(onClick = { change(DockPrefs()) }) { Text("Restore defaults") }
                 }

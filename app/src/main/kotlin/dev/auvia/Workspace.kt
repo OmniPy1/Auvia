@@ -38,10 +38,13 @@ data class Workspace(
     val callLimit: Int = 3,
     val synthesize: Boolean = true,
     val recipes: List<SkillRecipe> = emptyList(),
-    val dock: DockPrefs = DockPrefs()
+    val dock: DockPrefs = DockPrefs(),
+    val summary: String = "",
+    val useSummary: Boolean = false
 ) {
     val persona get() = personas.firstOrNull { it.name == chosen }
-    fun encode(): String = JSONObject().put("version", 4).put("dock", dock.encode())
+    fun encode(): String = JSONObject().put("version", 5).put("dock", dock.encode())
+        .put("summary",summary).put("useSummary",useSummary)
         .put("chats", JSONArray().apply {
             chats.forEach { c ->
                 put(JSONObject().put("id", c.id).put("title", c.title).put("folder", c.folder)
@@ -64,7 +67,7 @@ data class Workspace(
         fun decode(data: String): Workspace {
             val json = JSONObject(data)
             val version = json.getInt("version")
-            require(version in 1..4)
+            require(version in 1..5)
             fun strings(name: String) = json.getJSONArray(name).let { a -> List(a.length()) { a.getString(it) } }
             fun turn(a: JSONArray) = Turn(a.getString(0), a.getString(1), a.getString(2), a.optLong(3), a.optLong(4))
             val common = Workspace(notes = strings("notes"),
@@ -101,6 +104,8 @@ data class Workspace(
                     Specialist(a.getString(0), a.getString(1))
                 }, callLimit = json.optInt("callLimit",3).also { require(it in 1..5) },
                 synthesize = json.optBoolean("synthesize", true),
+                summary = if (version >= 5) json.getString("summary").also { require(it.length <= 1500) } else "",
+                useSummary = version >= 5 && json.opt("useSummary") == true,
                 dock = if (version >= 4) DockPrefs.decode(json.optJSONObject("dock")) else DockPrefs(),
                 recipes = List(recipes.length()) { i -> SkillRecipe.decode(recipes.getJSONObject(i)) })
         }

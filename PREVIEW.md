@@ -1,4 +1,4 @@
-# Auvia · private Android preview 0.3.0
+# Auvia · private Android preview 0.5.0
 
 **Development in progress** · [Build evidence](planning/VERIFICATION.md) · [Remaining milestones](planning/DELIVERY.md) · [Full directive](planning/DIRECTIVE-AUDIT.md)
 
@@ -12,17 +12,36 @@ Use JDK 17, Gradle 8.11.1, Android SDK 35 and build tools 35.0.0. From the proje
 
 ## First session
 
-1. Open Studio and use **Jump to section**. Under Models, check Gemini Nano availability. Download only if offered. Without a supported device or trusted Ollama server, AI answers are unavailable. Notes, text extraction and local skills still work.
-2. Enter a regular draft. Save a tested recipe in Labs. Open Activity, queue a check, then review the suggested change. Edit the draft before approval to invalidate the proposal.
+1. Open **Studio → AI tools → Models** and check Gemini Nano availability. Download only if offered. Without a supported device or trusted Ollama server, AI answers are unavailable. Notes, text extraction and local skills still work.
+2. Enter a regular draft. Save a tested recipe in **Studio → AI tools → Labs**. Open **Studio → Workspace → Activity**, queue a check, then review the suggested change. Edit the draft before approval to invalidate the proposal.
 3. Save a note, edit it and insert it into your draft. Preview another theme and return to Chat. Confirm the same draft. Try a temporary conversation separately.
-4. Under Backups choose a few items, write a passphrase-protected file, then open it, inspect the selection and add copies. Keep the passphrase separately. Check the restored content before relying on it.
+4. Under **Studio → System → Backups** choose a few items, write a passphrase-protected file, then open it, inspect the selection and add copies. Keep the passphrase separately. Check the restored content before relying on it.
+
+## Personalize the interface
+
+Use the gear at the top of a screen to open Studio. On Studio, choose **Personal → Navigation & layout**. The default bar shows Chat, Notes, Activity and Studio. On a wider window it becomes a floating side rail. On phones the keyboard temporarily hides the bar. Use Android Back to dismiss the keyboard.
+
+- Choose **Add shortcut** to pin a tool. Use the close icon to remove it and the up or down arrows to move it. The app requires two to six distinct destinations. Removing a shortcut leaves the tool and its data intact.
+- **Change icon** selects a symbol independently for each shortcut. You can change icon size and turn off labels. When labels cannot all fit, the dock uses icons with accessibility names. Very narrow windows allow horizontal scrolling to preserve touch targets.
+- Select **Spacing & fields** for side margins, section spacing and field corners. Preview the changes and tap **Apply layout**. **Discard changes** reloads the applied settings. **Restore defaults** stages the original layout and still requires Apply.
+- Under **Personal → Appearance Studio** preview the dock with a different theme, adjust type size and panel padding, or reduce navigation motion. A theme change preserves the saved destinations and their custom icons. The theme file format excludes navigation choices.
+- The layout controls apply consistently across screens. Individual fields cannot be dragged independently. If a particular view still clips, record the screen, theme, font size, orientation and keyboard state without sharing sensitive content.
+
+| Studio section | Features |
+| --- | --- |
+| Personal | Appearance Studio, Navigation & layout, Personal intelligence, Assistant, Voice |
+| Workspace | Chat, Notes, Activity |
+| AI tools | Models, Agents, Labs, Benchmark |
+| System | GitHub, Backups, Device |
+
+In Chat use the conversation menu to organize, search or start a temporary chat. Enter a saved draft to access Text Studio through **Find key sentences offline**. Use the plus button beside the composer for files and tools. On supported devices tap the microphone to dictate.
 
 ## Operating limits
 
 | Area | Present behavior | Boundary |
 | --- | --- | --- |
 | Chat | Threads, pinning, folders, search, edit by branching, regeneration, text import, Markdown export, streaming and stop | History uses up to eight complete prior exchanges within a 12,000-character prompt budget. A cancelled remote request may have reached the server. |
-| Storage | Version 3 workspace in Keystore-protected encrypted DataStore. Reads versions 1–3. Draft saves are delayed while typing. Temporary chat stays in memory. | One local workspace. Unflushed changes can be lost. No guaranteed recovery of in-flight inference. Temporary mode cannot control a remote service's retention. |
+| Storage | Version 5 workspace in Keystore-protected encrypted DataStore. Reads versions 1–5. Draft saves are delayed while typing. Temporary chat stays in memory. | One local workspace. Unflushed changes can be lost. No guaranteed recovery of in-flight inference. Temporary mode cannot control a remote service's retention. |
 | Models | On-device by default. Optional HTTPS Ollama model discovery and per-request review of exact text, endpoint and model | Use a trusted, secured deployment with a valid certificate. Ollama requests carry no access token. Never expose an unauthenticated server publicly. Remote models may forward data. No silent fallback. |
 | Notes and Text Studio | Up to 50 notes. Local text search, explicit insertion, sentence highlights and filters | Deletion excludes independent copies in chats, files and remote systems. No automatic semantic memory. |
 | Appearance and identity | Ten presets, preview, apply, theme transfer, assistant name, greeting and style. Navigation uses selected semantics without a visible indicator. | Check accessibility, large screens and playback continuity on hardware. |

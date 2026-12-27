@@ -12,6 +12,8 @@ import java.util.Date
 class AuviaModel(application: Application) : AndroidViewModel(application) {
     private val store = WorkspaceStore(application)
     private val engines = Engines()
+    internal val profile = LocalProfile(application, viewModelScope)
+    internal var foreground = false
     val github = GitHubAccounts(application, viewModelScope)
     val benchmark = BenchmarkSession()
     fun startBenchmark() {
@@ -49,6 +51,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         private set
     var storage by mutableStateOf("Opening workspace…")
         private set
+    val summaryDraft = mutableStateOf<String?>(null)
     val profileName = mutableStateOf("")
     val profileGreeting = mutableStateOf("")
     val profileStyle = mutableStateOf("")
@@ -242,7 +245,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun window(): ContextWindow? = runCatching {
-        contextWindow(chat, state.persona?.style.orEmpty(), useHistory)
+        contextWindow(chat, state.contextStyle(temporary), useHistory)
     }.getOrNull()
 
     private fun request(): Request? {
@@ -335,6 +338,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         if (!req.authorized(localOnly, approval)) return
         val id = ++epoch
         val starting = chat
+        val speakOnCompletion = state.voice.readReplies && !temporary
         val label = if (localOnly) "Gemini Nano · device" else req.model + " · " + req.origin
         if (!localOnly && !temporary) update(state.copy(origin = req.origin, model = req.model))
         stopVoice()
@@ -354,6 +358,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                     replace(starting.copy(turns = starting.turns + turn, draft = ""))
                     partial = ""
                     record("Response received")
+                    if (foreground && speakOnCompletion && state.voice.readReplies && !voice.running) read(output)
                 }
             } catch (e: CancellationException) {
                 throw e

@@ -17,6 +17,7 @@ enum class Place(val title: String, val summary: String, val mark: Mark) {
     GITHUB("GitHub", "Connections and read-only repository lists", Mark.CODE),
     BACKUPS("Backups", "Export or restore encrypted copies", Mark.LOCK),
     DEVICE("Device", "Battery, thermal and memory readings", Mark.PHONE),
+    MEMORY("Personal intelligence", "Memory summary and personal preferences", Mark.SPARK),
     LAYOUT("Layout", "Floating bar, icons, spacing and fields", Mark.GRID)
 }
 
@@ -63,7 +64,7 @@ data class DockPrefs(
 }
 
 internal enum class Section(val title: String, vararg val places: Place) {
-    PERSONAL("Personal", Place.LAYOUT, Place.IDENTITY, Place.VOICE),
+    PERSONAL("Personal", Place.LAYOUT, Place.MEMORY, Place.IDENTITY, Place.VOICE),
     WORK("Workspace", Place.CHAT, Place.NOTES, Place.ACTIVITY),
     AI("AI tools", Place.MODELS, Place.AGENTS, Place.LABS, Place.BENCHMARK),
     SYSTEM("System", Place.GITHUB, Place.BACKUPS, Place.DEVICE)

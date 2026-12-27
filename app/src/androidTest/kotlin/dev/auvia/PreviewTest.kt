@@ -9,7 +9,7 @@ class PreviewTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
 
     @Test fun noteSurvivesRecreationAndCanBeForgotten() {
-        ui.waitUntil(15000) { ui.onAllNodesWithText("Model").fetchSemanticsNodes().isNotEmpty() }
+        ui.waitUntil(15000) { ui.onAllNodesWithContentDescription("Message Auvia").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("Notes").performClick()
         ui.onNodeWithText("New note").performTextInput("Synthetic violet")
         ui.onNodeWithText("Save note", substring = true).performScrollTo().performClick()

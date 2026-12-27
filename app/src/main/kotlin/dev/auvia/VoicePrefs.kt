@@ -3,12 +3,22 @@ package dev.auvia
 import org.json.JSONObject
 import java.util.Locale
 
+enum class VoiceLook(val title: String) {
+    RIBBON("Silk"), HALO("Orbit"), BARS("Chimes")
+}
+
+// Recognition services use different scales. This only controls a visual, never a recording decision.
+internal fun visualLevel(db: Float): Float = if (db.isFinite()) ((db + 2f) / 14f).coerceIn(0f, 1f) else 0f
+
 /** Empty IDs follow the current device language and its best installed match. */
 data class VoicePrefs(
     val voiceName: String = "",
     val inputTag: String = "",
     val speed: Int = 100,
-    val pitch: Int = 100
+    val pitch: Int = 100,
+    val readReplies: Boolean = false,
+    val showVisual: Boolean = true,
+    val look: VoiceLook = VoiceLook.RIBBON
 ) {
     init {
         require(speed in 50..200 && pitch in 70..130)
@@ -18,11 +28,14 @@ data class VoicePrefs(
     fun encode(): JSONObject = JSONObject()
         .put("voice", voiceName).put("input", inputTag)
         .put("speed", speed).put("pitch", pitch)
+        .put("readReplies", readReplies).put("visual", showVisual).put("look", look.name)
 
     companion object {
         fun decode(json: JSONObject) = VoicePrefs(
             json.optString("voice", ""), json.optString("input", ""),
-            json.optInt("speed", 100), json.optInt("pitch", 100)
+            json.optInt("speed", 100), json.optInt("pitch", 100),
+            json.opt("readReplies") == true, json.optBoolean("visual", true),
+            VoiceLook.entries.firstOrNull { it.name == json.optString("look") } ?: VoiceLook.RIBBON
         )
     }
 }

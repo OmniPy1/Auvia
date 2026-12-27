@@ -27,6 +27,14 @@ class VoiceController(private val app: Application) {
     private var recognizer: SpeechRecognizer? = null
     private var deadline: Runnable? = null
 
+    internal var listening by mutableStateOf(false)
+        private set
+    internal var speaking by mutableStateOf(false)
+        private set
+    internal var level by mutableFloatStateOf(0f)
+        private set
+    internal var speechBeat by mutableIntStateOf(0)
+        private set
     internal var speakers by mutableStateOf<List<Speaker>>(emptyList())
         private set
     internal var capturing by mutableStateOf(false)
@@ -62,6 +70,10 @@ class VoiceController(private val app: Application) {
         focus?.let { runCatching { audio.abandonAudioFocusRequest(it) } }
         focus = null
         running = false
+        listening = false
+        speaking = false
+        level = 0f
+        speechBeat = 0
         capturing = false
         ending = false
         partial = ""
@@ -166,7 +178,8 @@ class VoiceController(private val app: Application) {
                 stop()
                 return
             }
-            status = "Synthetic speech · Part ${index + 1} of ${parts.size}"
+            speaking = false
+            status = "Preparing speech · Part ${index + 1} of ${parts.size}"
             timeout(240000)
             val result = runCatching {
                 engine.speak(parts[index], TextToSpeech.QUEUE_FLUSH, null, index.toString())
@@ -174,7 +187,26 @@ class VoiceController(private val app: Application) {
             if (result != TextToSpeech.SUCCESS) fail("Playback failed. Check the selected voice.")
         }
         val listener = object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) = Unit
+            override fun onStart(utteranceId: String?) {
+                main.post {
+                    if (session == generation && utteranceId == index.toString()) {
+                        speaking = true
+                        status = "Speaking · Part ${index + 1} of ${parts.size}"
+                    }
+                }
+            }
+            // Some engines only expose start and end. Range callbacks mark word boundaries,
+            // not an audio amplitude measurement.
+            override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
+                main.post {
+                    if (session == generation && utteranceId == index.toString() && speaking) speechBeat++
+                }
+            }
+            override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                main.post {
+                    if (session == generation && utteranceId == index.toString()) stop()
+                }
+            }
             override fun onDone(utteranceId: String?) {
                 main.post {
                     if (session == generation && utteranceId == index.toString()) {
@@ -227,10 +259,20 @@ class VoiceController(private val app: Application) {
             this.recognizer = recognizer
             recognizer.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
-                    if (session == generation && !ending) status = "Listening on device…"
+                    if (session == generation && !ending) {
+                        listening = true
+                        status = "Listening on device…"
+                    }
                 }
-                override fun onBeginningOfSpeech() = Unit
-                override fun onRmsChanged(rmsdB: Float) = Unit
+                override fun onBeginningOfSpeech() {
+                    if (session == generation && !ending) {
+                        listening = true
+                        status = "Listening on device…"
+                    }
+                }
+                override fun onRmsChanged(rmsdB: Float) {
+                    if (session == generation && !ending) level = visualLevel(rmsdB)
+                }
                 override fun onBufferReceived(buffer: ByteArray?) = Unit
                 override fun onEvent(eventType: Int, params: Bundle?) = Unit
                 override fun onEndOfSpeech() {

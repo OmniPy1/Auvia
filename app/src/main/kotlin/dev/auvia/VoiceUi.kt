@@ -5,6 +5,8 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -24,6 +26,7 @@ import java.util.Locale
 fun VoiceStatus(vm: AuviaModel) {
     val voice = vm.voice
     if (voice.status.isBlank() || voice.capturing) return
+    if (voice.speaking) VoiceGraphic(vm.state.voice, VoicePhase.SPEAK, beat = voice.speechBeat, height = 42.dp)
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Text(voice.status, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
             style = MaterialTheme.typography.bodySmall)
@@ -77,7 +80,9 @@ fun MicButton(vm: AuviaModel) {
             title = { Text(voice.status) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    if (!voice.ending) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (voice.listening && !voice.ending) {
+                        VoiceGraphic(vm.state.voice, VoicePhase.LISTEN, level = voice.level, height = 114.dp)
+                    } else if (voice.ending) ThinkingWave(vm.state.voice)
                     Text(voice.partial.ifBlank { "Speech will appear in your draft for review." })
                 }
             },
@@ -120,6 +125,19 @@ private fun VoiceStep(title: String, percent: Int, range: IntRange, change: (Int
 }
 
 @Composable
+private fun VoiceOption(title: String, description: String, checked: Boolean, change: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = change)
+        .padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(description, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = .76f))
+        }
+        Switch(checked, onCheckedChange = null)
+    }
+}
+
+@Composable
 fun VoiceControls(vm: AuviaModel) {
     val voice = vm.voice
     val prefs = vm.state.voice
@@ -128,8 +146,27 @@ fun VoiceControls(vm: AuviaModel) {
         vm.update(vm.state.copy(voice = next))
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Voice", style = MaterialTheme.typography.titleLarge)
-        Text("Synthetic speech uses the Android speech engine. Only voices marked for offline use are listed. Changing a setting stops playback.")
+        Text("Conversation", style = MaterialTheme.typography.titleMedium)
+        VoiceOption("Read replies aloud",
+            "Speak completed regular chat replies while Auvia is open. People nearby may hear private messages.",
+            prefs.readReplies) { apply(prefs.copy(readReplies = it)) }
+        HorizontalDivider()
+        VoiceOption("Live voice visual", "Show a visual while listening, generating and speaking.",
+            prefs.showVisual) { vm.update(vm.state.copy(voice = prefs.copy(showVisual = it))) }
+        if (prefs.showVisual) {
+            VoicePicker("Visual · " + prefs.look.title, VoiceLook.entries.map { it.title }) { i ->
+                vm.update(vm.state.copy(voice = prefs.copy(look = VoiceLook.entries[i])))
+            }
+            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
+                Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                    Text(if (LocalStyle.current.reduceMotion) "Preview · reduced motion" else "Visual preview · silent",
+                        style = MaterialTheme.typography.labelMedium)
+                    VoiceGraphic(prefs, VoicePhase.PREVIEW)
+                }
+            }
+        }
+        Text("Speech output", style = MaterialTheme.typography.titleMedium)
+        Text("Synthetic speech uses the Android speech engine. Only voices marked for offline use are listed. Changing speaker, speed or pitch stops playback.")
         OutlinedButton(onClick = voice::refresh) { Text("Find installed voices") }
         if (voice.speakers.isNotEmpty() || prefs.voiceName.isNotEmpty()) {
             val available = voice.speakers

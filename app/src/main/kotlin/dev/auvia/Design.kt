@@ -231,11 +231,8 @@ internal data class ThemeDraft(val style: Appearance, val palette: Int) {
 fun AppearanceControls(vm: AuviaModel) {
     var editing by rememberSaveable { mutableStateOf(false) }
     val active = ThemeDraft.current(vm.state)
-    AuviaPanel {
-        Text(active.style.finish.title, style = MaterialTheme.typography.titleLarge)
-        Text("Applied theme • " + active.style.typePercent + "% text")
-        OutlinedButton(onClick = { editing = true }) { Text("Appearance Studio") }
-    }
+    PreferenceRow("Appearance Studio", active.style.finish.title + " · " + active.style.typePercent + "% text",
+        Mark.MOON) { editing = true }
     if (editing) {
         Dialog(
             onDismissRequest = { editing = false },
@@ -250,6 +247,51 @@ fun AppearanceControls(vm: AuviaModel) {
 }
 
 @Composable
+private fun ThemePreview(draft: ThemeDraft, section: Int) {
+    val options = draft.style
+    ApplyStyle(options, paletteFor(options, options.finish == Finish.BLACK, draft.palette)) {
+        val colors = MaterialTheme.colorScheme
+        val dock = LocalDock.current
+        Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = colors.background) {
+            Column(Modifier.padding(vertical = 8.dp, horizontal = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Preview • " + options.finish.title, color = colors.primary,
+                    style = MaterialTheme.typography.titleMedium)
+                when (section) {
+                    1 -> AuviaPanel {
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Icon(Icons.Rounded.Palette, null, tint = colors.primary)
+                            Text("Accent color", color = colors.primary, style = MaterialTheme.typography.titleMedium)
+                        }
+                        Surface(shape = MaterialTheme.shapes.medium, color = colors.primary) {
+                            Text("Your personal AI", Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                color = colors.onPrimary, style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                    2 -> AuviaPanel {
+                        Text("Good morning", style = MaterialTheme.typography.titleLarge)
+                        Text("What would you like to do today?", style = MaterialTheme.typography.bodyLarge)
+                    }
+                    3 -> {
+                        var current by remember { mutableStateOf(dock.tabs.first().place) }
+                        Text("Tap a shortcut to try the transition here.", style = MaterialTheme.typography.bodySmall)
+                        FloatingDock(false, current, dock) { current = it }
+                    }
+                    else -> {
+                        AuviaPanel {
+                            Text(if (section == 4) "Theme file preview" else "Your personal AI",
+                                style = MaterialTheme.typography.titleMedium)
+                        }
+                        DockPreview(dock)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun StyleEditor(active: ThemeDraft, cancel: () -> Unit, apply: (ThemeDraft) -> Unit) {
     var encoded by rememberSaveable { mutableStateOf(active.encode()) }
     var section by rememberSaveable { mutableIntStateOf(0) }
@@ -257,94 +299,90 @@ private fun StyleEditor(active: ThemeDraft, cancel: () -> Unit, apply: (ThemeDra
     val options = draft.style
     fun setStyle(style: Appearance) { encoded = draft.copy(style = style).encode() }
     Surface(Modifier.fillMaxSize()) {
-        Column(
-            Modifier.safeDrawingPadding().widthIn(max = 600.dp).padding(horizontal = 18.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = cancel) { Text("Cancel") }
-                Spacer(Modifier.weight(1f))
-                Button(onClick = { apply(draft) }) { Text("Apply") }
-            }
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup()) {
-                listOf("Themes", "Colors", "Type & shape", "Motion", "Files").forEachIndexed { index, name ->
-                    TextButton(onClick = { section = index }) {
-                        Text(name, color = if (section == index) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurface,
-                            fontWeight = if (section == index) FontWeight.Bold else FontWeight.Normal)
+        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+            val previewHeight = maxHeight * .38f
+            Column(
+                Modifier.widthIn(max = 600.dp).fillMaxSize().padding(horizontal = 18.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = cancel) { Text("Cancel") }
+                    Spacer(Modifier.weight(1f))
+                    Button(onClick = { apply(draft) }) { Text("Apply") }
+                }
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup()) {
+                    listOf("Themes", "Colors", "Type & shape", "Motion", "Files").forEachIndexed { index, name ->
+                        TextButton(onClick = { section = index }) {
+                            Text(name, color = if (section == index) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurface,
+                                fontWeight = if (section == index) FontWeight.Bold else FontWeight.Normal)
+                        }
                     }
                 }
-            }
-            key(section) {
-                Column(
-                    Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ApplyStyle(options, paletteFor(options, options.finish == Finish.BLACK, draft.palette)) {
-                        Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.background) {
-                            Column(Modifier.padding(vertical = 10.dp, horizontal = 8.dp)) {
-                                AuviaPanel {
-                                    Text("Preview • " + options.finish.title, color = MaterialTheme.colorScheme.primary,
-                                        style = MaterialTheme.typography.titleMedium)
-                                    Text("Intelligence without boundaries.", style = MaterialTheme.typography.bodyLarge)
-                                }
-                                DockPreview(LocalDock.current)
-                            }
-                        }
+                key(section) {
+                    Column(Modifier.fillMaxWidth().heightIn(max = previewHeight)
+                        .verticalScroll(rememberScrollState())) {
+                        ThemePreview(draft, section)
                     }
-                    Text("Applied • " + active.style.finish.title, style = MaterialTheme.typography.labelLarge)
-                    when (section) {
-                        0 -> {
-                            Text("Choose a theme to preview its default shape and surface.")
-                            Finish.entries.forEach { finish ->
-                                Choice(finish.title, options.finish == finish) {
-                                    encoded = draft.select(finish).encode()
+                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = .12f))
+                    Column(
+                        Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(top = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("Applied • " + active.style.finish.title, style = MaterialTheme.typography.labelLarge)
+                        when (section) {
+                            0 -> {
+                                Text("Choose a theme to preview its default shape and surface.")
+                                Finish.entries.forEach { finish ->
+                                    Choice(finish.title, options.finish == finish) {
+                                        encoded = draft.select(finish).encode()
+                                    }
+                                }
+                                OutlinedButton(onClick = { encoded = ThemeDraft(Appearance(), 0).encode() }) {
+                                    Text("Restore defaults")
                                 }
                             }
-                            OutlinedButton(onClick = { encoded = ThemeDraft(Appearance(), 0).encode() }) {
-                                Text("Restore defaults")
-                            }
-                        }
-                        1 -> {
-                            if (options.finish == Finish.DYNAMIC && Build.VERSION.SDK_INT >= 31) {
-                                Text("Android supplies these colors from your wallpaper and device theme.")
-                            } else {
-                                if (options.finish == Finish.DYNAMIC) {
-                                    Text("Android 12 or later is required for wallpaper colors. Select a fallback accent.")
-                                }
-                                accentNames.forEachIndexed { i, name ->
-                                    Choice(name, i == draft.palette) { encoded = draft.copy(palette = i).encode() }
+                            1 -> {
+                                if (options.finish == Finish.DYNAMIC && Build.VERSION.SDK_INT >= 31) {
+                                    Text("Android supplies these colors from your wallpaper and device theme.")
+                                } else {
+                                    if (options.finish == Finish.DYNAMIC) {
+                                        Text("Android 12 or later is required for wallpaper colors. Select a fallback accent.")
+                                    }
+                                    accentNames.forEachIndexed { i, name ->
+                                        Choice(name, i == draft.palette) { encoded = draft.copy(palette = i).encode() }
+                                    }
                                 }
                             }
-                        }
-                        2 -> {
-                            Adjust("Text size", options.typePercent, 90..135, "%") {
-                                setStyle(options.copy(typePercent = it))
-                            }
-                            Adjust("Corner radius", options.corner, 0..40, " dp") {
-                                setStyle(options.copy(radius = it))
-                            }
-                            Adjust("Panel padding", options.padding, 10..26, " dp") {
-                                setStyle(options.copy(inset = it))
-                            }
-                            Adjust("Panel opacity", (options.alpha * 100).roundToInt(), 60..100, "%") {
-                                setStyle(options.copy(opacity = it))
-                            }
-                        }
-                        3 -> {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text("Reduce navigation motion", Modifier.weight(1f))
-                                Switch(options.reduceMotion, { setStyle(options.copy(reduceMotion = it)) },
-                                    Modifier.semantics { contentDescription = "Reduce navigation motion" })
-                            }
-                            if (!options.reduceMotion) {
-                                Adjust("Navigation speed", options.speed, 50..150, "%") {
-                                    setStyle(options.copy(speed = it))
+                            2 -> {
+                                Adjust("Text size", options.typePercent, 90..135, "%") {
+                                    setStyle(options.copy(typePercent = it))
+                                }
+                                Adjust("Corner radius", options.corner, 0..40, " dp") {
+                                    setStyle(options.copy(radius = it))
+                                }
+                                Adjust("Panel padding", options.padding, 10..26, " dp") {
+                                    setStyle(options.copy(inset = it))
+                                }
+                                Adjust("Panel opacity", (options.alpha * 100).roundToInt(), 60..100, "%") {
+                                    setStyle(options.copy(opacity = it))
                                 }
                             }
-                            Text("Applies to icon and label transitions. Android controls platform animation scaling.")
+                            3 -> {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Reduce motion", Modifier.weight(1f))
+                                    Switch(options.reduceMotion, { setStyle(options.copy(reduceMotion = it)) },
+                                        Modifier.semantics { contentDescription = "Reduce motion" })
+                                }
+                                if (!options.reduceMotion) {
+                                    Adjust("Navigation speed", options.speed, 50..150, "%") {
+                                        setStyle(options.copy(speed = it))
+                                    }
+                                }
+                                Text("Navigation speed affects the icon and label transitions. Android also controls animation scaling.")
+                            }
+                            else -> ThemeFiles(encoded) { encoded = it }
                         }
-                        else -> ThemeFiles(encoded) { encoded = it }
                     }
                 }
             }

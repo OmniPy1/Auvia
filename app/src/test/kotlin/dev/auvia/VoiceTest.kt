@@ -6,6 +6,24 @@ import org.junit.Test
 import java.util.Locale
 
 class VoiceTest {
+    @Test fun visualLevelIsBoundedAndInvalidInputIsQuiet() {
+        assertEquals(0f, visualLevel(Float.NaN), 0f)
+        assertEquals(0f, visualLevel(-18f), 0f)
+        assertEquals(.5f, visualLevel(5f), .001f)
+        assertEquals(1f, visualLevel(58f), 0f)
+    }
+
+    @Test fun automaticPlaybackRequiresAnExplicitBoolean() {
+        val legacy = JSONObject().put("speed", 120).put("pitch", 80)
+        assertFalse(VoicePrefs.decode(legacy).readReplies)
+        assertFalse(VoicePrefs.decode(legacy.put("readReplies","true")).readReplies)
+        assertEquals(VoiceLook.RIBBON, VoicePrefs.decode(legacy.put("look","UNKNOWN")).look)
+        VoiceLook.entries.forEach {
+            val stored = VoicePrefs(readReplies = true, showVisual = false, look = it)
+            assertEquals(stored, VoicePrefs.decode(JSONObject(stored.encode().toString())))
+        }
+    }
+
     @Test fun preferencesRoundTripAndRejectInvalidRanges() {
         val prefs = VoicePrefs("voice-1", "es-US", 90, 110)
         assertEquals(prefs, VoicePrefs.decode(JSONObject(prefs.encode().toString())))

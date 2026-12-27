@@ -1,5 +1,9 @@
 # Change history
 
+## 2026-12-27 · 0.4.0 private preview
+
+Added a floating dock and tablet rail with two to six shortcuts, 22 icon choices, reordering and optional labels. Studio groups the current tools into Personal, Workspace, AI tools and System. Applied margins, section spacing and field corners are stored separately from theme files. Workspace schema 4 preserves older chats, recipes and roles. See [customization instructions](PREVIEW.md).
+
 ## 2026-12-27 · 0.3.0 private preview
 
 Added role-based on-device runs, local draft recipes, WorkManager checks, selective encrypted text transfer, GitHub identity and repository listing, an on-device benchmark, Studio shortcuts, note editing and a debug runtime inventory. See [verification](planning/VERIFICATION.md) for actual coverage.
