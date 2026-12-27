@@ -8,7 +8,7 @@ adb shell dumpsys activity activities | grep -E '(ResumedActivity|topResumedActi
 mkdir -p capture-check
 adb exec-out screencap -p > capture-check/chat.png
 # A runner without a usable H.264 encoder can still supply the screenshot and test APK.
-if timeout 30 adb shell screenrecord --size 540x960 --time-limit 4 /sdcard/auvia-check.mp4; then
+if timeout 30 adb shell screenrecord --size 480x800 --time-limit 4 /sdcard/auvia-check.mp4; then
     adb pull /sdcard/auvia-check.mp4 capture-check/chat.mp4
 else
     echo "::warning::Screen recording unavailable on this emulator. Verify on hardware."

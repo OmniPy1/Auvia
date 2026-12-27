@@ -290,6 +290,14 @@ private fun Notes(vm: AuviaModel, list: LazyListState, openChat: () -> Unit) {
     var edit by vm.noteDraft
     var search by vm.searchQuery
     val notes = vm.state.notes
+    val focus = LocalFocusManager.current
+    var revealNewNote by remember { mutableStateOf(false) }
+    LaunchedEffect(revealNewNote) {
+        if (revealNewNote && notes.isNotEmpty()) {
+            list.scrollToItem(3) // Title, composer, search, then the newest note.
+            revealNewNote = false
+        }
+    }
     var editing by remember { mutableIntStateOf(-1) }
     var before by remember { mutableStateOf("") }
     var revised by remember { mutableStateOf("") }
@@ -320,7 +328,10 @@ private fun Notes(vm: AuviaModel, list: LazyListState, openChat: () -> Unit) {
                 OutlinedTextField(edit, { edit = it.take(4000) }, Modifier.fillMaxWidth(), shape = fieldShape(),
                     label = { Text("New note") }, maxLines = 6)
                 Button(enabled = edit.isNotBlank() && notes.size < 50, onClick = {
+                    focus.clearFocus()
+                    search = ""
                     vm.update(vm.state.copy(notes = listOf(edit.trim()) + notes))
+                    revealNewNote = true
                     edit = ""
                 }) { Text("Save note  ·  " + notes.size + "/50") }
             }
