@@ -12,6 +12,31 @@ import java.util.Date
 class AuviaModel(application: Application) : AndroidViewModel(application) {
     private val store = WorkspaceStore(application)
     private val engines = Engines()
+    private val vault = SealedRecord(application,"router_key_v1","auvia.router.v1")
+    internal var offers by mutableStateOf(emptyList<Offer>())
+        private set
+    internal var hasKey by mutableStateOf(false)
+        private set
+    internal var keyBusy by mutableStateOf(true)
+        private set
+    internal fun saveKey(value: String) {
+        if (busy || keyBusy || listing || localOnly || state.provider != Route.ROUTER) return
+        if (value.isNotEmpty() && (value.length !in 12..512 || !value.all { it.code in 33..126 })) {
+            notice = "Check your OpenRouter key. Spaces are not allowed."
+            return
+        }
+        keyBusy = true
+        dismiss()
+        viewModelScope.launch {
+            try {
+                vault.write(value)
+                hasKey = value.isNotEmpty()
+                notice = if (hasKey) "Key saved. Access is checked on an approved request." else "Key removed from this device."
+            } catch (_: Exception) {
+                notice = "Could not change the saved key."
+            } finally { keyBusy = false }
+        }
+    }
     internal val scans = ScanSession(application)
     internal val profile = LocalProfile(application, viewModelScope)
     internal var foreground = false
@@ -89,9 +114,14 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch(Dispatchers.IO) { runCatching { scans.removeAbandoned() } }
         viewModelScope.launch {
+            try { hasKey = !vault.read().isNullOrEmpty() }
+            catch (_: Exception) { notice = "Could not read the OpenRouter key. Save a replacement before use." }
+            finally { keyBusy = false }
+        }
+        viewModelScope.launch {
             try {
                 state = store.load()
-                origin = state.origin
+                origin = if (state.provider == Route.ROUTER) ROUTER_HOST else state.origin
                 model = state.model
                 storage = ""
                 loaded = true
@@ -152,11 +182,12 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
 
     fun switchProtocol(route: Route) {
         if (route == Route.DEVICE || route == state.provider || busy || listing || localOnly) return
-        changeOrigin("")
-        update(state.copy(provider = route, model = "", origin = ""))
+        changeOrigin(if (route == Route.ROUTER) ROUTER_HOST else "")
+        update(state.copy(provider = route, model = "", origin = origin))
     }
 
     fun changeOrigin(text: String) {
+        offers = emptyList()
         origin = text
         model = ""
         models = emptyList()
@@ -167,10 +198,17 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         if (busy || listing || localOnly) return
         val host = origin.trim().trimEnd('/')
         if (!validOrigin(host)) { notice = "Enter an HTTPS origin without a path or credentials."; return }
+        dismiss()
         listing = true
         models = emptyList()
+        offers = emptyList()
         viewModelScope.launch {
             try {
+                if (state.provider == Route.ROUTER) {
+                    offers = engines.market()
+                    notice = if (offers.isEmpty()) "No compatible priced text models found." else ""
+                    return@launch
+                }
                 val found = engines.models(host, state.provider)
                 if (host == origin.trim().trimEnd('/')) {
                     models = found
@@ -179,7 +217,8 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                notice = "Couldn’t list models. Check the server address, certificate and access to " + state.provider.catalogPath
+                notice = if (state.provider == Route.ROUTER) "Can’t load OpenRouter’s public catalog. Check your connection and retry."
+                    else "Couldn’t list models. Check the server address, certificate and access to " + state.provider.catalogPath
             } finally { listing = false }
         }
     }
@@ -326,6 +365,10 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
             notice = "Check the model, HTTPS origin and prompt. Your message plus style must fit 12,000 characters."
             return
         }
+        if (req.route == Route.ROUTER && (keyBusy || !hasKey || offers.none { it.id == req.model })) {
+            notice = "Open Models, save an OpenRouter key and select a model from a refreshed catalog."
+            return
+        }
         if (!temporary && state.chats.sumOf { c -> c.turns.sumOf { it.question.length + it.answer.length } + c.draft.length } > 2000000) {
             notice = "The encrypted workspace is full. Export and remove older conversations before continuing."
             return
@@ -344,6 +387,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     private fun dispatch(approval: Request?) {
         val req = request() ?: return
         if (!req.authorized(localOnly, approval)) return
+        val offer = if (req.route == Route.ROUTER) offers.find { it.id == req.model } ?: return else null
         val id = ++epoch
         val starting = chat
         val speakOnCompletion = state.voice.readReplies && !temporary
@@ -356,7 +400,8 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         record(if (localOnly) "Device request" else "Approved HTTPS request")
         work = viewModelScope.launch {
             try {
-                val output = engines.infer(req, localOnly, approval) { text ->
+                val token = if (offer != null) vault.read() else null
+                val output = engines.infer(req, localOnly, approval, offer, token) { text ->
                     if (epoch == id) partial = text
                 }
                 ensureActive()
@@ -370,6 +415,14 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: HttpFailure) {
+                if (epoch == id) notice = when (e.code) {
+                    401, 403 -> if (req.route == Route.ROUTER) "Access denied. Check your OpenRouter key and model permissions."
+                        else "Server requires access. This connection sends no API key. Use an authorized private endpoint."
+                    402 -> "Provider reports insufficient credits. Check billing or choose a free model."
+                    429 -> "Rate limit reached. No automatic retry."
+                    else -> "Server returned HTTP " + e.code + ". Check availability and price limits. Draft kept."
+                }
             } catch (_: Exception) {
                 if (epoch == id) {
                     notice = if (req.route == Route.DEVICE)

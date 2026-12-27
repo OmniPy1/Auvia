@@ -67,6 +67,8 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
         }
     }
     val scans = scanActions(vm)
+    val anyFile = anyFilePicker(vm)
+    val choosePdf = pdfPicker(vm)
     var expanded by rememberSaveable { mutableStateOf(false) }
     val window = vm.window()
     val canEdit = !vm.busy && !vm.importing
@@ -159,7 +161,21 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
                     }
                 }
             }
-            Text("Photos and Camera scan Latin text on device. Review before inserting. ML Kit sends usage and diagnostic metrics to Google.",
+            OutlinedButton(onClick = { menu = false; anyFile() },
+                modifier = Modifier.padding(horizontal = 14.dp).fillMaxWidth()) {
+                Icon(Icons.Rounded.AttachFile, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Any file")
+            }
+            Text("Browse ZIP contents or select an excerpt from a large file.",
+                Modifier.padding(horizontal = 18.dp), style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(onClick = { menu = false; choosePdf() },
+                modifier = Modifier.padding(horizontal = 14.dp).fillMaxWidth()) {
+                Icon(Icons.Rounded.PictureAsPdf, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Scan PDF page")
+            }
+            Text("Use trusted PDFs only. PDFs, Photos and Camera scan Latin text on device. Review before inserting. ML Kit sends usage and diagnostic metrics to Google.",
                 Modifier.padding(horizontal = 18.dp), style = MaterialTheme.typography.bodySmall)
             Row(Modifier.padding(horizontal = 10.dp).horizontalScroll(rememberScrollState())) {
                 TextButton(onClick = { menu = false; go(Place.NOTES) }) { Text("Insert a note") }

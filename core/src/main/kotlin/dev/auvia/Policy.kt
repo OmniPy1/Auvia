@@ -2,16 +2,20 @@ package dev.auvia
 
 import java.net.URI
 
+const val ROUTER_HOST = "https://openrouter.ai"
+
 enum class Route(val label: String, val chatPath: String, val catalogPath: String) {
     DEVICE("Gemini Nano", "", ""),
     OLLAMA("Ollama", "/api/chat", "/api/tags"),
-    LLAMA("llama.cpp", "/v1/chat/completions", "/v1/models")
+    LLAMA("llama.cpp", "/v1/chat/completions", "/v1/models"),
+    ROUTER("OpenRouter", "/api/v1/chat/completions", "/api/v1/models")
 }
 
 data class Request(val route: Route, val origin: String, val model: String, val prompt: String) {
     fun authorized(localOnly: Boolean, approved: Request?): Boolean {
         if (prompt.isBlank() || prompt.length > 12000) return false
         if (route == Route.DEVICE) return true
+        if (route == Route.ROUTER && origin != ROUTER_HOST) return false
         return !localOnly && approved == this && validOrigin(origin) &&
             model.matches(Regex("[a-zA-Z0-9._:/-]{1,128}"))
     }

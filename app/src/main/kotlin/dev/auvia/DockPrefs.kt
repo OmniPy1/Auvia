@@ -11,7 +11,7 @@ enum class Place(val title: String, val summary: String, val mark: Mark) {
     NOTES("Notes", "Search, edit and reuse private notes", Mark.BOOKMARK),
     ACTIVITY("Activity", "Background checks, results and history", Mark.PULSE),
     STUDIO("Studio", "Every tool and setting", Mark.TUNE),
-    MODELS("Models", "Gemini Nano, Ollama or llama.cpp", Mark.MODEL),
+    MODELS("Models", "Gemini Nano, OpenRouter, Ollama or llama.cpp", Mark.MODEL),
     IDENTITY("Assistant", "Names, greetings and response styles", Mark.PERSON),
     VOICE("Voice", "Speech, pronunciation speed and dictation", Mark.MIC),
     AGENTS("Agents", "Roles, team runs and call limits", Mark.TEAM),

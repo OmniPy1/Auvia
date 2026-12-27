@@ -1,0 +1,42 @@
+package dev.auvia
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class MarketTest {
+    private fun row(id:String, rate:String, description:String="") = """
+        {"id":"$id","description":"$description","pricing":{"prompt":"$rate","completion":"0"},
+        "architecture":{"input_modalities":["text"],"output_modalities":["text"]}}
+    """
+    private val entries = catalog("""{"data":[
+        ${row("org/free:free","0","Uncensored model")},
+        ${row("org/paid","0.0000015")},
+        ${row("org/variable","-1")},
+        ${row("org/fake:free","1")},
+        ${row("org/exp","1E9999999")},
+        ${row("org/bad","NaN")},
+        ${row("org/other","0").replace("text","image")}
+    ]}""")
+    @Test fun filtersAndLimitsReflectActualRates() {
+        assertEquals(2,entries.size)
+        val free = entries.matching(Tier.FREE,"",true).single()
+        assertEquals("org/free:free",free.id)
+        assertEquals(0,free.routing().getJSONObject("max_price").getInt("prompt"))
+        assertFalse(free.routing().getBoolean("allow_fallbacks"))
+        val paid = entries.matching(Tier.PAID,"PAID",false).single()
+        assertEquals("1.5",paid.input.toPlainString())
+        assertTrue(entries.matching(Tier.PAID,"",true).isEmpty())
+        assertTrue(taggedModel("dolphin-llama3:8b"))
+    }
+    @Test fun keysCanOnlyGoToTheApprovedRouter() {
+        val req = Request(Route.ROUTER,ROUTER_HOST,"org/free:free","prompt")
+        assertTrue(req.authorized(false,req))
+        assertFalse(req.authorized(true,req))
+        for (host in listOf("https://example.org",ROUTER_HOST+".example.org",ROUTER_HOST+"@example.org")) {
+            val altered = req.copy(origin=host)
+            assertFalse(altered.authorized(false,altered))
+            assertTrue(runCatching { endpoint(host,"chat",Route.ROUTER) }.isFailure)
+        }
+        assertEquals(ROUTER_HOST + "/api/v1/chat/completions",endpoint(ROUTER_HOST,"chat",Route.ROUTER).toString())
+    }
+}

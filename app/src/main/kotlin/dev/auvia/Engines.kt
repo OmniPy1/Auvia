@@ -67,10 +67,20 @@ class Engines {
         }
     }
 
-    suspend fun infer(
+    internal suspend fun market(): List<Offer> {
+        val request = okhttp3.Request.Builder().url(endpoint(ROUTER_HOST, "tags", Route.ROUTER)).build()
+        return exchange(request) { source ->
+            require(!source.request(8L * 1024 * 1024 + 1))
+            catalog(source.readUtf8())
+        }
+    }
+
+    internal suspend fun infer(
         request: Request,
         localOnly: Boolean,
         consent: Request?,
+        offer: Offer? = null,
+        token: String? = null,
         onPartial: (String) -> Unit = {}
     ): String = coroutineScope {
         require(request.authorized(localOnly, consent))
@@ -105,10 +115,17 @@ class Engines {
             } else {
                 val payload = JSONObject().put("model", request.model).put("stream", true)
                     .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", request.prompt)))
-                val message = okhttp3.Request.Builder().url(endpoint(request.origin, "chat", request.route))
+                val builder = okhttp3.Request.Builder().url(endpoint(request.origin, "chat", request.route))
+                if (request.route == Route.ROUTER) {
+                    require(request.origin == ROUTER_HOST && offer != null && offer.id == request.model)
+                    require(!token.isNullOrBlank())
+                    builder.header("Authorization", "Bearer " + token)
+                    payload.put("provider", offer.routing()).put("max_tokens", 2048)
+                } else require(offer == null && token == null)
+                val message = builder
                     .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
                 exchange(message) { source ->
-                    if (request.route == Route.LLAMA) readCompletions(source) { append(it) }
+                    if (request.route != Route.OLLAMA) readCompletions(source) { append(it) }
                     else readOllama(source) { append(it) }
                 }
             }
@@ -133,7 +150,7 @@ class Engines {
         val reader = async(Dispatchers.IO) {
             ensureActive()
             call.execute().use { response ->
-                check(response.isSuccessful) { "HTTP " + response.code }
+                if (!response.isSuccessful) throw HttpFailure(response.code)
                 consume(checkNotNull(response.body).source())
             }
         }
@@ -156,8 +173,11 @@ class Engines {
     }
 }
 
+internal class HttpFailure(val code: Int) : IOException()
+
 internal fun endpoint(origin: String, operation: String, route: Route = Route.OLLAMA): HttpUrl {
     require(route != Route.DEVICE)
+    if (route == Route.ROUTER) require(origin == ROUTER_HOST)
     require(operation == "chat" || operation == "tags")
     require(origin.length <= 256 && validOrigin(origin))
     val url = origin.toHttpUrl()

@@ -37,7 +37,7 @@ internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modi
         }
         DropdownMenu(open, { open = false }, Modifier.widthIn(max = 300.dp).heightIn(max = 380.dp)) {
             DropdownMenuItem(text = {
-                Text("Gemini Nano · " + vm.availability)
+                Text("Gemini Nano · No key · " + vm.availability)
             }, leadingIcon = { Icon(if (vm.localOnly) Icons.Rounded.Check else Icons.Rounded.Smartphone, null) },
                 onClick = {
                     open = false
@@ -46,12 +46,12 @@ internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modi
                 })
             val names = (listOf(vm.model) + vm.models).filter { it.isNotBlank() }.distinct()
             if (names.isEmpty()) {
-                DropdownMenuItem(text = { Text("Set up a server") }, leadingIcon = { Icon(Icons.Rounded.Cloud, null) },
+                DropdownMenuItem(text = { Text("Choose free, paid or server models") }, leadingIcon = { Icon(Icons.Rounded.Cloud, null) },
                     onClick = { open = false; vm.setLocal(false); configure() })
             } else {
                 Text(vm.origin, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(14.dp))
                 names.forEach { model ->
-                    DropdownMenuItem(text = { Text(model) }, leadingIcon = {
+                    DropdownMenuItem(text = { Text(model + if (vm.state.provider == Route.ROUTER) " · Key required" else "") }, leadingIcon = {
                         Icon(if (!vm.localOnly && model == vm.model) Icons.Rounded.Check else Icons.Rounded.Cloud, null)
                     }, onClick = {
                         open = false

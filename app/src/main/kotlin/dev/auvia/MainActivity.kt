@@ -159,11 +159,16 @@ private fun WorkspaceScreen(vm: AuviaModel) {
                         Column(Modifier.verticalScroll(rememberScrollState())) {
                             Text(request.origin + request.route.chatPath, color = accent)
                             Text("Model · " + request.model)
+                            if (request.route == Route.ROUTER) {
+                                val offer = vm.offers.find { it.id == request.model }
+                                Text(offer?.rates.orEmpty(), color = accent)
+                                Text("Uses your saved OpenRouter key. The prompt goes to OpenRouter and its selected provider. Listed rates cap routing for text, up to 2,048 output tokens. Additional fees and provider retention may apply. Check your key’s spending limit.")
+                            }
                             Text("The server receives the exact text below, including any selected history and assistant instructions. Its cost, retention and onward processing are unknown. Only use a trusted server.")
                             HorizontalDivider(Modifier.padding(vertical = 12.dp))
                             Text(request.prompt)
                         }
-                    }, confirmButton = { Button(onClick = vm::confirm) { Text("Send once") } },
+                    }, confirmButton = { Button(onClick = vm::confirm) { Text(if (request.route == Route.ROUTER && vm.offers.find { it.id == request.model }?.free != true) "Approve paid request" else "Send once") } },
                     dismissButton = { TextButton(onClick = vm::dismiss) { Text("Cancel") } })
             }
         }
@@ -394,7 +399,7 @@ private fun ModelControls(vm: AuviaModel, chat: () -> Unit) {
         Switch(vm.localOnly, vm::setLocal, enabled = !vm.busy && !vm.listing)
     }
     if (vm.localOnly) {
-        Text("Use Gemini Nano through Android’s AICore service. Availability varies by device. There is no automatic cloud fallback.")
+        Text("No API key or per-request provider fee. Use Gemini Nano through Android’s AICore service. Availability varies by device. There is no automatic cloud fallback.")
         Text("Gemini Nano · " + vm.availability)
         OutlinedButton(enabled = !vm.probing && !vm.busy, onClick = { vm.checkDevice(false) }) {
             Text("Check availability")
@@ -405,15 +410,20 @@ private fun ModelControls(vm: AuviaModel, chat: () -> Unit) {
         }
     } else {
         Text("Server protocol", style = MaterialTheme.typography.titleMedium)
-        listOf(Route.OLLAMA, Route.LLAMA).forEach { route ->
+        listOf(Route.ROUTER, Route.OLLAMA, Route.LLAMA).forEach { route ->
             Row(Modifier.fillMaxWidth().clickable(enabled = !vm.busy && !vm.listing) { vm.switchProtocol(route) },
                 verticalAlignment = Alignment.CenterVertically) {
                 RadioButton(selected = vm.state.provider == route, onClick = null, modifier = Modifier.padding(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(route.label)
-                    Text(route.chatPath, style = MaterialTheme.typography.bodySmall)
+                    Text(if (route == Route.ROUTER) "Free and paid · key required" else "Self-hosted · access and fees depend on server", style = MaterialTheme.typography.bodySmall)
                 }
             }
+        }
+        if (vm.state.provider == Route.ROUTER) {
+            RouterMarket(vm)
+            Button(onClick = chat) { Text("Back to chat") }
+            return
         }
         Text("Use a trusted private HTTPS server. Changing protocol clears the server and model. No credentials are sent. The endpoint and model are saved after a regular request.")
         OutlinedTextField(vm.origin, { vm.changeOrigin(it.take(256)) }, Modifier.fillMaxWidth(), shape = fieldShape(),
@@ -423,16 +433,28 @@ private fun ModelControls(vm: AuviaModel, chat: () -> Unit) {
             label = { Text("Installed model name") }, singleLine = true, enabled = !vm.busy && !vm.listing)
     }
     if (!vm.localOnly) {
-        Text("Discovery contacts this server without sending your draft. Listed models may use cloud processing.")
+        Text("Discovery contacts this server without sending your draft. Listed models may use cloud processing. A protected server may require a key which this mode cannot supply.")
+        if (vm.state.provider == Route.OLLAMA) {
+            Text("For publisher-described uncensored models, look for dolphin-llama3 or dolphin-mistral on your server. Availability depends on installation.")
+        }
         OutlinedButton(enabled = !vm.busy && !vm.listing && vm.origin.isNotBlank(), onClick = vm::discover) {
             Text(if (vm.listing) "Checking…" else "List server models")
         }
         if (vm.models.isNotEmpty()) {
             var menu by remember { mutableStateOf(false) }
+            var search by remember { mutableStateOf("") }
+            var tagged by remember { mutableStateOf(false) }
+            OutlinedTextField(search, { search = it.take(128) }, Modifier.fillMaxWidth(),
+                shape = fieldShape(), singleLine = true, label = { Text("Search server models") })
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Uncensored name matches", Modifier.weight(1f))
+                Switch(tagged, { tagged = it })
+            }
+            val names = vm.models.filter { it.contains(search.trim(),true) && (!tagged || taggedModel(it)) }
             Box {
-                Button(onClick = { menu = true }, enabled = !vm.busy) { Text("Select model") }
+                Button(onClick = { menu = true }, enabled = !vm.busy && names.isNotEmpty()) { Text("Select model · " + names.size) }
                 DropdownMenu(menu, { menu = false }, Modifier.heightIn(max = 300.dp)) {
-                    vm.models.forEach { name -> DropdownMenuItem(text = { Text(name) },
+                    names.forEach { name -> DropdownMenuItem(text = { Text(name) },
                         onClick = { vm.model = name; menu = false }) }
                 }
             }

@@ -24,5 +24,7 @@ class ChatHomeTest {
         ui.onNodeWithText("Text file").assertExists()
         ui.onNodeWithText("Photos").assertExists()
         ui.onNodeWithText("Camera").assertExists()
+        ui.onNodeWithText("Any file").assertExists()
+        ui.onNodeWithText("Scan PDF page").assertExists()
     }
 }
