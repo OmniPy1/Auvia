@@ -66,6 +66,7 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
             }
         }
     }
+    val scans = scanActions(vm)
     var expanded by rememberSaveable { mutableStateOf(false) }
     val window = vm.window()
     val canEdit = !vm.busy && !vm.importing
@@ -136,22 +137,34 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             Text("Add to chat", Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.titleLarge)
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(onClick = {
-                    menu = false
-                    runCatching { picker.launch(arrayOf("text/plain","text/markdown","text/csv")) }
-                        .onFailure { vm.notice = "No document picker available." }
-                }) {
-                    Icon(Icons.Rounded.AttachFile, null)
-                    Text("Text file")
+            Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Photos" to Icons.Rounded.PhotoLibrary, "Camera" to Icons.Rounded.PhotoCamera,
+                    "Text file" to Icons.Rounded.Description).forEachIndexed { i, (title, icon) ->
+                    Surface(modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.large,
+                        color = colors.surface, onClick = {
+                            menu = false
+                            when (i) {
+                                0 -> scans.photos()
+                                1 -> scans.camera()
+                                else -> runCatching { picker.launch(arrayOf("text/plain","text/markdown","text/csv")) }
+                                    .onFailure { vm.notice = "No document picker available." }
+                            }
+                        }) {
+                        Column(Modifier.padding(horizontal = 4.dp, vertical = 18.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(icon, null, tint = colors.primary)
+                            Text(title, style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
                 }
-                FilledTonalButton(onClick = { menu = false; go(Place.NOTES) }) {
-                    Icon(Icons.Rounded.Bookmarks, null)
-                    Text("Notes")
-                }
-                FilledTonalButton(onClick = { menu = false; expanded = !expanded }) {
-                    Text(if (expanded) "Collapse" else "Expand")
+            }
+            Text("Photos and Camera scan Latin text on device. Review before inserting. ML Kit sends usage and diagnostic metrics to Google.",
+                Modifier.padding(horizontal = 18.dp), style = MaterialTheme.typography.bodySmall)
+            Row(Modifier.padding(horizontal = 10.dp).horizontalScroll(rememberScrollState())) {
+                TextButton(onClick = { menu = false; go(Place.NOTES) }) { Text("Insert a note") }
+                TextButton(onClick = { menu = false; expanded = !expanded }) {
+                    Text(if (expanded) "Collapse composer" else "Expand composer")
                 }
             }
             listOf(Place.MODELS, Place.AGENTS, Place.LABS, Place.VOICE, Place.ACTIVITY).forEach { place ->

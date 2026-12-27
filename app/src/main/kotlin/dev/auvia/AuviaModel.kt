@@ -12,6 +12,7 @@ import java.util.Date
 class AuviaModel(application: Application) : AndroidViewModel(application) {
     private val store = WorkspaceStore(application)
     private val engines = Engines()
+    internal val scans = ScanSession(application)
     internal val profile = LocalProfile(application, viewModelScope)
     internal var foreground = false
     val github = GitHubAccounts(application, viewModelScope)
@@ -86,6 +87,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         private set
 
     init {
+        viewModelScope.launch(Dispatchers.IO) { runCatching { scans.removeAbandoned() } }
         viewModelScope.launch {
             try {
                 state = store.load()
@@ -393,6 +395,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     fun read(text: String) = voice.read(text, state.voice)
     fun stopVoice() = voice.stop()
     override fun onCleared() {
+        scans.discard()
         github.close()
         engines.close()
         voice.close()

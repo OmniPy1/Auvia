@@ -22,5 +22,7 @@ class ChatHomeTest {
         ui.onNodeWithTag("dock-CHAT").performClick()
         ui.onNodeWithContentDescription("Add or use a tool").performClick()
         ui.onNodeWithText("Text file").assertExists()
+        ui.onNodeWithText("Photos").assertExists()
+        ui.onNodeWithText("Camera").assertExists()
     }
 }

@@ -75,7 +75,7 @@ internal fun StudioHome(vm: AuviaModel, list: LazyListState, go: (Place) -> Unit
                 }
             }
             if (group == Section.SYSTEM) item {
-                Text("Private preview 0.5.0 · Stored on this device. No cloud sync. Export before uninstalling.",
+                Text("Private preview 0.6.0 · Stored on this device. No cloud sync. Export before uninstalling.",
                     Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = .76f))
             }

@@ -37,7 +37,7 @@ import java.io.InputStream
 private const val PHOTO_LIMIT = 8 * 1024 * 1024
 
 internal fun profileBytes(stream: InputStream, limit: Int = PHOTO_LIMIT): ByteArray {
-    require(limit in 1..PHOTO_LIMIT)
+    require(limit in 1..(16 * 1024 * 1024))
     val buffer = ByteArray(8192)
     val data = ByteArrayOutputStream()
     while (true) {
@@ -65,6 +65,10 @@ private fun profilePhoto(bytes: ByteArray): Bitmap {
     options.inSampleSize = profileSample(options.outWidth, options.outHeight)
     options.inJustDecodeBounds = false
     val raw = requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options))
+    return orientedImage(bytes, raw, square = true)
+}
+
+internal fun orientedImage(bytes: ByteArray, raw: Bitmap, square: Boolean): Bitmap {
     val orientation = runCatching {
         bytes.inputStream().use {
             ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
@@ -82,6 +86,7 @@ private fun profilePhoto(bytes: ByteArray): Bitmap {
             else -> Unit
         }
     }
+    if (!square) return if (matrix.isIdentity) raw else Bitmap.createBitmap(raw,0,0,raw.width,raw.height,matrix,true)
     val edge = minOf(raw.width, raw.height)
     val crop = Bitmap.createBitmap(raw, (raw.width - edge) / 2, (raw.height - edge) / 2, edge, edge, matrix, true)
     return if (edge <= 240) crop else Bitmap.createScaledBitmap(crop, 240, 240, true)
