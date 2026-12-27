@@ -44,7 +44,7 @@ internal fun CommandCenter(vm: AuviaModel, list: LazyListState, go: (Place) -> U
     LazyColumn(state = list, contentPadding = PaddingValues(vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(state.dock.gap.dp)) {
         item {
-            Panel {
+            AuviaPanel {
                 Text("Now", style = MaterialTheme.typography.titleLarge)
                 Text(now, color = MaterialTheme.colorScheme.primary)
                 Text(selected)
@@ -55,9 +55,9 @@ internal fun CommandCenter(vm: AuviaModel, list: LazyListState, go: (Place) -> U
                 TextButton(onClick = { go(Place.MODELS) }) { Text("Review model route") }
             }
         }
-        item { Panel { BackgroundSkills(vm) } }
+        item { AuviaPanel { BackgroundSkills(vm) } }
         item {
-            Panel {
+            AuviaPanel {
                 Text("Saved work", style = MaterialTheme.typography.titleLarge)
                 Text("${stats.projects} projects · ${stats.drafts} drafts · ${state.notes.size} notes")
                 Text("${stats.answers} answers in ${state.chats.size} regular chats")
@@ -67,7 +67,7 @@ internal fun CommandCenter(vm: AuviaModel, list: LazyListState, go: (Place) -> U
             }
         }
         item {
-            Panel {
+            AuviaPanel {
                 Text("Privacy and storage", style = MaterialTheme.typography.titleLarge)
                 Text(vm.storage.ifBlank { "Encrypted workspace open" })
                 Text(if (!state.useSummary) "Memory off" else if (!vm.localOnly || vm.temporary)
@@ -77,7 +77,7 @@ internal fun CommandCenter(vm: AuviaModel, list: LazyListState, go: (Place) -> U
             }
         }
         item {
-            Panel {
+            AuviaPanel {
                 Text("Recent activity", style = MaterialTheme.typography.titleLarge)
                 if (state.events.isEmpty()) Text("No saved activity")
                 state.events.take(5).forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
