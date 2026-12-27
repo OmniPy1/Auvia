@@ -1,0 +1,23 @@
+package dev.auvia
+
+import java.net.URI
+
+enum class Route { DEVICE, OLLAMA }
+
+data class Request(val route: Route, val origin: String, val model: String, val prompt: String) {
+    fun authorized(localOnly: Boolean, approved: Request?): Boolean {
+        if (prompt.isBlank() || prompt.length > 12000) return false
+        if (route == Route.DEVICE) return true
+        return !localOnly && approved == this && validOrigin(origin) &&
+            model.matches(Regex("[a-zA-Z0-9._:/-]{1,128}"))
+    }
+}
+
+fun validOrigin(value: String) = runCatching {
+    val uri = URI(value)
+    uri.scheme == "https" && !uri.host.isNullOrBlank() && uri.userInfo == null &&
+        uri.rawQuery == null && uri.rawFragment == null && uri.rawPath == "" &&
+        (uri.port == -1 || uri.port in 1..65535)
+}.getOrDefault(false)
+
+fun safePrompt(text: String) = text.trim().take(12001)
