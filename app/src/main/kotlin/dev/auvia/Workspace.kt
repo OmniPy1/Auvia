@@ -19,31 +19,73 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 private val Context.localStore by preferencesDataStore("workspace")
-data class Turn(val question: String, val answer: String, val via: String)
+
 data class Workspace(
-    val turns: List<Turn> = emptyList(),
+    val chats: List<Conversation> = emptyList(),
     val notes: List<String> = emptyList(),
     val palette: Int = 0,
     val black: Boolean = false,
-    val events: List<String> = emptyList()
+    val events: List<String> = emptyList(),
+    val appearance: Appearance = Appearance(),
+    val voice: VoicePrefs = VoicePrefs(),
+    val active: String = "",
+    val personas: List<Persona> = emptyList(),
+    val chosen: String = "",
+    val localOnly: Boolean = true,
+    val origin: String = "",
+    val model: String = ""
 ) {
-    fun encode(): String = JSONObject().put("version", 1)
-        .put("turns", JSONArray().apply {
-            turns.forEach { put(JSONArray(listOf(it.question, it.answer, it.via))) }
-        }).put("notes", JSONArray(notes)).put("palette", palette)
-        .put("black",black).put("events", JSONArray(events)).toString()
+    val persona get() = personas.firstOrNull { it.name == chosen }
+    fun encode(): String = JSONObject().put("version", 2)
+        .put("chats", JSONArray().apply {
+            chats.forEach { c ->
+                put(JSONObject().put("id", c.id).put("title", c.title).put("folder", c.folder)
+                    .put("draft", c.draft).put("pinned", c.pinned)
+                    .put("turns", JSONArray().apply {
+                        c.turns.forEach { t -> put(JSONArray(listOf(t.question, t.answer, t.via, t.milliseconds, t.firstTextMs))) }
+                    }))
+            }
+        }).put("notes", JSONArray(notes)).put("palette", palette).put("black", black)
+        .put("events", JSONArray(events)).put("appearance", appearance.encode()).put("voice", voice.encode())
+        .put("personas", JSONArray().apply {
+            personas.forEach { put(JSONArray(listOf(it.name, it.greeting, it.style))) }
+        }).put("chosen", chosen).put("active", active).put("localOnly", localOnly)
+        .put("origin", origin).put("model", model).toString()
 
     companion object {
         fun decode(data: String): Workspace {
             val json = JSONObject(data)
-            require(json.getInt("version") == 1)
+            val version = json.getInt("version")
+            require(version in 1..2)
             fun strings(name: String) = json.getJSONArray(name).let { a -> List(a.length()) { a.getString(it) } }
-            val history = json.getJSONArray("turns")
-            return Workspace(List(history.length()) { i ->
-                val a = history.getJSONArray(i)
-                Turn(a.getString(0), a.getString(1), a.getString(2))
-            }, strings("notes"), json.getInt("palette").also { require(it in 0..4) },
-                json.getBoolean("black"), strings("events"))
+            fun turn(a: JSONArray) = Turn(a.getString(0), a.getString(1), a.getString(2), a.optLong(3), a.optLong(4))
+            val common = Workspace(notes = strings("notes"),
+                palette = json.getInt("palette").also { require(it in 0..4) },
+                black = json.getBoolean("black"), events = strings("events"))
+            if (version == 1) {
+                // Old answers had no shared context. Give each one its own stable thread.
+                val a = json.getJSONArray("turns")
+                return common.copy(chats = List(a.length()) { i ->
+                    Conversation(id = "legacy-" + i, turns = listOf(turn(a.getJSONArray(i))))
+                })
+            }
+            val people = json.getJSONArray("personas")
+            val chats = json.getJSONArray("chats")
+            val decoded = List(chats.length()) { i ->
+                val item = chats.getJSONObject(i)
+                val turns = item.getJSONArray("turns")
+                Conversation(item.getString("id"), List(turns.length()) { j -> turn(turns.getJSONArray(j)) },
+                    item.getString("title"), item.getString("folder"), item.getBoolean("pinned"), item.getString("draft"))
+            }
+            require(decoded.map { it.id }.distinct().size == decoded.size)
+            return common.copy(chats = decoded, active = json.getString("active"),
+                voice = VoicePrefs.decode(json.getJSONObject("voice")),
+                appearance = Appearance.decode(json.getJSONObject("appearance")),
+                personas = List(people.length()) { i ->
+                    val p = people.getJSONArray(i)
+                    Persona(p.getString(0), p.getString(1), p.getString(2))
+                }, chosen = json.getString("chosen"), localOnly = json.getBoolean("localOnly"),
+                origin = json.getString("origin"), model = json.getString("model"))
         }
     }
 }

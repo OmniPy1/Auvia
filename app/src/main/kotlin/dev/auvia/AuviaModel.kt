@@ -1,7 +1,6 @@
 package dev.auvia
 
 import android.app.Application
-import android.speech.tts.TextToSpeech
 import androidx.compose.runtime.*
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -16,7 +15,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     private val saves = Channel<Workspace>(Channel.CONFLATED)
     private var work: Job? = null
     private var epoch = 0L
-    private var tts: TextToSpeech? = null
+    val voice = VoiceController(application)
     var state by mutableStateOf(Workspace())
         private set
     var loaded by mutableStateOf(false)
@@ -25,11 +24,28 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         private set
     val noteDraft = mutableStateOf("")
     val searchQuery = mutableStateOf("")
-    private var speechId = 0L
-    var draft by mutableStateOf("")
+    private var ephemeral by mutableStateOf<Conversation?>(null)
+    private var blank by mutableStateOf(Conversation())
+    private var saveDraft: Job? = null
+    val temporary get() = ephemeral != null
+    val chat: Conversation get() = ephemeral ?: state.chats.find { it.id == state.active } ?: blank
+    var draft: String
+        get() = chat.draft
+        set(value) { if (!busy && value.length <= 12000) replace(chat.copy(draft = value), true) }
+    val localOnly get() = state.localOnly
     var origin by mutableStateOf("")
     var model by mutableStateOf("")
-    var localOnly by mutableStateOf(true)
+    var models by mutableStateOf(emptyList<String>())
+        private set
+    var listing by mutableStateOf(false)
+        private set
+    var partial by mutableStateOf("")
+        private set
+    var useHistory by mutableStateOf(true)
+    var finding by mutableStateOf("")
+    var searchChats by mutableStateOf("")
+    var importing by mutableStateOf(false)
+    var exportBuffer: String? = null
     var busy by mutableStateOf(false)
         private set
     var notice by mutableStateOf("")
@@ -40,6 +56,8 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 state = store.load()
+                origin = state.origin
+                model = state.model
                 storage = ""
                 loaded = true
             } catch (_: Exception) {
@@ -81,24 +99,135 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
 
     fun update(snapshot: Workspace) {
         if (!loaded) return
+        saveDraft?.cancel()
         state = snapshot
         storage = "Saving locally…"
         saves.trySend(snapshot)
     }
 
+    fun flush() {
+        if (saveDraft?.isActive == true) update(state)
+    }
+
+    fun setLocal(on: Boolean) {
+        if (busy || listing) return
+        dismiss()
+        update(state.copy(localOnly = on))
+    }
+
+    fun changeOrigin(text: String) {
+        origin = text
+        model = ""
+        models = emptyList()
+        dismiss()
+    }
+
+    fun discover() {
+        if (busy || listing || localOnly) return
+        val host = origin.trim().trimEnd('/')
+        if (!validOrigin(host)) { notice = "Enter an HTTPS origin without a path or credentials."; return }
+        listing = true
+        models = emptyList()
+        viewModelScope.launch {
+            try {
+                val found = engines.models(host)
+                if (host == origin.trim().trimEnd('/')) {
+                    models = found
+                    notice = if (found.isEmpty()) "No compatible server models found." else ""
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                notice = "Couldn’t list models. Check the server address, certificate and access to /api/tags."
+            } finally { listing = false }
+        }
+    }
+
+    private fun replace(next: Conversation, typing: Boolean = false) {
+        if (temporary) { ephemeral = next; return }
+        val updated = state.copy(chats = state.chats.upsert(next), active = next.id)
+        if (!typing) { update(updated); return }
+        saveDraft?.cancel()
+        state = updated
+        saveDraft = viewModelScope.launch {
+            delay(450)
+            saves.trySend(state)
+        }
+    }
+
+    fun open(next: Conversation? = null, privateChat: Boolean = false) {
+        if (busy || importing) return
+        dismiss()
+        stopVoice()
+        flush()
+        partial = ""
+        finding = ""
+        notice = ""
+        useHistory = true
+        ephemeral = if (privateChat) Conversation() else null
+        if (privateChat) return
+        if (next == null) {
+            blank = Conversation()
+            update(state.copy(active = ""))
+        } else replace(next)
+    }
+
+    fun remove(c: Conversation) {
+        if (busy || importing) return
+        val isCurrent = state.active == c.id
+        if (isCurrent) {
+            stopVoice()
+            partial = ""
+            finding = ""
+            blank = Conversation()
+        }
+        update(state.copy(active = if (isCurrent) "" else state.active, chats = state.chats.filterNot { it.id == c.id }))
+    }
+
+    fun forgetTurn(index: Int) {
+        if (busy) return
+        stopVoice()
+        replace(chat.copy(turns = chat.turns.filterIndexed { i, _ -> i != index }))
+        partial = ""
+    }
+
+    fun fork(index: Int, regenerate: Boolean) {
+        if (busy || temporary || importing) return
+        open(chat.branch(index, edit = true))
+        if (regenerate) prepare()
+    }
+
+    fun savePersona(profile: Persona) {
+        if (profile.name.isBlank() || busy) return
+        update(state.copy(personas = listOf(profile) + state.personas.filterNot { it.name == profile.name },
+            chosen = profile.name))
+    }
+
     private fun record(label: String) {
+        if (temporary) return
         val entry = DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(Date()) + "  ·  " + label
         update(state.copy(events = (listOf(entry) + state.events).take(60)))
     }
 
-    private fun request() = if (localOnly) Request(Route.DEVICE, "", "Gemini Nano", safePrompt(draft))
-        else Request(Route.OLLAMA, origin.trim().trimEnd('/'), model.trim(), safePrompt(draft))
+    fun window(): ContextWindow? = runCatching {
+        contextWindow(chat, state.persona?.style.orEmpty(), useHistory)
+    }.getOrNull()
+
+    private fun request(): Request? {
+        val prompt = window()?.prompt ?: return null
+        return if (localOnly) Request(Route.DEVICE, "", "Gemini Nano", prompt)
+        else Request(Route.OLLAMA, origin.trim().trimEnd('/'), model.trim(), prompt)
+    }
 
     fun prepare() {
-        if (busy || !loaded) return
+        if (busy || listing || importing || !loaded || voice.capturing) return
         val req = request()
-        if (!req.authorized(localOnly, req)) {
-            notice = "Check your text, HTTPS origin and model name. Use 1–12,000 characters."
+        if (req == null || !req.authorized(localOnly, req)) {
+            notice = "Check the model, HTTPS origin and prompt. Your message plus style must fit 12,000 characters."
+            return
+        }
+        if (!temporary && state.chats.sumOf { c -> c.turns.sumOf { it.question.length + it.answer.length } + c.draft.length } > 2000000) {
+            notice = "The encrypted workspace is full. Export and remove older conversations before continuing."
             return
         }
         if (localOnly) dispatch(null) else pending = req
@@ -109,23 +238,32 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         val approved = pending ?: return
         pending = null
         if (!busy && approved == request()) dispatch(approved)
+        else notice = "Request changed. Review it again."
     }
 
     private fun dispatch(approval: Request?) {
-        val req = request()
+        val req = request() ?: return
         if (!req.authorized(localOnly, approval)) return
         val id = ++epoch
+        val starting = chat
         val label = if (localOnly) "Gemini Nano · device" else req.model + " · " + req.origin
+        if (!localOnly && !temporary) update(state.copy(origin = req.origin, model = req.model))
+        stopVoice()
         busy = true
         notice = ""
+        partial = ""
         record(if (localOnly) "Device request" else "Approved HTTPS request")
         work = viewModelScope.launch {
             try {
-                val output = engines.infer(req, localOnly, approval)
+                val output = engines.infer(req, localOnly, approval) { text ->
+                    if (epoch == id) partial = text
+                }
                 ensureActive()
-                if (epoch == id) {
-                    update(state.copy(turns = (listOf(Turn(req.prompt, output, label)) + state.turns).take(20)))
-                    draft = ""
+                if (epoch == id && starting.id == chat.id) {
+                    val timing = engines.lastTiming
+                    val turn = Turn(starting.draft, output, label, timing?.totalMs ?: 0, timing?.firstTextMs ?: 0)
+                    replace(starting.copy(turns = starting.turns + turn, draft = ""))
+                    partial = ""
                     record("Response received")
                 }
             } catch (e: CancellationException) {
@@ -133,8 +271,8 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
             } catch (_: Exception) {
                 if (epoch == id) {
                     notice = if (req.route == Route.DEVICE)
-                        "Gemini Nano couldn’t answer. Check device support, model availability and prompt length. Your draft stayed here."
-                    else "No complete answer received. Check your Ollama server, connection and model. The server may have received the prompt."
+                        "No complete Nano response. Check device readiness or shorten the message. The draft stayed here."
+                    else "No complete answer. Check your server and model. The server may have received your request."
                     record("No complete response")
                 }
             } finally {
@@ -151,38 +289,14 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         work?.cancel()
         engines.stop()
         busy = false
-        notice = "Stopped waiting. A request already sent may still finish on the server."
+        notice = if (localOnly) "Stopped. Your draft is preserved." else "Stopped waiting. The server may still finish."
         record("Stopped locally")
     }
-
-    fun read(text: String) {
-        stopVoice()
-        val expected = ++speechId
-        val engine = TextToSpeech(getApplication<Application>()) { status ->
-            viewModelScope.launch {
-                if (speechId != expected) return@launch
-                val speaker = tts ?: return@launch
-                val voice = speaker.voices?.firstOrNull {
-                    !it.isNetworkConnectionRequired && it.locale.language == java.util.Locale.getDefault().language
-                }
-                if (status != TextToSpeech.SUCCESS || voice == null ||
-                    speaker.setVoice(voice) != TextToSpeech.SUCCESS ||
-                    speaker.speak(text.take(TextToSpeech.getMaxSpeechInputLength()),TextToSpeech.QUEUE_FLUSH,null,"preview") == TextToSpeech.ERROR
-                ) notice = "No compatible offline voice is ready."
-            }
-        }
-        tts = engine
-    }
-    fun stopVoice() {
-        speechId++
-        tts?.stop()
-        tts?.shutdown()
-        tts = null
-    }
-
+    fun read(text: String) = voice.read(text, state.voice)
+    fun stopVoice() = voice.stop()
     override fun onCleared() {
-        engines.stop()
-        stopVoice()
+        engines.close()
+        voice.close()
         saves.close()
     }
 }

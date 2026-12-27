@@ -50,3 +50,15 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: gradle --no-daemon --console=plain :app:connectedDebugAndroidTest
+      - name: Count executed test cases
+        if: always()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          for root in ("core/build/test-results", "app/build/test-results", "app/build/outputs/androidTest-results"):
+              cases = [c for p in Path(root).rglob("TEST-*.xml") for c in ET.parse(p).iter("testcase")]
+              failures = [c.get("name") for c in cases if c.find("failure") is not None or c.find("error") is not None]
+              skipped = sum(c.find("skipped") is not None for c in cases)
+              print(f"Suite {root} cases={len(cases)} failures={failures} skipped={skipped}")
+          PY

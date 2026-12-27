@@ -1,0 +1,278 @@
+package dev.auvia
+
+import android.Manifest
+import android.app.Application
+import android.content.*
+import android.content.pm.PackageManager
+import android.media.*
+import android.os.*
+import android.speech.*
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import androidx.compose.runtime.*
+import java.util.Locale
+
+/** Main-thread session owner. Every callback is fenced by the session that created it. */
+class VoiceController(private val app: Application) {
+    private val main = Handler(Looper.getMainLooper())
+    private val audio = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val attributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
+    private var focus: AudioFocusRequest? = null
+    private var receiver: BroadcastReceiver? = null
+    private var generation = 0L
+    private var tts: TextToSpeech? = null
+    private var recognizer: SpeechRecognizer? = null
+    private var deadline: Runnable? = null
+
+    internal var speakers by mutableStateOf<List<Speaker>>(emptyList())
+        private set
+    internal var capturing by mutableStateOf(false)
+        private set
+    internal var ending by mutableStateOf(false)
+        private set
+    internal var partial by mutableStateOf("")
+        private set
+    internal var status by mutableStateOf("")
+        private set
+    internal var running by mutableStateOf(false)
+        private set
+
+    internal fun supportsDictation(): Boolean = Build.VERSION.SDK_INT >= 31 &&
+        runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(app) }.getOrDefault(false)
+
+    fun stop() {
+        generation++
+        deadline?.let { main.removeCallbacks(it) }
+        deadline = null
+        recognizer?.let {
+            runCatching { it.cancel() }
+            runCatching { it.destroy() }
+        }
+        recognizer = null
+        tts?.let {
+            runCatching { it.stop() }
+            runCatching { it.shutdown() }
+        }
+        tts = null
+        receiver?.let { runCatching { app.unregisterReceiver(it) } }
+        receiver = null
+        focus?.let { runCatching { audio.abandonAudioFocusRequest(it) } }
+        focus = null
+        running = false
+        capturing = false
+        ending = false
+        partial = ""
+        status = ""
+    }
+
+    fun close() = stop()
+
+    private fun fail(reason: String) {
+        stop()
+        status = reason
+    }
+
+    private fun timeout(ms: Long) {
+        deadline?.let { main.removeCallbacks(it) }
+        val session = generation
+        val task = Runnable {
+            if (session == generation) fail("Audio timed out. Try again or use text.")
+        }
+        deadline = task
+        main.postDelayed(task, ms)
+    }
+
+    private fun requestFocus(session: Long) {
+        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            .setAudioAttributes(attributes)
+            .setWillPauseWhenDucked(true)
+            .setOnAudioFocusChangeListener({ change ->
+                if (change < 0 && session == generation) fail("Stopped when another app took audio focus.")
+            }, main).build()
+        check(audio.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+        focus = request
+        val route = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (session == generation) fail("Audio stopped after a route change.")
+            }
+        }
+        val filter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+        if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(route, filter, Context.RECEIVER_NOT_EXPORTED)
+        else app.registerReceiver(route, filter)
+        receiver = route
+    }
+
+    internal fun refresh() = prepare(null, VoicePrefs())
+
+    fun read(text: String, prefs: VoicePrefs) = prepare(text, prefs)
+
+    private fun prepare(text: String?, prefs: VoicePrefs) {
+        stop()
+        val session = generation
+        running = true
+        status = "Checking installed voices…"
+        timeout(15000)
+        try {
+            tts = TextToSpeech(app) { code ->
+                // Android may call the listener synchronously before construction returns.
+                main.post {
+                    if (session != generation) return@post
+                    try {
+                        check(code == TextToSpeech.SUCCESS)
+                        val engine = checkNotNull(tts)
+                        val installed = engine.voices.orEmpty().filter { voice ->
+                            !voice.isNetworkConnectionRequired &&
+                                TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in voice.features.orEmpty()
+                        }
+                        speakers = installed.map { Speaker(it.name, it.locale) }
+                            .distinctBy { it.id }.sortedBy { it.locale.displayName + it.id }
+                        if (text == null) {
+                            stop()
+                            if (speakers.isEmpty()) status = "No installed offline speech voice was found."
+                            return@post
+                        }
+                        val chosen = pickSpeaker(speakers, prefs.voiceName, Locale.getDefault())
+                        if (chosen == null) {
+                            fail("No matching offline voice. Choose another installed voice in Studio.")
+                            return@post
+                        }
+                        val voice = installed.first { it.name == chosen.id }
+                        check(engine.setVoice(voice) == TextToSpeech.SUCCESS)
+                        check(engine.setPitch(prefs.pitch / 100f) == TextToSpeech.SUCCESS)
+                        check(engine.setSpeechRate(prefs.speed / 100f) == TextToSpeech.SUCCESS)
+                        check(engine.setAudioAttributes(attributes) == TextToSpeech.SUCCESS)
+                        requestFocus(session)
+                        speak(engine, text, session)
+                    } catch (_: Exception) {
+                        fail("The selected speech engine could not start. Check offline voices and audio focus.")
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            fail("Speech output is unavailable. Use text or install an offline speech engine.")
+        }
+    }
+
+    private fun speak(engine: TextToSpeech, text: String, session: Long) {
+        val parts = speechParts(text, minOf(800, TextToSpeech.getMaxSpeechInputLength()))
+            .filter { it.isNotBlank() }
+        var index = 0
+        fun next() {
+            if (session != generation) return
+            if (index == parts.size) {
+                stop()
+                return
+            }
+            status = "Synthetic speech · Part ${index + 1} of ${parts.size}"
+            timeout(240000)
+            val result = runCatching {
+                engine.speak(parts[index], TextToSpeech.QUEUE_FLUSH, null, index.toString())
+            }.getOrNull()
+            if (result != TextToSpeech.SUCCESS) fail("Playback failed. Check the selected voice.")
+        }
+        val listener = object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) = Unit
+            override fun onDone(utteranceId: String?) {
+                main.post {
+                    if (session == generation && utteranceId == index.toString()) {
+                        index++
+                        next()
+                    }
+                }
+            }
+            @Deprecated("Fallback for older speech engines")
+            override fun onError(utteranceId: String?) = reportError()
+            override fun onError(utteranceId: String?, errorCode: Int) = reportError()
+            private fun reportError() {
+                main.post { if (session == generation) fail("Speech interrupted. Choose another voice.") }
+            }
+        }
+        check(engine.setOnUtteranceProgressListener(listener) == TextToSpeech.SUCCESS)
+        next()
+    }
+
+    internal fun finishCapture() {
+        if (!capturing || ending) return
+        ending = true
+        status = "Finishing dictation…"
+        timeout(10000)
+        try {
+            recognizer?.stopListening()
+        } catch (_: Exception) {
+            fail("Dictation ended without a result. Your draft is unchanged.")
+        }
+    }
+
+    internal fun dictate(prefs: VoicePrefs, result: (String) -> Unit) {
+        stop()
+        if (Build.VERSION.SDK_INT < 31 || !supportsDictation()) {
+            fail("On-device speech recognition is unavailable. Use the keyboard.")
+            return
+        }
+        if (app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            fail("Microphone access is off. Your draft is unchanged.")
+            return
+        }
+        val session = generation
+        capturing = true
+        running = true
+        status = "Opening microphone…"
+        timeout(45000)
+        try {
+            requestFocus(session)
+            val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(app)
+            this.recognizer = recognizer
+            recognizer.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {
+                    if (session == generation && !ending) status = "Listening on device…"
+                }
+                override fun onBeginningOfSpeech() = Unit
+                override fun onRmsChanged(rmsdB: Float) = Unit
+                override fun onBufferReceived(buffer: ByteArray?) = Unit
+                override fun onEvent(eventType: Int, params: Bundle?) = Unit
+                override fun onEndOfSpeech() {
+                    if (session != generation) return
+                    ending = true
+                    status = "Transcribing on device…"
+                    timeout(10000)
+                }
+                override fun onPartialResults(partialResults: Bundle?) {
+                    if (session == generation) partial = firstResult(partialResults)
+                }
+                override fun onResults(results: Bundle?) {
+                    if (session != generation) return
+                    val text = firstResult(results)
+                    stop()
+                    if (text.isBlank()) status = "No speech recognized. Your draft is unchanged."
+                    else result(text)
+                }
+                override fun onError(error: Int) {
+                    if (session != generation) return
+                    fail(when (error) {
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone access was denied."
+                        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE, SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ->
+                            "This language is unavailable offline. Select another in Studio."
+                        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+                            "No speech recognized. Your draft is unchanged."
+                        else -> "On-device dictation failed. Use the keyboard or check installed language packs."
+                    })
+                }
+            })
+            recognizer.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, prefs.inputTag.ifBlank { Locale.getDefault().toLanguageTag() })
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            })
+        } catch (_: Exception) {
+            fail("Cannot open the on-device microphone service. Check permissions or use the keyboard.")
+        }
+    }
+
+    private fun firstResult(bundle: Bundle?): String =
+        bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+}

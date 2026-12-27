@@ -1,0 +1,67 @@
+package dev.auvia
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class DesignTest {
+    @Test fun presetRoundTripPreservesUnrelatedState() {
+        val state = Workspace(notes = listOf("Private note"), events = listOf("Saved"), model = "Test")
+        val old = ThemeDraft.current(state)
+        assertEquals(10, Finish.entries.size)
+        Finish.entries.forEach { finish ->
+            val draft = old.select(finish)
+            assertEquals(draft, ThemeDraft.decode(draft.encode()))
+            assertFalse(draft.encode().contains("Private note"))
+            val changed = draft.applyTo(state)
+            assertEquals(state.notes, changed.notes)
+            assertEquals(state.events, changed.events)
+            assertEquals(state.model, changed.model)
+            assertEquals(finish == Finish.BLACK, changed.black)
+            assertEquals(changed, Workspace.decode(changed.encode()))
+        }
+    }
+
+    @Test fun geometryAndTimingSurviveSettingsSerialization() {
+        val style = Appearance(Finish.WARM, 115, 26, 16, 73, false, 120)
+        val decoded = Appearance.decode(style.encode())
+        assertEquals(26, decoded.corner)
+        assertEquals(16, decoded.padding)
+        assertEquals(.73f, decoded.alpha, 0.001f)
+        assertEquals(115, decoded.typePercent)
+        assertEquals(150, decoded.transitionMs)
+        assertEquals(0, decoded.copy(reduceMotion = true).transitionMs)
+        assertEquals(Appearance(), Appearance.decode(JSONObject().put("speed",0)
+            .put("typePercent",999).put("radius",100).put("opacity",1).put("inset",0)))
+        assertEquals(Appearance(), Appearance.decode(style.encode().put("version", 99)))
+    }
+
+    @Test fun malformedImportsAreRejected() {
+        assertTrue(runCatching { ThemeDraft.decode("{}") }.isFailure)
+        val template = JSONObject(ThemeDraft(Appearance(), 1).encode())
+        assertTrue(runCatching { ThemeDraft.decode(template.put("palette", 22).toString()) }.isFailure)
+        assertTrue(runCatching { ThemeDraft.decode(template.toString() + " ".repeat(4096)) }.isFailure)
+    }
+
+    @Test fun staticTextAndControlsMeetMinimumContrast() {
+        fun contrast(a: Color, b: Color): Float {
+            val l1 = a.luminance()
+            val l2 = b.luminance()
+            return (maxOf(l1, l2) + .05f) / (minOf(l1, l2) + .05f)
+        }
+        Finish.entries.forEach { finish ->
+            for (i in 0..4) {
+                val scheme = staticColors(finish, finish == Finish.BLACK, i)
+                listOf(scheme.surface, scheme.surfaceVariant).forEach { bg ->
+                    listOf(scheme.onSurface, scheme.primary, scheme.secondary).forEach { fg ->
+                        assertTrue("$finish $i $fg on $bg", contrast(fg,bg) >= 4.5f)
+                    }
+                }
+                assertTrue(contrast(scheme.onPrimary, scheme.primary) >= 4.5f)
+                if (finish == Finish.BLACK) assertEquals(Color.Black, scheme.background)
+            }
+        }
+    }
+}

@@ -1,20 +1,50 @@
 package dev.auvia
 
-import com.google.mlkit.genai.prompt.*
 import com.google.mlkit.genai.common.FeatureStatus
+import com.google.mlkit.genai.prompt.Candidate
+import com.google.mlkit.genai.prompt.Generation
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import okhttp3.*
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.BufferedSource
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+
+data class EngineTiming(val firstTextMs: Long, val totalMs: Long)
 
 class Engines {
-    private val http = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
-        .retryOnConnectionFailure(false).callTimeout(90, TimeUnit.SECONDS).build()
-    private val nano by lazy { Generation.getClient() }
+    private val http = OkHttpClient.Builder()
+        .followRedirects(false).followSslRedirects(false)
+        .retryOnConnectionFailure(false)
+        // Guard protocol-level follow-ups, including Retry-After: 0, as well as transport retries.
+        .addNetworkInterceptor { chain ->
+            val used = chain.request().tag(AtomicBoolean::class.java)
+            if (used == null || !used.compareAndSet(false, true)) throw IOException("Retry blocked")
+            chain.proceed(chain.request())
+        }
+        .readTimeout(60, TimeUnit.SECONDS)
+        .callTimeout(90, TimeUnit.SECONDS).build()
+
+    private val client = lazy { Generation.getClient() }
+    private val nano by client
+    private val active = AtomicReference<Job?>(null)
+
+    @Volatile
+    var lastTiming: EngineTiming? = null
+        private set
 
     suspend fun availability(): String = when (nano.checkStatus()) {
         FeatureStatus.AVAILABLE -> "Ready"
@@ -28,34 +58,108 @@ class Engines {
         nano.download().collect { }
     }
 
-    suspend fun infer(request: Request, localOnly: Boolean, consent: Request?): String {
-        require(request.authorized(localOnly, consent))
-        if (request.route == Route.DEVICE) {
-            check(nano.checkStatus() == FeatureStatus.AVAILABLE) { "Gemini Nano isn’t ready on this device." }
-            return nano.generateContent(request.prompt).candidates.firstOrNull()?.text
-                ?.takeIf { it.isNotBlank() } ?: error("The model returned no text.")
-        }
-        return withContext(Dispatchers.IO) {
-            val payload = JSONObject().put("model", request.model).put("stream", false)
-                .put("messages", JSONArray().put(JSONObject().put("role","user").put("content",request.prompt)))
-            val call = okhttp3.Request.Builder().url(request.origin + "/api/chat")
-                .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
-            http.newCall(call).execute().use { response ->
-                check(response.isSuccessful) { "Server returned HTTP " + response.code }
-                val data = response.peekBody(524289).bytes()
-                check(data.size <= 524288)
-                parseReply(data.toString(Charsets.UTF_8))
-            }
+    // Called only by an explicit, user-initiated discovery request. Sends no prompts or grants.
+    suspend fun models(origin: String): List<String> {
+        val message = okhttp3.Request.Builder().url(endpoint(origin, "tags")).get().build()
+        return exchange(message) { source ->
+            require(!source.request(512L * 1024 + 1)) { "Model catalog too large" }
+            modelNames(source.readUtf8())
         }
     }
 
-    fun stop() = http.dispatcher.cancelAll()
+    suspend fun infer(
+        request: Request,
+        localOnly: Boolean,
+        consent: Request?,
+        onPartial: (String) -> Unit = {}
+    ): String = coroutineScope {
+        require(request.authorized(localOnly, consent))
+        val operation = currentCoroutineContext()[Job]!!
+        check(active.compareAndSet(null, operation)) { "Another answer is in progress" }
+        lastTiming = null
+        try {
+            val stream = EngineOutput()
+            suspend fun publish(text: String) {
+                withContext(Dispatchers.Main.immediate) {
+                    ensureActive()
+                    onPartial(text)
+                }
+            }
+            suspend fun append(delta: String) {
+                currentCoroutineContext().ensureActive()
+                stream.append(delta)?.let { publish(it) }
+            }
+
+            if (request.route == Route.DEVICE) {
+                check(nano.checkStatus() == FeatureStatus.AVAILABLE) { "Gemini Nano unavailable" }
+                var finished = false
+                nano.generateContentStream(request.prompt).collect { response ->
+                    check(!finished)
+                    val candidate = response.candidates.firstOrNull() ?: error("Missing Nano response")
+                    val reason = candidate.finishReason
+                    check(reason == null || reason == Candidate.FinishReason.STOP) { "Incomplete Nano response" }
+                    append(candidate.text)
+                    finished = reason != null
+                }
+                check(finished) { "No Nano completion marker" }
+            } else {
+                val payload = JSONObject().put("model", request.model).put("stream", true)
+                    .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", request.prompt)))
+                val message = okhttp3.Request.Builder().url(endpoint(request.origin, "chat"))
+                    .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
+                exchange(message) { source -> readOllama(source) { append(it) } }
+            }
+
+            ensureActive()
+            val final = stream.finish()
+            if (stream.hasUnpublishedText) publish(final)
+            lastTiming = stream.timing()
+            final
+        } finally {
+            active.compareAndSet(operation, null)
+        }
+    }
+
+    private suspend fun <T> exchange(
+        message: okhttp3.Request,
+        consume: suspend (BufferedSource) -> T
+    ): T = coroutineScope {
+        val tagged = message.newBuilder().tag(AtomicBoolean::class.java, AtomicBoolean()).build()
+        val call = http.newCall(tagged)
+        // Let the parent cancel a blocked read without waiting for its socket timeout.
+        val reader = async(Dispatchers.IO) {
+            ensureActive()
+            call.execute().use { response ->
+                check(response.isSuccessful) { "HTTP " + response.code }
+                consume(checkNotNull(response.body).source())
+            }
+        }
+        try {
+            reader.await()
+        } finally {
+            if (!reader.isCompleted) call.cancel()
+        }
+    }
+
+    fun stop() {
+        active.getAndSet(null)?.cancel()
+        http.dispatcher.cancelAll()
+    }
+
+    fun close() {
+        stop()
+        if (client.isInitialized()) nano.close()
+        http.connectionPool.evictAll()
+    }
 }
 
-fun parseReply(raw: String): String {
-    val response = JSONObject(raw)
-    require(response.optBoolean("done") && !response.has("error"))
-    val message = response.getJSONObject("message")
-    require(message.getString("role") == "assistant")
-    return message.getString("content").also { require(it.isNotBlank() && it.length <= 64000) }
+internal fun endpoint(origin: String, operation: String): HttpUrl {
+    require(operation == "chat" || operation == "tags")
+    require(origin.length <= 256 && validOrigin(origin))
+    val url = origin.toHttpUrl()
+    // Reject ambiguous spellings that the HTTP client would silently normalize.
+    val canonical = url.toString().removeSuffix("/")
+    require(canonical.equals(origin, true) ||
+        (url.port == 443 && (canonical + ":443").equals(origin, true)))
+    return url.newBuilder().addPathSegment("api").addPathSegment(operation).build()
 }

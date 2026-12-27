@@ -1,6 +1,7 @@
 package dev.auvia
 
 import android.os.Bundle
+import kotlinx.coroutines.launch
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -34,48 +35,41 @@ class MainActivity : ComponentActivity() {
         setContent { WorkspaceScreen(vm) }
     }
     override fun onStop() {
-        if (!isChangingConfigurations) vm.stopVoice()
+        vm.flush()
+        if (!isChangingConfigurations || vm.voice.capturing) vm.stopVoice()
         super.onStop()
     }
 }
 
-private val colors = listOf(Color(0xFFC2B3DC), Color(0xFFD4A8BA), Color(0xFFA8C8E1), Color(0xFFB1C8B1), Color(0xFF8FCAC0))
-private val labels = listOf("Chat", "Notes", "Activity", "Studio")
-private val icons = listOf(Icons.Rounded.Forum, Icons.Rounded.Bookmarks, Icons.Rounded.Timeline, Icons.Rounded.Tune)
-
 @Composable
 private fun WorkspaceScreen(vm: AuviaModel) {
     val state = vm.state
-    val accent by animateColorAsState(colors[state.palette], label = "Accent")
-    val base by animateColorAsState(if (state.black) Color.Black else Color(0xFF151519), label = "Canvas")
     var page by rememberSaveable { mutableIntStateOf(0) }
     val histories = listOf(rememberLazyListState(), rememberLazyListState(), rememberLazyListState(), rememberLazyListState())
     BackHandler(page != 0) { page = 0 }
-    MaterialTheme(colorScheme = darkColorScheme(
-        background = base, surface = base, primary = accent, secondary = Color(0xFF8FCAC0),
-        onPrimary = Color(0xFF211F27), onSurface = Color(0xFFF5EFE4), onBackground = Color(0xFFF5EFE4),
-        surfaceVariant = Color(0xFF24242C), secondaryContainer = accent.copy(alpha = .21f),
-        onSecondaryContainer = accent
-    )) {
+    var library by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    fun toModel() {
+        page = 3
+        scope.launch { histories[3].scrollToItem(1) }
+    }
+    AuviaTheme(state) {
+        val accent = MaterialTheme.colorScheme.primary
         Surface(Modifier.fillMaxSize()) {
             BoxWithConstraints(Modifier.safeDrawingPadding().imePadding()) {
                 val wide = maxWidth >= 680.dp
                 Row(Modifier.fillMaxSize()) {
-                    if (wide) NavigationRail {
-                        Spacer(Modifier.height(24.dp))
-                        labels.forEachIndexed { i, title ->
-                            NavigationRailItem(page == i, { page = i },
-                                { Icon(icons[i], null) }, label = { Text(title) })
-                        }
-                    }
+                    if (wide) AuviaNavigation(true, page) { page = it }
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                         Column(Modifier.weight(1f).widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 20.dp)) {
                             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Image(painterResource(R.drawable.auvia), null, Modifier.size(44.dp))
-                                Text("Auvia", Modifier.weight(1f).padding(start = 6.dp),
+                                IconButton(onClick = { library = true }, enabled = vm.loaded && !vm.busy && !vm.importing) {
+                                    Icon(Icons.Rounded.Menu, "Conversations")
+                                }
+                                Text(if (vm.temporary) "Temporary" else "Auvia", Modifier.weight(1f).padding(start = 6.dp),
                                     style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
                                 if (vm.busy) Button(onClick = vm::stop) { Text("Stop") }
-                                else TextButton(onClick = { page = 3 }) {
+                                else TextButton(onClick = { toModel() }, enabled = vm.loaded) {
                                     Text(if (vm.localOnly) "On device" else "Ollama")
                                 }
                             }
@@ -86,21 +80,22 @@ private fun WorkspaceScreen(vm: AuviaModel) {
                             if (vm.notice.isNotBlank()) {
                                 TextButton(onClick = { vm.notice = "" }) { Text(vm.notice + "   Dismiss") }
                             }
+                            VoiceStatus(vm)
                             if (vm.loaded) when (page) {
-                                0 -> Chat(vm, histories[0]) { page = 3 }
-                                1 -> Notes(vm, histories[1]) { page = 0 }
+                                0 -> Chat(vm, histories[0], { toModel() }) { library = true }
+                                1 -> Notes(vm, histories[1]) { page = 0; scope.launch { histories[0].scrollToItem(0) } }
                                 2 -> ActivityLog(vm, histories[2])
-                                else -> Appearance(vm, histories[3]) { page = 0 }
+                                else -> Studio(vm, histories[3]) { page = 0 }
                             }
                         }
-                        if (!wide) NavigationBar(windowInsets = WindowInsets(0,0,0,0)) {
-                            labels.forEachIndexed { i, title ->
-                                NavigationBarItem(page == i, { page = i }, { Icon(icons[i], null) },
-                                    label = { Text(title) })
-                            }
-                        }
+                        if (!wide) AuviaNavigation(false, page) { page = it }
                     }
                 }
+            }
+            if (library) ConversationLibrary(vm, close = { library = false }) {
+                library = false
+                page = 0
+                scope.launch { histories[0].scrollToItem(0) }
             }
             vm.pending?.let { request ->
                 AlertDialog(onDismissRequest = vm::dismiss, title = { Text("Review this request") },
@@ -108,7 +103,7 @@ private fun WorkspaceScreen(vm: AuviaModel) {
                         Column(Modifier.verticalScroll(rememberScrollState())) {
                             Text(request.origin + "/api/chat", color = accent)
                             Text("Model · " + request.model)
-                            Text("The server receives the text below. Its cost, retention and onward processing are unknown. Only use a trusted server.")
+                            Text("The server receives the exact text below, including any selected history and assistant instructions. Its cost, retention and onward processing are unknown. Only use a trusted server.")
                             HorizontalDivider(Modifier.padding(vertical = 12.dp))
                             Text(request.prompt)
                         }
@@ -120,50 +115,45 @@ private fun WorkspaceScreen(vm: AuviaModel) {
 }
 
 @Composable
-private fun Panel(content: @Composable ColumnScope.() -> Unit) {
-    Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceVariant,
-        modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
-    }
-}
+internal fun Panel(content: @Composable ColumnScope.() -> Unit) = AuviaPanel(content)
 
 @Composable
 private fun Title(text: String) = Text(text, style = MaterialTheme.typography.headlineMedium,
     fontWeight = FontWeight.Medium)
 
 @Composable
-private fun Chat(vm: AuviaModel, list: LazyListState, settings: () -> Unit) {
-    val turns = vm.state.turns
-    LaunchedEffect(turns.firstOrNull()) {
-        if (turns.isNotEmpty() && !vm.busy && vm.draft.isEmpty() && list.firstVisibleItemIndex == 0) list.scrollToItem(0)
-    }
+private fun Chat(vm: AuviaModel, list: LazyListState, settings: () -> Unit, library: () -> Unit) {
+    val chat = vm.chat
+    val turns = chat.turns
+    val scope = rememberCoroutineScope()
+    fun top() { scope.launch { list.scrollToItem(0) } }
     LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(14.dp),
         contentPadding = PaddingValues(vertical = 12.dp)) {
-        item {
-            Title(if (turns.isEmpty()) "What’s on your mind?" else "Ask something new")
-            Text("Your AI. Your models. Your rules.", color = MaterialTheme.colorScheme.secondary)
-        }
-        item {
-            Panel {
-                OutlinedTextField(vm.draft, { vm.draft = it.take(12000) }, Modifier.fillMaxWidth(),
-                    enabled = !vm.busy, minLines = 3, maxLines = 8,
-                    placeholder = { Text("Write a question or draft an idea…") },
-                    shape = RoundedCornerShape(18.dp))
-                Text(if (vm.localOnly) "Gemini Nano • needs a supported, ready device"
-                    else vm.model.ifBlank { "Choose an Ollama model" },
-                    style = MaterialTheme.typography.bodySmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = settings, enabled = !vm.busy) { Text("Model") }
-                    Button(onClick = vm::prepare, enabled = !vm.busy && vm.draft.isNotBlank()) {
-                        Text(if (vm.localOnly) "Ask" else "Review")
-                    }
+        item(key = "heading") {
+            if (turns.isEmpty()) {
+                Text("Your Personal AI Ecosystem", style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.secondary)
+                Spacer(Modifier.height(10.dp))
+                Title(vm.state.persona?.greeting?.ifBlank { null } ?: "What’s on your mind?")
+                Text("Your AI. Your models. Your rules.", style = MaterialTheme.typography.bodyMedium)
+            } else {
+                Title(chat.label)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = library, enabled = !vm.busy && !vm.importing) { Text("Conversations") }
+                    ExportChat(vm)
                 }
-                if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text("Only this prompt is used. The latest 20 answers stay on this device.",
-                    style = MaterialTheme.typography.bodySmall)
             }
         }
-        if (vm.draft.isNotBlank()) item {
+        item(key = "compose") { Composer(vm, settings) }
+        item(key = "stream") {
+            if (vm.busy || vm.partial.isNotBlank()) Panel {
+                if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text(if (vm.busy) "Generating…" else "Incomplete · excluded from history",
+                    color = MaterialTheme.colorScheme.primary)
+                SelectionContainer { Text(vm.partial) }
+            }
+        }
+        if (vm.draft.isNotBlank() && !vm.busy && !vm.temporary) item {
             var show by remember { mutableStateOf(false) }
             TextButton(onClick = { show = !show }) { Text(if (show) "Close highlights" else "Find key sentences offline") }
             if (show) {
@@ -195,21 +185,29 @@ private fun Chat(vm: AuviaModel, list: LazyListState, settings: () -> Unit) {
                 TextButton(onClick = { vm.draft = text }, enabled = vm.draft.isEmpty() && !vm.busy) { Text(name) }
             }
         }
-        itemsIndexed(turns) { index, turn ->
-            Panel {
-                Text(turn.via, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                Text(turn.question, fontWeight = FontWeight.Bold)
-                SelectionContainer { Text(turn.answer) }
-                Row {
-                    TextButton(onClick = { vm.read(turn.answer) }) { Text("Read aloud") }
-                    TextButton(onClick = vm::stopVoice) { Text("Stop audio") }
-                }
-                Row {
-                    TextButton(enabled = vm.draft.isEmpty() && !vm.busy, onClick = { vm.draft = turn.question }) { Text("Reuse") }
-                    TextButton(onClick = {
-                        vm.stopVoice()
-                        vm.update(vm.state.copy(turns = turns.filterIndexed { i, _ -> i != index }))
-                    }) { Text("Forget turn") }
+        if (turns.isNotEmpty()) item {
+            OutlinedTextField(vm.finding, { vm.finding = it.take(150) }, Modifier.fillMaxWidth(),
+                label = { Text("Search this chat") }, singleLine = true)
+        }
+        itemsIndexed(turns.asReversed(), key = { index, _ -> chat.id + ":" + (turns.lastIndex - index) }) { position, turn ->
+            val index = turns.lastIndex - position
+            if (turn.question.contains(vm.finding, true) || turn.answer.contains(vm.finding, true)) {
+                Panel {
+                    Text(turn.via, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    SelectionContainer { Text(turn.question, fontWeight = FontWeight.Bold) }
+                    ResponseText(turn.answer)
+                    if (turn.milliseconds > 0) Text("First text " + turn.firstTextMs + " ms  ·  Total " + turn.milliseconds + " ms",
+                        style = MaterialTheme.typography.labelSmall)
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        TextButton(onClick = { vm.read(turn.answer) }) { Text("Read aloud") }
+                        TextButton(enabled = vm.draft.isEmpty() && !vm.busy, onClick = { vm.draft = turn.question; top() }) { Text("Reuse") }
+                        if (!vm.temporary) {
+                            TextButton(enabled = !vm.busy && !vm.importing, onClick = { vm.fork(index, false); top() }) { Text("Edit in branch") }
+                            TextButton(enabled = !vm.busy && !vm.importing, onClick = { vm.fork(index, true); top() }) { Text("Regenerate") }
+                        }
+                        ShareResponse(turn.answer)
+                        TextButton(enabled = !vm.busy, onClick = { vm.forgetTurn(index) }) { Text("Forget turn") }
+                    }
                 }
             }
         }
@@ -272,17 +270,20 @@ private fun ActivityLog(vm: AuviaModel, list: LazyListState) {
 }
 
 @Composable
-private fun Appearance(vm: AuviaModel, list: LazyListState, chat: () -> Unit) {
-    val s = vm.state
+private fun Studio(vm: AuviaModel, list: LazyListState, chat: () -> Unit) {
     LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(14.dp),
         contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { Title("Studio") }
+        item {
+            Title("Studio")
+            Text("Intelligence without boundaries.", style = MaterialTheme.typography.bodyMedium)
+            AppearanceControls(vm)
+        }
         item {
             Panel {
                 Text("Model", style = MaterialTheme.typography.titleLarge)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("On-device generation only", Modifier.weight(1f))
-                    Switch(vm.localOnly, { vm.localOnly = it }, enabled = !vm.busy)
+                    Switch(vm.localOnly, vm::setLocal, enabled = !vm.busy && !vm.listing)
                 }
                 if (vm.localOnly) {
                     Text("Use Gemini Nano through Android’s AICore service. Availability varies by device. There is no automatic cloud fallback.")
@@ -295,34 +296,37 @@ private fun Appearance(vm: AuviaModel, list: LazyListState, chat: () -> Unit) {
                         Button(enabled = !vm.busy, onClick = { vm.checkDevice(true) }) { Text("Download model") }
                     }
                 } else {
-                    Text("Use a trusted Ollama server over HTTPS. No tokens or passwords. These fields last for this session.")
-                    OutlinedTextField(vm.origin, { vm.origin = it.take(256) }, Modifier.fillMaxWidth(),
-                        label = { Text("HTTPS origin") }, singleLine = true, enabled = !vm.busy,
+                    Text("Use a trusted Ollama server over HTTPS. No tokens or passwords. Your approved endpoint and model are stored locally after sending a regular request.")
+                    OutlinedTextField(vm.origin, { vm.changeOrigin(it.take(256)) }, Modifier.fillMaxWidth(),
+                        label = { Text("HTTPS origin") }, singleLine = true, enabled = !vm.busy && !vm.listing,
                         placeholder = { Text("https://your-server.example") })
                     OutlinedTextField(vm.model, { vm.model = it.take(128) }, Modifier.fillMaxWidth(),
-                        label = { Text("Installed model name") }, singleLine = true, enabled = !vm.busy)
+                        label = { Text("Installed model name") }, singleLine = true, enabled = !vm.busy && !vm.listing)
+                }
+                if (!vm.localOnly) {
+                    Text("Discovery contacts this server without sending your draft. Listed models may use cloud processing.")
+                    OutlinedButton(enabled = !vm.busy && !vm.listing && vm.origin.isNotBlank(), onClick = vm::discover) {
+                        Text(if (vm.listing) "Checking…" else "List server models")
+                    }
+                    if (vm.models.isNotEmpty()) {
+                        var menu by remember { mutableStateOf(false) }
+                        Box {
+                            Button(onClick = { menu = true }, enabled = !vm.busy) { Text("Select model") }
+                            DropdownMenu(menu, { menu = false }, Modifier.heightIn(max = 300.dp)) {
+                                vm.models.forEach { name -> DropdownMenuItem(text = { Text(name) },
+                                    onClick = { vm.model = name; menu = false }) }
+                            }
+                        }
+                    }
                 }
                 Button(onClick = chat) { Text("Back to chat") }
             }
         }
+        item { Panel { IdentityControls(vm) } }
+        item { Panel { VoiceControls(vm) } }
+        item { Panel { DevicePanel() } }
         item {
-            Panel {
-                Text("Appearance", style = MaterialTheme.typography.titleLarge)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("AMOLED black", Modifier.weight(1f))
-                    Switch(s.black, { vm.update(s.copy(black = it)) })
-                }
-                listOf("Dusty lavender","Mauve","Powder blue","Sage","Teal").forEachIndexed { i, label ->
-                    Row(Modifier.fillMaxWidth().clickable { vm.update(s.copy(palette = i)) },
-                        verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = i == s.palette, onClick = { vm.update(s.copy(palette = i)) })
-                        Text(label, color = colors[i])
-                    }
-                }
-            }
-        }
-        item {
-            Text("Private test build  ·  0.1.0\nOne device workspace. No account sync or backup. Removing the app removes its local data. Read aloud uses the device speech engine for a short preview.")
+            Text("Private preview 0.2.0 · One encrypted workspace on this device. No account sync or backup. Uninstalling removes local data.")
         }
     }
 }

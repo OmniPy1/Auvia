@@ -1,0 +1,8 @@
+<resources>
+    <color name="brand_base">#FAF7FC</color>
+    <color name="brand_arc">#60497F</color>
+    <color name="brand_wave">#27675F</color>
+    <style name="AuviaLaunch" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/brand_base</item>
+    </style>
+</resources>
