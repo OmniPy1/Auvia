@@ -23,7 +23,16 @@ class WorkspaceTest {
         assertEquals(listOf("a","b"), migrated.chats.map { it.turns.single().question })
         assertEquals(migrated, Workspace.decode(migrated.encode()))
     }
+    @Test fun secondSchemaMigration() {
+        val original = Workspace(notes = listOf("seed"))
+        val legacy = org.json.JSONObject(original.encode()).put("version", 2)
+        listOf("agents","recipes","synthesize","callLimit").forEach { legacy.remove(it) }
+        assertEquals(original, Workspace.decode(legacy.toString()))
+        val updated = original.copy(agents = listOf(Specialist("Review","Assess")), callLimit=2, synthesize=false,
+            recipes=listOf(SkillRecipe("Clean",1,listOf(DraftStep.TRIM))))
+        assertEquals(updated, Workspace.decode(updated.encode()))
+    }
     @Test fun futureSchemaIsRejected() {
-        assertTrue(runCatching { Workspace.decode("""{"version":3}""") }.isFailure)
+        assertTrue(runCatching { Workspace.decode("""{"version":4}""") }.isFailure)
     }
 }

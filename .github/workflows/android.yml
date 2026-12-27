@@ -2,7 +2,7 @@ name: Android verification
 on:
   push:
     branches: [main]
-    paths: ['app/**', 'core/**', '*.kts', 'gradle.properties', '.github/workflows/android.yml']
+    paths: ['app/**', 'gradle/**', 'core/**', '*.kts', 'gradle.properties', '.github/workflows/android.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,9 +25,10 @@ jobs:
         with:
           gradle-version: '8.11.1'
       - name: Verify and assemble
-        run: gradle --no-daemon --console=plain :core:test :app:testDebugUnitTest :app:assembleDebug
+        run: gradle --no-daemon --console=plain :core:test :app:testDebugUnitTest :app:assembleDebug :app:debugInventory
       - name: Inspect debug signature and record digest
         run: |
+          cp app/build/reports/auvia/debug.cdx.json Auvia-debug.cdx.json
           cp app/build/outputs/apk/debug/app-debug.apk Auvia-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify Auvia-debug.apk
           sha256sum Auvia-debug.apk > SHA256SUMS
@@ -36,6 +37,7 @@ jobs:
           name: Auvia-debug
           path: |
             Auvia-debug.apk
+            Auvia-debug.cdx.json
             SHA256SUMS
           if-no-files-found: error
           retention-days: 7

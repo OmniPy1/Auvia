@@ -159,6 +159,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         if (busy || importing) return
         dismiss()
         stopVoice()
+        clearTeam()
         flush()
         partial = ""
         finding = ""
@@ -176,6 +177,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         if (busy || importing) return
         val isCurrent = state.active == c.id
         if (isCurrent) {
+            clearTeam()
             stopVoice()
             partial = ""
             finding = ""
@@ -217,6 +219,63 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         val prompt = window()?.prompt ?: return null
         return if (localOnly) Request(Route.DEVICE, "", "Gemini Nano", prompt)
         else Request(Route.OLLAMA, origin.trim().trimEnd('/'), model.trim(), prompt)
+    }
+
+    val agentName = mutableStateOf("")
+    val agentInstructions = mutableStateOf("")
+    val agentSelection = mutableStateOf(emptySet<String>())
+    var teamStatus by mutableStateOf("")
+        private set
+    var findings by mutableStateOf(emptyList<Finding>())
+        private set
+    var teamBusy by mutableStateOf(false)
+        private set
+
+    fun clearTeam() {
+        if (!teamBusy) {
+            teamStatus = ""
+            findings = emptyList()
+        }
+    }
+
+    fun runSpecialists(members: List<Specialist>) {
+        if (!loaded || busy || temporary || importing || probing || voice.capturing ||
+            !state.agents.containsAll(members) ||
+            !teamReady(localOnly,availability,draft,members.size,state.synthesize,state.callLimit)) return
+        val plan = TeamPlan(draft, members.toList(), state.synthesize, state.callLimit)
+        stopVoice()
+        clearTeam()
+        val id = ++epoch
+        teamBusy = true
+        busy = true
+        record("Approved on-device role analysis")
+        work = viewModelScope.launch {
+            try {
+                val output = withTimeout(180000L) {
+                    runTeam(plan, { prompt ->
+                        ensureActive()
+                        check(epoch == id && localOnly)
+                        engines.infer(Request(Route.DEVICE, "", "Gemini Nano", prompt),true,null)
+                    }, { label -> if (epoch == id) teamStatus = label })
+                }
+                if (id == epoch) {
+                    findings = output
+                    teamStatus = "Run finished · model outputs require review"
+                    record("Team results available for review")
+                }
+            } catch (e: TimeoutCancellationException) {
+                if (id == epoch) teamStatus = "Time limit reached. Draft preserved."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (id == epoch) {
+                    teamStatus = "Run incomplete. Check Nano availability, distinct role names and the 2,000-character answer limit. Draft preserved."
+                    record("Team run incomplete")
+                }
+            } finally {
+                if (id == epoch) { busy = false; teamBusy = false }
+            }
+        }
     }
 
     fun prepare() {
@@ -286,6 +345,10 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         dismiss()
         if (!busy) return
         epoch++
+        if (teamBusy) {
+            teamStatus = "Stopped by you. Draft preserved."
+            teamBusy = false
+        }
         work?.cancel()
         engines.stop()
         busy = false

@@ -33,10 +33,14 @@ data class Workspace(
     val chosen: String = "",
     val localOnly: Boolean = true,
     val origin: String = "",
-    val model: String = ""
+    val model: String = "",
+    val agents: List<Specialist> = emptyList(),
+    val callLimit: Int = 3,
+    val synthesize: Boolean = true,
+    val recipes: List<SkillRecipe> = emptyList()
 ) {
     val persona get() = personas.firstOrNull { it.name == chosen }
-    fun encode(): String = JSONObject().put("version", 2)
+    fun encode(): String = JSONObject().put("version", 3)
         .put("chats", JSONArray().apply {
             chats.forEach { c ->
                 put(JSONObject().put("id", c.id).put("title", c.title).put("folder", c.folder)
@@ -50,13 +54,16 @@ data class Workspace(
         .put("personas", JSONArray().apply {
             personas.forEach { put(JSONArray(listOf(it.name, it.greeting, it.style))) }
         }).put("chosen", chosen).put("active", active).put("localOnly", localOnly)
-        .put("origin", origin).put("model", model).toString()
+        .put("origin", origin).put("model", model)
+        .put("agents", JSONArray().apply { agents.forEach { put(JSONArray(listOf(it.name, it.instructions))) } })
+        .put("callLimit", callLimit).put("synthesize", synthesize)
+        .put("recipes", JSONArray().apply { recipes.forEach { put(it.encode()) } }).toString()
 
     companion object {
         fun decode(data: String): Workspace {
             val json = JSONObject(data)
             val version = json.getInt("version")
-            require(version in 1..2)
+            require(version in 1..3)
             fun strings(name: String) = json.getJSONArray(name).let { a -> List(a.length()) { a.getString(it) } }
             fun turn(a: JSONArray) = Turn(a.getString(0), a.getString(1), a.getString(2), a.optLong(3), a.optLong(4))
             val common = Workspace(notes = strings("notes"),
@@ -69,6 +76,8 @@ data class Workspace(
                     Conversation(id = "legacy-" + i, turns = listOf(turn(a.getJSONArray(i))))
                 })
             }
+            val agents = if (version == 3) json.getJSONArray("agents") else JSONArray()
+            val recipes = if (version == 3) json.getJSONArray("recipes") else JSONArray()
             val people = json.getJSONArray("personas")
             val chats = json.getJSONArray("chats")
             val decoded = List(chats.length()) { i ->
@@ -85,7 +94,13 @@ data class Workspace(
                     val p = people.getJSONArray(i)
                     Persona(p.getString(0), p.getString(1), p.getString(2))
                 }, chosen = json.getString("chosen"), localOnly = json.getBoolean("localOnly"),
-                origin = json.getString("origin"), model = json.getString("model"))
+                origin = json.getString("origin"), model = json.getString("model"),
+                agents = List(agents.length()) { i ->
+                    val a = agents.getJSONArray(i)
+                    Specialist(a.getString(0), a.getString(1))
+                }, callLimit = json.optInt("callLimit",3).also { require(it in 1..5) },
+                synthesize = json.optBoolean("synthesize", true),
+                recipes = List(recipes.length()) { i -> SkillRecipe.decode(recipes.getJSONObject(i)) })
         }
     }
 }

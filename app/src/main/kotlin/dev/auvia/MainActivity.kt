@@ -146,7 +146,8 @@ private fun Chat(vm: AuviaModel, list: LazyListState, settings: () -> Unit, libr
         }
         item(key = "compose") { Composer(vm, settings) }
         item(key = "stream") {
-            if (vm.busy || vm.partial.isNotBlank()) Panel {
+            if (vm.teamBusy) Text(vm.teamStatus)
+            else if (vm.busy || vm.partial.isNotBlank()) Panel {
                 if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(if (vm.busy) "Generating…" else "Incomplete · excluded from history",
                     color = MaterialTheme.colorScheme.primary)
@@ -258,7 +259,8 @@ private fun ActivityLog(vm: AuviaModel, list: LazyListState) {
         item { Title("Activity") }
         item {
             Panel {
-                Text(if (vm.busy) "Generating an answer" else "No active request")
+                Text(if (vm.teamBusy) "On-device team" else if (vm.busy) "Generating an answer" else "No active request")
+                TeamResults(vm)
                 Text("The latest 60 events are stored locally without prompt text. This build runs no scheduled jobs.")
                 if (vm.busy) Button(onClick = vm::stop) { Text("Stop request") }
                 TextButton(enabled = vm.state.events.isNotEmpty() && !vm.busy,
@@ -324,9 +326,11 @@ private fun Studio(vm: AuviaModel, list: LazyListState, chat: () -> Unit) {
         }
         item { Panel { IdentityControls(vm) } }
         item { Panel { VoiceControls(vm) } }
+        item { Panel { AgentStudio(vm) } }
+        item { Panel { LabsControls(vm) } }
         item { Panel { DevicePanel() } }
         item {
-            Text("Private preview 0.2.0 · One encrypted workspace on this device. No account sync or backup. Uninstalling removes local data.")
+            Text("Private preview 0.3.0 · One encrypted workspace on this device. No account sync or backup. Uninstalling removes local data.")
         }
     }
 }

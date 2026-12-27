@@ -1,0 +1,149 @@
+// CycloneDX 1.6 for the resolved debug runtime configuration. This is an input
+// inventory, not an APK contents scan, a license clearance or a vulnerability scan.
+import groovy.json.JsonOutput
+import java.security.MessageDigest
+import javax.xml.parsers.DocumentBuilderFactory
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier
+import org.gradle.api.artifacts.result.ResolvedDependencyResult
+
+def outputFile = layout.buildDirectory.file('reports/auvia/debug.cdx.json')
+def pomCache = new File(gradle.gradleUserHomeDir, 'caches/modules-2/files-2.1')
+def appVersion = android.defaultConfig.versionName.toString()
+def appName = android.defaultConfig.applicationId + '.debug'
+
+def sha256 = { File input ->
+    def digest = MessageDigest.getInstance('SHA-256')
+    input.withInputStream { stream ->
+        byte[] bytes = new byte[65536]
+        int n
+        while ((n = stream.read(bytes)) != -1) {
+            digest.update(bytes, 0, n)
+        }
+    }
+    digest.digest().encodeHex().toString()
+}
+
+// Only accept an unambiguous cached POM for the selected coordinate. Ignore
+// inherited licenses, plugin/build metadata and unresolved property references.
+def directLicenses = { id ->
+    try {
+        if (![id.group, id.module, id.version].every { part ->
+            part ==~ /[a-zA-Z0-9_+.-]+/ && part != '.' && part != '..'
+        }) return []
+        def folder = new File(pomCache, "${id.group}/${id.module}/${id.version}")
+        def poms = (folder.listFiles() ?: []).collect { sub ->
+            new File(sub, "${id.module}-${id.version}.pom")
+        }.findAll { it.isFile() && it.length() <= 1048576L }
+        if (poms.size() != 1) return []
+        def factory = DocumentBuilderFactory.newInstance()
+        factory.setFeature('http://apache.org/xml/features/disallow-doctype-decl', true)
+        factory.setXIncludeAware(false)
+        factory.setExpandEntityReferences(false)
+        def doc = factory.newDocumentBuilder().parse(poms.first())
+        def names = doc.getElementsByTagName('name')
+        def labels = []
+        for (int i = 0; i < names.length; i++) {
+            def n = names.item(i)
+            if (n.parentNode.nodeName == 'license' &&
+                n.parentNode.parentNode.nodeName == 'licenses' &&
+                n.parentNode.parentNode.parentNode == doc.documentElement) {
+                def label = n.textContent.trim()
+                if (label && !label.contains('$')) labels.add(label)
+            }
+        }
+        return labels.unique().sort()
+    } catch (Exception ignored) {
+        return []
+    }
+}
+
+def componentRef = { id ->
+    if (id instanceof ModuleComponentIdentifier) return "maven:${id.group}:${id.module}:${id.version}".toString()
+    if (id instanceof ProjectComponentIdentifier) return "project${id.projectPath}".toString()
+    throw new GradleException("Inventory cannot identify component ${id}")
+}
+
+tasks.register('debugInventory') {
+    group = 'verification'
+    description = 'Capture runtime component graph, resolved file hashes and available POM license names.'
+    outputs.file(outputFile)
+    outputs.upToDateWhen { false }
+    doLast {
+        def runtime = project.configurations.getByName('debugRuntimeClasspath')
+        def graph = runtime.incoming.resolutionResult
+        def rootRef = componentRef(graph.root.id)
+        def view = runtime.incoming.artifactView { v ->
+            v.componentFilter { id -> id instanceof ModuleComponentIdentifier }
+        }
+        def artifactsByRef = view.artifacts.artifacts.groupBy { artifact ->
+            componentRef(artifact.id.componentIdentifier)
+        }
+        def components = []
+        def edges = []
+        int missing = 0
+        int hashed = 0
+        graph.allComponents.each { node ->
+            def ref = componentRef(node.id)
+            def targets = node.dependencies.collect { dep ->
+                if (!(dep instanceof ResolvedDependencyResult)) {
+                    throw new GradleException("Unresolved dependency in inventory for ${ref}")
+                }
+                // Gradle platform constraints affect selection but do not request an artifact.
+                dep.constraint ? null : componentRef(dep.selected.id)
+            }.findAll { it != null && it != ref }
+            if (ref != rootRef) {
+                def id = node.id
+                def component = ['bom-ref': ref, type: 'library']
+                if (id instanceof ModuleComponentIdentifier) {
+                    component.group = id.group
+                    component.name = id.module
+                    component.version = id.version
+                    component.purl = "pkg:maven/${id.group}/${id.module}@" +
+                        java.net.URLEncoder.encode(id.version, 'UTF-8').replace('+', '%20')
+                    def labels = directLicenses(id)
+                    component.properties = [[name: 'auvia:license-source', value: labels ? 'cached-pom-direct' : 'review-required']]
+                    if (labels) component.licenses = labels.collect { label -> [license: [name: label]] }
+                    else missing++
+                    def files = (artifactsByRef[ref] ?: []).collect { it.file }.unique().sort { it.name }
+                    if (!files) component.properties.add([name: 'auvia:artifact', value: 'metadata-only'])
+                    files.eachWithIndex { file, index ->
+                        if (!file.isFile()) throw new GradleException("No regular artifact for ${ref}")
+                        def hashes = [[alg: 'SHA-256', content: sha256(file)]]
+                        hashed++
+                        if (files.size() == 1) {
+                            component.hashes = hashes
+                            component.properties.add([name: 'auvia:artifact', value: file.name])
+                        } else {
+                            def fileRef = "${ref}:file:${index}".toString()
+                            components.add(['bom-ref': fileRef, type: 'file', name: file.name, hashes: hashes])
+                            targets.add(fileRef)
+                            edges.add([ref: fileRef, dependsOn: []])
+                        }
+                    }
+                } else {
+                    component.name = id.projectPath
+                    component.version = appVersion
+                }
+                components.add(component)
+            }
+            edges.add([ref: ref, dependsOn: targets.unique().sort()])
+        }
+        def refs = (components.collect { it['bom-ref'] } + [rootRef]).toSet()
+        if (!hashed || refs.size() != components.size() + 1 ||
+            !refs.containsAll(artifactsByRef.keySet()) || refs != edges.collect { it.ref }.toSet() ||
+            !edges.every { edge -> refs.containsAll(edge.dependsOn) }) {
+            throw new GradleException('Incomplete or ambiguous debug dependency graph')
+        }
+        def report = [bomFormat: 'CycloneDX', specVersion: '1.6', version: 1,
+            metadata: [component: ['bom-ref': rootRef, type: 'application', name: appName, version: appVersion],
+                properties: [[name: 'auvia:scope', value: 'debugRuntimeClasspath inputs only'],
+                    [name: 'auvia:missing-direct-license-count', value: missing.toString()],
+                    [name: 'auvia:review', value: 'Check inherited terms, native contents, bundled code and distribution rights separately.']]],
+            components: components.sort { it['bom-ref'] }, dependencies: edges.sort { it.ref }]
+        File target = outputFile.get().asFile
+        target.parentFile.mkdirs()
+        target.setText(JsonOutput.prettyPrint(JsonOutput.toJson(report)) + '\n', 'UTF-8')
+        logger.lifecycle("SBOM: ${components.size()} components, ${hashed} artifact hashes, ${missing} external modules without direct cached license names")
+    }
+}
