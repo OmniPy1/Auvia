@@ -1,4 +1,22 @@
-# Verification record · 2026-12-26
+# Verification record · 2026-12-27
+
+## 0.8.0 private Android candidate
+
+[Source c9e11e6](https://github.com/OmniPy1/Auvia/commit/c9e11e683cf4b2904a657565a6ca9f65f9775f8b) · [Android verification 52167320563](https://github.com/OmniPy1/Auvia/actions/runs/52167320563) · [Setup](../MODEL-GUIDE.md)
+
+The [earlier CI attempt](https://github.com/OmniPy1/Auvia/actions/runs/52164489089) passed compilation, unit tests and lint but lacked space for emulator userdata. It executed zero instrumentation tests. The next attempt used a smaller emulator partition and completed.
+
+| Check | Observed result |
+| --- | --- |
+| Executed tests | 14 core and 89 app JVM tests, 17 Android 15 x86_64 emulator tests. Zero failed or skipped. Lint task succeeded. |
+| Model execution | Verified a [tiny GGUF fixture](https://huggingface.co/ggml-org/models-moved/blob/main/tinyllamas/stories260K.gguf) by SHA-256. Exercised an isolated CPU prompt evaluation and nonblank generated text. A separate UI test opened the picker, selected the Dolphin category, supplied a local content URI directly to the import handler and checked selection, speaker identity, chat label and file removal. |
+| Catalog | Matched the six source digests to file metadata. No inference or transfer test with those six real model files. The Android system picker, device-specific voice availability, offline relaunch and memory pressure still need hardware tests. |
+| Capture | Reviewed chat and settings screenshots and sampled frames from the 6.23-second recording of navigation. Both screens visible. Emulator animations disabled, so this cannot verify visual timing, gesture feel or full parity with the reference videos. |
+| Packaging | Candidate package dev.auvia.candidate8, non-debuggable, v2 signature verified. Both arm64-v8a and x86_64 include libauvia_local.so. MIT notice packaged. No model weights in the private app APK. |
+| Artifact integrity | Workflow archive digest, APK and inventory SHA-256 checks and APK ZIP integrity passed. APK length 54204531 bytes. APK SHA-256 `bad870b295c12360403d9e61f21a766bcc9d1d7e57cb64dbfdf0849c98da91cc`. |
+| Inventory | Runtime classpath inventory reports 162 components and 125 artifact hashes. 161 dependencies lack direct license names. Native source is separately pinned in [the setup script](../scripts/prepare-models.sh). Complete license, native dependency, vulnerability and release review remains open. |
+
+Keep the previous install until backups have been restored. This is a disposable-signed private candidate. OnePlus 15, tablets, release signing, live provider checks, complete voice interaction and the broader [delivery queue](DELIVERY.md) remain unverified or unfinished.
 
 ## Planning baseline
 
