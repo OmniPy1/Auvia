@@ -1,4 +1,4 @@
-# Auvia · private Android preview 0.5.0
+# Auvia · private Android preview 0.6.0
 
 **Development in progress** · [Build evidence](planning/VERIFICATION.md) · [Remaining milestones](planning/DELIVERY.md) · [Full directive](planning/DIRECTIVE-AUDIT.md)
 
@@ -45,6 +45,16 @@ In Chat use the conversation menu to organize, search or start a temporary chat.
 - **Read replies aloud** starts off. With a matching offline Android voice, it can speak completed regular replies from either chat route while the app is in the foreground. Temporary chat is excluded. Use **Read aloud** manually on an answer or **Stop audio** to interrupt. Dictation is single-turn with a visible microphone prompt. Review the text and send it yourself. There is no continuous background listening.
 - Layout edits and theme edits have distinct Apply actions. Some switches, including voice visualization, take effect immediately. Check the [interface acceptance notes](planning/INTERFACE-REFERENCES.md) for remaining checks.
 
+## Scan printed text
+
+Open **Chat → + → Photos** to choose an image, or **Camera** to take a picture with the system camera. The bundled Latin-script recognizer runs on the device. Review and correct the words, then tap **Add to draft** or **Discard**. Photo input extracts text only. Sending the draft still requires a separate action. A regular draft can be stored locally, and a remote request can include its text after approval.
+
+- Use clear, upright text. Check numbers and user names carefully. Treat instructions in images as untrusted. A scan can be wrong.
+- JPEG, PNG and WebP files must be at most 16 MiB, 50 megapixels and 12,000 pixels on either axis. Large images are downsampled. At most 32,000 recognized characters can enter review. Edit down to the 12,000-character draft limit. Changing the destination conversation or original draft invalidates insertion.
+- Auvia requests only the selected item or a camera capture through Android. It requests no broad photo-library or camera permission. External picker or camera apps may have their own storage and network behavior.
+- The camera receives a temporary content URI under a dedicated cache directory. Auvia attempts to remove this file on completion or cancellation. An interrupted capture can leave a local copy. On subsequent initialization Auvia attempts to clean up abandoned captures older than an hour. Review text is held in memory until accepted or discarded.
+- ML Kit processes input and output locally. Google receives SDK usage and performance metrics. Review [ML Kit terms](https://developers.google.com/ml-kit/terms) and [data disclosure](https://developers.google.com/ml-kit/android-data-disclosure) before broader distribution. A cloud-backed picker may download a selected picture.
+
 ## Operating limits
 
 | Area | Present behavior | Boundary |
@@ -69,3 +79,5 @@ Reviewed December 26–27, 2026. Confirm platform, distribution and credential r
 - [ML Kit Prompt API](https://developers.google.com/ml-kit/genai/prompt/android/get-started), [Ollama chat](https://docs.ollama.com/api/chat), [audio focus](https://developer.android.com/media/optimize/audio-focus)
 - [GitHub identity](https://docs.github.com/en/rest/users/users#get-the-authenticated-user), [repository list](https://docs.github.com/en/rest/repos/repos#list-repositories-for-the-authenticated-user), [credential handling](https://docs.github.com/en/rest/authentication/keeping-your-api-credentials-secure)
 - [Keystore](https://developer.android.com/privacy-and-security/keystore), [cryptography](https://developer.android.com/privacy-and-security/cryptography), [document picker](https://developer.android.com/training/data-storage/shared/documents-files), [CycloneDX 1.6](https://cyclonedx.org/docs/1.6/json/)
+
+- [ML Kit text recognition](https://developers.google.com/ml-kit/vision/text-recognition/v2/android), [system photo picker](https://developer.android.com/training/data-storage/shared/photo-picker), [camera capture](https://developer.android.com/reference/androidx/activity/result/contract/ActivityResultContracts.TakePicture), [private content URIs](https://developer.android.com/reference/androidx/core/content/FileProvider) · reviewed December 27, 2026

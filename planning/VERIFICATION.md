@@ -56,3 +56,13 @@ Run 5 exercised note recreation and removal, tab selection semantics, preview ca
 - JVM tests cover shortcut constraints and persistence, context inclusion rules, image bounds, visual level scaling and voice preferences. These are scoped checks, not a visual audit of all screen sizes.
 
 **RESEARCH REQUIRED** · Live Nano and Ollama answers, audio focus, recognition levels, device speech output timing, actual photo selection and appearance on OnePlus 15, tablet and foldable hardware remain unverified. The private preview still uses temporary debug signing. The [interface brief](INTERFACE-REFERENCES.md) and [delivery queue](DELIVERY.md) track remaining work.
+
+## Scan input and interruption recovery · December 27, 2026
+
+[0.6.0 source](https://github.com/OmniPy1/Auvia/commit/608fa50456e9890b7ff1b3546cb76ee0eb72bcb1) · [Run 8](https://github.com/OmniPy1/Auvia/actions/runs/52123534583)
+
+After reconnecting the workspace, the earlier source tree matched GitHub. The five pending documentation changes were recovered at [a1f0c5c](https://github.com/OmniPy1/Auvia/commit/a1f0c5ccbffd8d4a2361c6d5a9b05637c81740e2) before further changes.
+
+**VERIFIED IMPLEMENTATION** · All 14 core JVM, 55 app JVM and 11 Android 15 emulator tests passed, with zero failures and zero skips. [ScanDeviceTest](../app/src/androidTest/kotlin/dev/auvia/ScanDeviceTest.kt) ran the bundled recognizer on a generated bitmap and checked that discarding a camera URI removed the temporary file. [ScanTest](../app/src/test/kotlin/dev/auvia/ScanTest.kt) exercised chat and draft binding and text limits. The UI suite checked the three attachment buttons. Physical camera capture and the complete user-mediated picker flow remain unverified.
+
+Assembly, lint and Android debug signature checks passed. The downloaded archive matched GitHub's digest. The extracted APK matched SHA256SUMS, passed ZIP integrity and contained the manifest, resources, DEX, Latin recognition assets and four Android ABI libraries. The APK is 64,447,760 bytes, SHA-256 `ca41d8e7600c7478ae110814ceadd4311d4b1591d5b11ce1d2baffdf5e7af02c`. The runtime inventory reported 162 components, 125 artifact hashes and 153 modules without direct cached license names. This is a personal debug build. The hardware, release and integration limitations in the earlier records still apply.

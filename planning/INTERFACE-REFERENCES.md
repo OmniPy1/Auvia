@@ -18,6 +18,6 @@
 
 ## Reference versus implementation
 
-The [preview guide](../PREVIEW.md) and [build evidence](VERIFICATION.md) define what can be tried now. A Google trial, shopping controls, locked product tiers and another product's account UI are outside this private app's identity. Examples of photo and camera input, rich creative generation, avatar permissions and sharing, automatic memory, full duplex hands-free conversation, speech interruption, live vision, captions and broader service integrations still require their own supported routes and acceptance evidence. No unavailable service should get a decorative button.
+The [preview guide](../PREVIEW.md) and [build evidence](VERIFICATION.md) define what can be tried now. A Google trial, shopping controls, locked product tiers and another product's account UI are outside this private app's identity. The attachment sheet supports text extraction from photos and camera captures. Visual reasoning about images, rich creative generation, avatar permissions and sharing, automatic memory, full duplex hands-free conversation, speech interruption, live vision, captions and broader service integrations still require their own supported routes and acceptance evidence. No unavailable service should get a decorative button.
 
 The [remaining work](DELIVERY.md) stays open. Prioritize verification on the owner's OnePlus 15 with Android 17 and OxygenOS. Repeat adaptive UI checks on tablet and foldable layouts. No fixed OEM dimensions or implied frame rate.

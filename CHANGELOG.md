@@ -1,5 +1,9 @@
 # Change history
 
+## 2026-12-27 · 0.6.0 private preview
+
+Added Photos and Camera to the chat tool sheet for bundled Latin text recognition. A review dialog checks the destination, draft and length before inserting edited text. Camera capture uses a narrowly scoped file provider. See [scan details](PREVIEW.md).
+
 ## 2026-12-27 · 0.5.0 private preview
 
 Moved the composer to the bottom of Chat, added model and tool menus, compact conversation history, grouped settings and contextual previews. Added a private name and photo, a manually edited local memory summary and three speech visuals. Automatic reading of regular answers is opt-in. See the [visual brief](planning/INTERFACE-REFERENCES.md) and [verification record](planning/VERIFICATION.md).
