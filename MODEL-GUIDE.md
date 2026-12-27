@@ -1,16 +1,44 @@
-# Models, voices and files · private candidate 0.7.0
+# Models, voices and files · private candidate 0.8.0
 
-Start at **Studio → AI tools → Models**. Use the name at the top of Chat to switch or reopen model settings. Auvia starts in on-device mode. Each remote send asks for review. Never enter a key in a message, a file for analysis, an issue or a screenshot.
+Start at **Studio → AI tools → Models**. Use the model name beside the plus button in the composer to switch or reopen model settings. Auvia starts in on-device mode. Each remote send asks for review. Never enter a key in a message, a file for analysis, an issue or a screenshot.
+
+## Start here for no-account chat
+
+1. Tap the model beside **+** in Chat. Choose **Download or import**. The first screen has no form to fill out.
+2. Choose **Regular** for everyday and coding options, or **Uncensored** for the two Dolphin entries. Start small if storage or RAM is tight. Tap **Download**, review the size, source and license, then **Download and use**. Keep the app open. Data charges may apply. The host and its delivery network see the file request and IP address. No conversation or API key is attached.
+3. Already have weights? Choose **Import GGUF** and select a trusted single-file text model on the phone. A cloud-backed file picker can require internet. Auvia does not fetch an online catalog to read a local file. Imports have no independent publisher verification.
+4. Auvia checks the GGUF header, computes SHA-256, compares catalog downloads to a pinned digest and runs a short prompt evaluation. After success choose **Chat offline**. Turn on airplane mode, ask a short question, then relaunch to verify the choice. Use the composer to switch among installed models. An unavailable model never triggers cloud inference.
+5. Under Models use **Remove** to reclaim space. Original imports and conversations remain. Removing the selected model switches the choice to Gemini Nano, whose availability depends on Android.
+
+### Download sources reviewed December 27, 2026
+
+All six use Q4_K_M. Sizes are approximate decimal MB. Links point to the individual file and checksum. The runtime and app are separate from the model licenses. Check publisher terms for your intended use.
+
+| Model | Suggested use | MB | Terms |
+| --- | --- | --- | --- |
+| [SmolLM2 360M](https://huggingface.co/bartowski/SmolLM2-360M-Instruct-GGUF/blob/main/SmolLM2-360M-Instruct-Q4_K_M.gguf) | Smallest · short English drafts | 271 | Apache 2.0 |
+| [Qwen2.5 0.5B](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/blob/main/qwen2.5-0.5b-instruct-q4_k_m.gguf) | Quick multilingual chat | 491 | Apache 2.0 |
+| [Qwen2.5 1.5B](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/blob/main/qwen2.5-1.5b-instruct-q4_k_m.gguf) | Everyday writing and summaries | 1120 | Apache 2.0 |
+| [Qwen2.5 Coder 1.5B](https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF/blob/main/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf) | Code completion and explanations | 1120 | Apache 2.0 |
+| [Dolphin 3.0 1B](https://huggingface.co/bartowski/Dolphin3.0-Llama3.2-1B-GGUF/blob/main/Dolphin3.0-Llama3.2-1B-Q4_K_M.gguf) | Steerable chat · smaller download | 808 | Llama 3.2 |
+| [Dolphin 3.0 3B](https://huggingface.co/bartowski/Dolphin3.0-Llama3.2-3B-GGUF/blob/main/Dolphin3.0-Llama3.2-3B-Q4_K_M.gguf) | Steerable chat · more RAM needed | 2020 | Llama 3.2 |
+
+See [SmolLM2](https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct) and the original Dolphin [1B](https://huggingface.co/dphn/Dolphin3.0-Llama3.2-1B) and [3B](https://huggingface.co/dphn/Dolphin3.0-Llama3.2-3B) cards. The Dolphin category reflects the publisher's stated approach to alignment. Behavior varies. These are curated suggestions. Other compatible models can be imported. A removed file, host restriction, changed digest or unsupported template will require a different file or updated catalog.
+
+### Device limits
+
+The isolated CPU service receives a read-only descriptor and a text prompt. It loads weights for each request. The runtime supports a subset of embedded chat templates. Files without a template receive the plain prompt. Up to 4,096 tokens including 512 generated tokens, limited further by the model context. Reaching the output limit adds a stop notice. Split files, encoder models and image or speech inference are outside this route. A successful probe cannot guarantee useful answers or sufficient memory during every turn. Size limits use the smallest of 8 GB, half physical RAM and available storage less a 300 MB reserve. RAM pressure and heating can still interrupt a run. Reopen the app and try a smaller file. Interrupted transfers do not resume. Only install weights from sources you trust.
 
 ## Choose a route
 
 | Connection | Key for generation | Setup and cost | What you can send |
 | --- | --- | --- | --- |
-| Gemini Nano | None | Auvia checks Android support when opening Models. One tap requests the system download when offered. No hosted inference fee. | Text, including reviewed notes and file excerpts. Android decides availability. |
+| Local GGUF | None | Import from storage or download once. No server, subscription or inference fee. | Text, including reviewed excerpts. Speech uses the shared Android voice service. |
+| Gemini Nano | None | Tap Gemini Nano in the picker or Check availability in Models. One tap requests the system download when offered. No hosted inference fee. | Text, including reviewed notes and file excerpts. Android decides availability. |
 | OpenRouter | OpenRouter API key, even on free entries | Public catalog can be browsed without a key. A personal key enables account discovery and inference. Choose Free, Paid or All. | Text only through this adapter. Models appear under publisher IDs. A direct subscription with another company does not supply a key for this route. |
 | Open WebUI | API key for your own server | Enter the trusted HTTPS origin and the session key. List server models. The server controls charges, permissions and onward requests. | Text and approved whole files using search over the server’s index. |
 | Ollama | This adapter sends no key | Host a trusted server behind appropriate private network access with HTTPS and install models there. Hosting and forwarded models can cost money. | Streamed text from a compatible installed model. |
-| llama.cpp | This adapter sends no key | Configure a compatible HTTPS server and model outside Auvia. No automatic installation. Access and fees depend on the operator. | Single-choice chat text with streamed completion events. |
+| Remote llama.cpp | This adapter sends no key | Configure a compatible HTTPS server and model outside Auvia. No automatic installation. Access and fees depend on the operator. | Single-choice chat text with streamed completion events. |
 
 The server fields take an HTTPS origin only, without a path, password or query. Keep private servers off the public internet. A server requiring an authentication method Auvia cannot supply will need another supported route. Connection failure never authorizes a fallback.
 
@@ -40,9 +68,9 @@ The [public catalog](https://openrouter.ai/api/v1/models) returned 496 distinct 
 
 ## Give a model a voice
 
-Select a model and use **Voice and playback for this model**, or **Studio → Personal → Voice**. Choose **Find installed voices**. Auto gives priority to the device language and region, then the quality and latency ratings supplied by the speech engine. Compare the same sentence across speakers with **Preview voice**. Try punctuation, numbers and names. Use **Install voice data in Android** if offered by the default engine.
+Select a model and use **Voice and playback for this model**, or **Studio → Personal → Voice**. Swipe the speaker cards and tap the centered card to hear it. Tap **Use voice** to apply. Choose **Find installed voices** to refresh. Auto gives priority to the device language and region, then the quality and latency ratings supplied by the speech engine. Compare the same sentence across speakers with **Preview voice**. Try punctuation, numbers and names. Use **Install voice data in Android** if offered by the default engine.
 
-Enable **Customize for this model** to give this model its own speaker, speed and pitch. Other models inherit the shared voice. The selection follows the model ID, protocol and server. For a dynamic alias it follows the alias. Automatic reading, visualization and dictation settings stay global. Enable **Read replies aloud** only if nearby people may hear the conversation. A missing voice requires re-selection. No microphone is needed to play a sample.
+Enable **Customize for this model** to give this model its own speaker, speed and pitch. Other models inherit the shared voice. A local voice selection follows the weight digest. A remote selection follows the model ID, protocol and server. For a dynamic alias it follows the alias. Automatic reading, visualization and dictation settings stay global. Enable **Read replies aloud** only if nearby people may hear the conversation. A missing voice requires re-selection. No microphone is needed to play a sample.
 
 Android supplies the installed offline voices. Naturalness varies. Auvia does not claim a bespoke neural voice for each language model, or two-way continuous listening. The local voice test still needs a listening comparison on the intended phone.
 

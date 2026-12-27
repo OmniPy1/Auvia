@@ -1,0 +1,56 @@
+package dev.auvia
+
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.core.content.FileProvider
+import androidx.lifecycle.ViewModelProvider
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import java.io.File
+
+class OfflinePickerTest {
+    @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+
+    @Test fun importSelectAndRemoveWithoutKey() {
+        lateinit var vm: AuviaModel
+        ui.activityRule.scenario.onActivity { vm = ViewModelProvider(it)[AuviaModel::class.java] }
+        ui.waitUntil(15000) { vm.loaded }
+        val saved = ui.runOnIdle { vm.state }
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val app = instrumentation.targetContext
+        val source = File(app.cacheDir, "scans/tiny-stories.gguf")
+        val digest = "270cba1bd5109f42d03350f60406024560464db173c0e387d91f0426d3bd256d"
+        try {
+            ui.onNodeWithContentDescription("Choose model").performClick()
+            ui.onNodeWithText("Download or import").performScrollTo().performClick()
+            ui.onNodeWithText("Uncensored").performScrollTo().performClick()
+            ui.onNodeWithText("Dolphin 3.0 1B").assertExists()
+            ui.onNodeWithText("Import GGUF").assertExists()
+            source.parentFile!!.mkdirs()
+            instrumentation.context.assets.open("stories.gguf").use { input ->
+                source.outputStream().use { input.copyTo(it) }
+            }
+            val uri = FileProvider.getUriForFile(app, app.packageName + ".capture", source)
+            ui.runOnIdle { vm.installDevice(null, uri) }
+            ui.waitUntil(60000) { !vm.deviceModels.installing }
+            ui.runOnIdle {
+                assertEquals(vm.deviceModels.status, digest, vm.state.weightId)
+                assertTrue(vm.localOnly)
+                assertEquals("Ready", vm.localStatus)
+                assertEquals(digest, vm.currentSpeakerKey())
+            }
+            ui.onNodeWithText("Chat offline").performScrollTo().performClick()
+            ui.onNodeWithText("tiny-stories").assertExists()
+        } finally {
+            source.delete()
+            ui.runOnIdle {
+                vm.deviceModels.remove(digest)
+                vm.update(saved)
+            }
+            ui.waitUntil(15000) { vm.storage.isEmpty() }
+            assertFalse(modelFile(app, digest).exists())
+        }
+    }
+}

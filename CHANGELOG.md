@@ -1,5 +1,13 @@
 # Change history
 
+## 2026-12-27 · 0.8.0 private candidate
+
+Restored the missing chat, notes, activity and tool screens after the [failed build](https://github.com/OmniPy1/Auvia/actions/runs/52133905196). Restored workspace and key lookup compatibility and removed the silent fallback to an empty workspace on decryption errors. Removed app-imposed screenshot and recording restrictions from the activity and six dialogs. Password and token inputs remain masked.
+
+Added a model sheet, a swipeable speaker preview, a narrower dismissible drawer, and on-device text inference with a pinned [llama.cpp revision](https://github.com/ggml-org/llama.cpp/tree/fd36a77cf9f29abaabf0ab43dbd0667110077e15). Added six pinned GGUF file choices, offline import, a model probe and per-file speech and instruction preferences.
+
+Refreshed the greeting, typography, palette, composer, library entry and settings. Added settings search, a sixth accent and local workflow editing, preview, transfer and undo. See [build evidence](planning/VERIFICATION.md) and [migration guidance](PREVIEW.md).
+
 ## 2026-12-27 · 0.7.0 private candidate
 
 Added projects, workspace search, a command center, six text studios, named themes and higher contrast. Added OpenRouter catalog filtering, pricing and key controls, llama.cpp and Open WebUI server connections, model instructions and voice choices. Chat can review arbitrary file excerpts, browse ZIP entries, read PDF pages and submit a whole file to a configured Open WebUI server. The private candidate uses a separate app ID and disposable key. See the [setup guide](MODEL-GUIDE.md), [installation notes](PREVIEW.md) and [test evidence](planning/VERIFICATION.md).

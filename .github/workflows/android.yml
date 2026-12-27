@@ -53,15 +53,23 @@ jobs:
       - name: Lint
         run: gradle --no-daemon --console=plain :app:lintRelease
       - name: Allow runner access to its Android emulator
-        run: sudo chown "$(id -un)" /dev/kvm
+        run: |
+          sudo chown "$(id -un)" /dev/kvm
+          # Free unused toolchains only on the ephemeral GitHub-hosted runner.
+          if [ "$RUNNER_ENVIRONMENT" = github-hosted ]; then
+            sudo rm -rf /usr/share/dotnet /usr/local/.ghcup
+          fi
+          df -h "$HOME"
       - name: Exercise the installed application
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: 35
           arch: x86_64
+          disk-size: 3072M
+          emulator-boot-timeout: 240
           disable-animations: true
           script: |
-            gradle --no-daemon --console=plain :app:connectedReleaseAndroidTest
+            gradle --no-daemon --console=plain :app:connectedReleaseAndroidTest || { adb logcat -d -t 500 | grep -E 'auvia|FATAL|AndroidRuntime|DEBUG|avc: denied' | tail -80; exit 1; }
             bash .github/check-capture.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
