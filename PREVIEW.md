@@ -36,6 +36,15 @@ Use the gear at the top of a screen to open Studio. On Studio, choose **Personal
 
 In Chat use the conversation menu to organize, search or start a temporary chat. Enter a saved draft to access Text Studio through **Find key sentences offline**. Use the plus button beside the composer for files and tools. On supported devices tap the microphone to dictate.
 
+## Chat, voice and personal controls
+
+- Tap the assistant name to choose an inference route. Use the plus button to insert a text file or reach Notes, Agents, Labs, Voice or Activity. A regular draft exposes local highlights. Recent conversations, pinning and folder actions are in the top-left menu.
+- The profile button opens an on-device display name and photo editor. Use **Edit profile** to preview the crop, save, change or remove your photo. The local display name can personalize the greeting. This profile signs into no service. Profile data and the saved summary are excluded from text backups.
+- Under **Personal → Personal intelligence** write and save up to 1,500 characters of personal context. Enable **Use saved memory** separately. Direct summary insertion is limited to regular on-device chat prompts. Earlier answers, quoted text and exported copies can still contain personal details. Review exact remote context before approving a request. Deleting a summary does not edit independent copies.
+- Under **Personal → Voice** turn **Live voice visual** on or off. Choose Silk, Orbit or Chimes for a silent preview. Microphone level events drive listening when available. Generation has its own movement. Playback uses speech start, range and completion events. Engines without word boundaries use a general speaking animation. These are visual cues, not a recording or a measured playback waveform. Reduce motion in Appearance Studio to use static visuals.
+- **Read replies aloud** starts off. With a matching offline Android voice, it can speak completed regular replies from either chat route while the app is in the foreground. Temporary chat is excluded. Use **Read aloud** manually on an answer or **Stop audio** to interrupt. Dictation is single-turn with a visible microphone prompt. Review the text and send it yourself. There is no continuous background listening.
+- Layout edits and theme edits have distinct Apply actions. Some switches, including voice visualization, take effect immediately. Check the [interface acceptance notes](planning/INTERFACE-REFERENCES.md) for remaining checks.
+
 ## Operating limits
 
 | Area | Present behavior | Boundary |

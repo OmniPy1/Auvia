@@ -14,6 +14,7 @@ The [planning baseline](https://github.com/OmniPy1/Auvia/tree/1189d83f478b6c3fc5
 
 | Start here | What to review |
 | --- | --- |
+| [Interface reference](planning/INTERFACE-REFERENCES.md) | Chat, voice, navigation and settings design intent from the private screenshots |
 | [Remaining delivery work](planning/DELIVERY.md) and [expanded audit](planning/DIRECTIVE-AUDIT.md) | Current gaps, priority order and evidence needed across all 29 sections |
 | [Build and validation record](planning/VERIFICATION.md) | Tested preview, checksums and outstanding checks |
 | [Master blueprint](docs/MASTER-BLUEPRINT.md) | Scope, decision rules and complete reading map |

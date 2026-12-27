@@ -1,5 +1,9 @@
 # Change history
 
+## 2026-12-27 · 0.5.0 private preview
+
+Moved the composer to the bottom of Chat, added model and tool menus, compact conversation history, grouped settings and contextual previews. Added a private name and photo, a manually edited local memory summary and three speech visuals. Automatic reading of regular answers is opt-in. See the [visual brief](planning/INTERFACE-REFERENCES.md) and [verification record](planning/VERIFICATION.md).
+
 ## 2026-12-27 · 0.4.0 private preview
 
 Added a floating dock and tablet rail with two to six shortcuts, 22 icon choices, reordering and optional labels. Studio groups the current tools into Personal, Workspace, AI tools and System. Applied margins, section spacing and field corners are stored separately from theme files. Workspace schema 4 preserves older chats, recipes and roles. See [customization instructions](PREVIEW.md).

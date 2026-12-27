@@ -41,3 +41,18 @@ The source revision contains 78 tracked files. Subsequent evidence-only changes 
 Run 5 exercised note recreation and removal, tab selection semantics, preview cancellation and theme application with an unsent temporary draft, encrypted regular draft storage and temporary isolation, a real WorkManager check including rejection of a stale draft, and independent encrypted fields with a text backup round trip. The debug runtime inventory reported 154 components and 117 artifact hashes. For 143 external modules the scan found no direct cached license name. This is incomplete metadata. No comprehensive vulnerability or licensing clearance is claimed.
 
 **RESEARCH REQUIRED** · Real Gemini Nano generation and benchmark scores, Ollama, live GitHub tokens, microphone and voice service behavior, physical OnePlus and tablet coverage, cold starts, long-running tasks, accessibility, performance and in-place upgrades remain unverified. Automatic cloud orchestration, complete multi-provider authentication and universal execution remain outside this build. No public release or permanent signing change.
+
+## Personal interface and voice · December 27, 2026
+
+| Build | Source and workflow | Core JVM | App JVM | Android 15 emulator |
+| --- | --- | ---: | ---: | ---: |
+| 0.4.0 | [b36c8fd](https://github.com/OmniPy1/Auvia/commit/b36c8fdd4ac1607707c9fe754b9ddcca138a4b8c) · [run 6](https://github.com/OmniPy1/Auvia/actions/runs/52091505484) | 14 | 47 | 8 |
+| 0.5.0 | [15fd496](https://github.com/OmniPy1/Auvia/commit/15fd496209a34f9e710c991051f6b8301c2d0789) · [run 7](https://github.com/OmniPy1/Auvia/actions/runs/52092626140) | 14 | 53 | 9 |
+
+**VERIFIED IMPLEMENTATION** · Both builds passed assembly, lint and debug signature verification. The latest run executed 76 tests with zero failures and zero skipped. The verified APK measures 21,700,323 bytes. SHA-256 is `6d6010e77dcc824aa93173f060c0c14fcfe8496718f67f8f2d84ea3c75e19f20`. The downloaded archive matched GitHub's digest. The extracted APK matched the bundled checksum, passed ZIP verification and contained the Android manifest, DEX and resources. The debug inventory has 154 components, with 153 external modules lacking directly cached license names. Follow-up documentation edits do not change the artifact.
+
+- [Dock tests](../app/src/androidTest/kotlin/dev/auvia/DockUiTest.kt) checked adding a shortcut, reading it from saved storage, activity recreation, retaining an unsent chat, six icon bounds with enlarged text, matching agent input edges, and reaching Settings with no Studio shortcut.
+- [Chat and voice UI test](../app/src/androidTest/kotlin/dev/auvia/ChatHomeTest.kt) opened the profile menu and Voice settings, toggled the silent preview off and back on and returned to the tool sheet. [Theme tests](../app/src/androidTest/kotlin/dev/auvia/ThemeUiTest.kt) exercised preview cancellation and application.
+- JVM tests cover shortcut constraints and persistence, context inclusion rules, image bounds, visual level scaling and voice preferences. These are scoped checks, not a visual audit of all screen sizes.
+
+**RESEARCH REQUIRED** · Live Nano and Ollama answers, audio focus, recognition levels, device speech output timing, actual photo selection and appearance on OnePlus 15, tablet and foldable hardware remain unverified. The private preview still uses temporary debug signing. The [interface brief](INTERFACE-REFERENCES.md) and [delivery queue](DELIVERY.md) track remaining work.
