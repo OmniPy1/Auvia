@@ -41,10 +41,11 @@ data class Workspace(
     val dock: DockPrefs = DockPrefs(),
     val summary: String = "",
     val useSummary: Boolean = false,
-    val provider: Route = Route.OLLAMA
+    val provider: Route = Route.OLLAMA,
+    val styles: Map<String,String> = emptyMap()
 ) {
     val persona get() = personas.firstOrNull { it.name == chosen }
-    fun encode(): String = JSONObject().put("version", 6).put("provider",provider.name).put("dock", dock.encode())
+    fun encode(): String = JSONObject().put("version", 6).put("styles",JSONObject(styles)).put("provider",provider.name).put("dock", dock.encode())
         .put("summary",summary).put("useSummary",useSummary)
         .put("chats", JSONArray().apply {
             chats.forEach { c ->
@@ -108,6 +109,9 @@ data class Workspace(
                 provider = if (version < 6) Route.OLLAMA else Route.valueOf(json.getString("provider")).also {
                     require(it != Route.DEVICE)
                 },
+                styles = json.optJSONObject("styles")?.let { prefs ->
+                    prefs.keys().asSequence().associateWith { prefs.getString(it).also { v -> require(v.length <= 600) } }
+                }.orEmpty(),
                 summary = if (version >= 5) json.getString("summary").also { require(it.length <= 1500) } else "",
                 useSummary = version >= 5 && json.opt("useSummary") == true,
                 dock = if (version >= 4) DockPrefs.decode(json.optJSONObject("dock")) else DockPrefs(),

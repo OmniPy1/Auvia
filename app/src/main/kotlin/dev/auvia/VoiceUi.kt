@@ -1,6 +1,9 @@
 package dev.auvia
 
 import android.Manifest
+import android.content.Intent
+import android.speech.tts.TextToSpeech
+import android.speech.tts.Voice
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -166,21 +169,66 @@ fun VoiceControls(vm: AuviaModel) {
             }
         }
         Text("Speech output", style = MaterialTheme.typography.titleMedium)
-        Text("Synthetic speech uses the Android speech engine. Only voices marked for offline use are listed. Changing speaker, speed or pitch stops playback.")
+        val key = vm.currentSpeakerKey()
+        val output = prefs.forModel(key)
+        val custom = key != null && key in prefs.modelVoices
+        fun changeOutput(next: VoicePrefs) = apply(prefs.withOutput(if (custom) key else null, next))
+        if (key != null) {
+            val model = if (vm.localOnly) "Gemini Nano" else vm.state.provider.label + " · " + vm.model
+            VoiceOption("Customize for this model", model + if (custom)
+                " · Turning this off removes its speaker, pitch and speed override."
+                else " · Edits below affect every model using the shared voice.", custom) { on ->
+                apply(if (on) prefs.withOutput(key, prefs) else prefs.copy(modelVoices = prefs.modelVoices - key))
+            }
+        } else Text("Editing the shared voice. Choose a model to save a separate voice for it.")
+        Text("Android supplies offline speech. Auto prefers your language and region, then the highest quality reported by the engine. Preview it to hear the actual sound.")
         OutlinedButton(onClick = voice::refresh) { Text("Find installed voices") }
-        if (voice.speakers.isNotEmpty() || prefs.voiceName.isNotEmpty()) {
-            val available = voice.speakers
+        val installer = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            if (!voice.running) voice.refresh()
+        }
+        voice.installPackage?.let { pkg ->
+            OutlinedButton(onClick = {
+                voice.stop()
+                runCatching { installer.launch(Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).setPackage(pkg)) }
+                    .onFailure { vm.notice = "Open Android speech settings to manage language packs." }
+            }) { Text("Install voice data in Android") }
+        }
+        val available = voice.speakers
+        if (available.isNotEmpty() || output.voiceName.isNotEmpty()) {
             val ids = listOf("") + available.map { it.id }
-            val names = listOf("Device language") + available.map { it.locale.displayName + " · " + it.id }
-            VoicePicker("Speaker · " + (names.getOrNull(ids.indexOf(prefs.voiceName)) ?: prefs.voiceName), names) {
-                apply(prefs.copy(voiceName = ids[it]))
+            val names = listOf("Auto · device language") + available.map {
+                val rating = when (it.quality) {
+                    Voice.QUALITY_VERY_HIGH -> "Very high"
+                    Voice.QUALITY_HIGH -> "High"
+                    Voice.QUALITY_NORMAL -> "Standard"
+                    Voice.QUALITY_LOW -> "Low"
+                    Voice.QUALITY_VERY_LOW -> "Very low"
+                    else -> "Unrated"
+                }
+                it.locale.displayName + " · " + rating + " · " + it.id
+            }
+            VoicePicker("Speaker · " + (names.getOrNull(ids.indexOf(output.voiceName)) ?: output.voiceName), names) {
+                changeOutput(output.copy(voiceName = ids[it]))
+            }
+            if (output.voiceName.isEmpty()) {
+                val auto = pickSpeaker(available, "", Locale.getDefault())
+                Text(if (auto == null) "No matching voice. Choose an installed speaker."
+                    else "Auto selected · " + names[ids.indexOf(auto.id)], style = MaterialTheme.typography.bodySmall)
             }
         }
-        VoiceStep("Speed", prefs.speed, 50..200) { apply(prefs.copy(speed = it)) }
-        VoiceStep("Pitch", prefs.pitch, 70..130) { apply(prefs.copy(pitch = it)) }
-        Button(onClick = { voice.read("Hello, this is Auvia. Your AI. Your models. Your rules.", prefs) }) {
+        VoiceStep("Speed", output.speed, 50..200) { changeOutput(output.copy(speed = it)) }
+        VoiceStep("Pitch", output.pitch, 70..130) { changeOutput(output.copy(pitch = it)) }
+        var sample by remember { mutableStateOf("Hello, this is Auvia. What would you like to work on today?") }
+        OutlinedTextField(sample, { sample = it.take(320) }, Modifier.fillMaxWidth(), shape = fieldShape(),
+            label = { Text("Voice sample") }, maxLines = 4)
+        Button(enabled = sample.isNotBlank(), onClick = { voice.read(sample, output) }) {
             Text("Preview voice")
         }
+        TextButton(onClick = { changeOutput(output.copy(voiceName = "", speed = 100, pitch = 100)) }) {
+            Text("Reset speaker, speed and pitch")
+        }
+        HorizontalDivider()
+        Text("Speech input", style = MaterialTheme.typography.titleMedium)
         if (remember(voice) { voice.supportsDictation() }) {
             val tags = listOf("", "en-US", "en-GB", "es-US", "es-ES", "fr-FR", "de-DE", "it-IT",
                 "hi-IN", "pt-BR", "ar-SA", "ja-JP", "ko-KR", "zh-CN")

@@ -69,6 +69,7 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
     val scans = scanActions(vm)
     val anyFile = anyFilePicker(vm)
     val choosePdf = pdfPicker(vm)
+    val upload = webFilePicker(vm)
     var expanded by rememberSaveable { mutableStateOf(false) }
     val window = vm.window()
     val canEdit = !vm.busy && !vm.importing
@@ -106,6 +107,12 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
                         Icon(if (vm.localOnly) Icons.Rounded.ArrowUpward else Icons.Rounded.Visibility,
                             if (vm.localOnly) "Send on device" else "Review remote request")
                     }
+                }
+            }
+            vm.attachment?.let { file ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(file.label, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    TextButton(onClick = { vm.dismiss(); vm.attachment = null; vm.notice = "" }) { Text("Detach") }
                 }
             }
             if (vm.draft.isNotBlank() || expanded) {
@@ -175,6 +182,14 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
                 Spacer(Modifier.width(8.dp))
                 Text("Scan PDF page")
             }
+            OutlinedButton(onClick = {
+                menu = false
+                if (vm.canAttach) upload() else go(Place.MODELS)
+            }, modifier = Modifier.padding(horizontal = 14.dp).fillMaxWidth()) {
+                Text(if (vm.canAttach) "Upload whole file" else "Set up whole-file uploads")
+            }
+            Text("Whole-file uploads require a regular chat and a trusted Open WebUI server. File types and sizes depend on your server.",
+                Modifier.padding(horizontal = 18.dp), style = MaterialTheme.typography.bodySmall)
             Text("Use trusted PDFs only. PDFs, Photos and Camera scan Latin text on device. Review before inserting. ML Kit sends usage and diagnostic metrics to Google.",
                 Modifier.padding(horizontal = 18.dp), style = MaterialTheme.typography.bodySmall)
             Row(Modifier.padding(horizontal = 10.dp).horizontalScroll(rememberScrollState())) {

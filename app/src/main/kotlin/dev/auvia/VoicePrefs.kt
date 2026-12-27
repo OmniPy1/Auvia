@@ -2,6 +2,7 @@ package dev.auvia
 
 import org.json.JSONObject
 import java.util.Locale
+import java.security.MessageDigest
 
 enum class VoiceLook(val title: String) {
     RIBBON("Silk"), HALO("Orbit"), BARS("Chimes")
@@ -9,6 +10,24 @@ enum class VoiceLook(val title: String) {
 
 // Recognition services use different scales. This only controls a visual, never a recording decision.
 internal fun visualLevel(db: Float): Float = if (db.isFinite()) ((db + 2f) / 14f).coerceIn(0f, 1f) else 0f
+
+data class VoiceOutput(val id: String, val speed: Int, val pitch: Int) {
+    init { require(speed in 50..200 && pitch in 70..130) }
+}
+
+// No credentials, endpoint strings or model names enter the voice preferences.
+internal fun speakerKey(route: Route, host: String, model: String): String? {
+    if (route == Route.DEVICE) return "device"
+    if (!validOrigin(host) || host.length > 256 || !model.matches(Regex("[a-zA-Z0-9._:/-]{1,128}"))) return null
+    val binding = listOf(route.name, host.lowercase(Locale.ROOT), model).joinToString("\n")
+    return MessageDigest.getInstance("SHA-256").digest(binding.toByteArray())
+        .joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
+}
+
+internal fun AuviaModel.currentSpeakerKey(): String? =
+    if (localOnly) "device" else speakerKey(state.provider, serverHost, model.trim())
+
+internal fun AuviaModel.effectiveVoice(): VoicePrefs = state.voice.forModel(currentSpeakerKey())
 
 /** Empty IDs follow the current device language and its best installed match. */
 data class VoicePrefs(
@@ -18,34 +37,65 @@ data class VoicePrefs(
     val pitch: Int = 100,
     val readReplies: Boolean = false,
     val showVisual: Boolean = true,
-    val look: VoiceLook = VoiceLook.RIBBON
+    val look: VoiceLook = VoiceLook.RIBBON,
+    val modelVoices: Map<String, VoiceOutput> = emptyMap()
 ) {
     init {
         require(speed in 50..200 && pitch in 70..130)
         require(inputTag.isEmpty() || Locale.forLanguageTag(inputTag).language.isNotEmpty())
     }
 
+    internal fun forModel(key: String?): VoicePrefs {
+        val selected = key?.let { modelVoices[it] } ?: return this
+        return copy(voiceName = selected.id, speed = selected.speed, pitch = selected.pitch)
+    }
+
+    internal fun withOutput(key: String?, output: VoicePrefs): VoicePrefs =
+        if (key == null) copy(voiceName = output.voiceName, speed = output.speed, pitch = output.pitch)
+        else copy(modelVoices = modelVoices + (key to VoiceOutput(output.voiceName, output.speed, output.pitch)))
+
     fun encode(): JSONObject = JSONObject()
         .put("voice", voiceName).put("input", inputTag)
         .put("speed", speed).put("pitch", pitch)
         .put("readReplies", readReplies).put("visual", showVisual).put("look", look.name)
+
+        .put("byModel", JSONObject().also { map ->
+            modelVoices.forEach { (key, v) ->
+                map.put(key, JSONObject().put("voice", v.id).put("speed", v.speed).put("pitch", v.pitch))
+            }
+        })
 
     companion object {
         fun decode(json: JSONObject) = VoicePrefs(
             json.optString("voice", ""), json.optString("input", ""),
             json.optInt("speed", 100), json.optInt("pitch", 100),
             json.opt("readReplies") == true, json.optBoolean("visual", true),
-            VoiceLook.entries.firstOrNull { it.name == json.optString("look") } ?: VoiceLook.RIBBON
+            VoiceLook.entries.firstOrNull { it.name == json.optString("look") } ?: VoiceLook.RIBBON,
+            json.optJSONObject("byModel")?.let { map ->
+                map.keys().asSequence().associateWith { key ->
+                    val item = map.getJSONObject(key)
+                    VoiceOutput(item.getString("voice"), item.getInt("speed"), item.getInt("pitch"))
+                }
+            }.orEmpty()
         )
     }
 }
 
-internal data class Speaker(val id: String, val locale: Locale)
+internal data class Speaker(val id: String, val locale: Locale, val quality: Int = 0, val latency: Int = 0)
+
+internal val speakerOrder = compareByDescending<Speaker> { it.quality }
+    .thenBy { it.latency }.thenBy { it.id }
 
 internal fun pickSpeaker(options: List<Speaker>, saved: String, device: Locale): Speaker? {
     if (saved.isNotEmpty()) return options.firstOrNull { it.id == saved }
-    return options.firstOrNull { it.locale == device }
-        ?: options.firstOrNull { it.locale.language == device.language }
+    return options.filter { it.locale.language == device.language }
+        .minWithOrNull(compareByDescending<Speaker> {
+            when {
+                it.locale == device -> 2
+                device.country.isNotEmpty() && it.locale.country == device.country -> 1
+                else -> 0
+            }
+        }.then(speakerOrder))
 }
 
 /** Never overwrite an edited draft or cut a transcription to fit. */

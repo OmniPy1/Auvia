@@ -159,6 +159,14 @@ private fun WorkspaceScreen(vm: AuviaModel) {
                         Column(Modifier.verticalScroll(rememberScrollState())) {
                             Text(request.origin + request.route.chatPath, color = accent)
                             Text("Model · " + request.model)
+                            if (request.route == Route.WEBUI) {
+                                Text("Uses the session API key for this Open WebUI server.")
+                                vm.attachment?.let { file ->
+                                    Text("Upload entire file · " + file.label, color = accent)
+                                    Text(file.host + "/api/v1/files/")
+                                    Text("All bytes including hidden data will be sent to the server for indexing. It may forward data and retain copies even on failure. Remove uploads in Open WebUI. The model can receive excerpts. Charges may apply.")
+                                }
+                            }
                             if (request.route == Route.ROUTER) {
                                 val offer = vm.offers.find { it.id == request.model }
                                 Text(offer?.rates.orEmpty(), color = accent)
@@ -168,7 +176,7 @@ private fun WorkspaceScreen(vm: AuviaModel) {
                             HorizontalDivider(Modifier.padding(vertical = 12.dp))
                             Text(request.prompt)
                         }
-                    }, confirmButton = { Button(onClick = vm::confirm) { Text(if (request.route == Route.ROUTER && vm.offers.find { it.id == request.model }?.free != true) "Approve paid request" else "Send once") } },
+                    }, confirmButton = { Button(onClick = vm::confirm) { Text(if (request.attachmentId != null) "Upload and send once" else if (request.route == Route.ROUTER && vm.offers.find { it.id == request.model }?.free != true) "Approve paid request" else "Send once") } },
                     dismissButton = { TextButton(onClick = vm::dismiss) { Text("Cancel") } })
             }
         }
@@ -374,7 +382,7 @@ private fun ToolScreen(vm: AuviaModel, list: LazyListState, page: Place, go: (Pl
         item {
             Panel {
                 when (page) {
-                    Place.MODELS -> ModelControls(vm) { go(Place.CHAT) }
+                    Place.MODELS -> ModelControls(vm, { go(Place.VOICE) }) { go(Place.CHAT) }
                     Place.MEMORY -> PersonalContext(vm, go)
                     Place.IDENTITY -> IdentityControls(vm)
                     Place.VOICE -> VoiceControls(vm)
@@ -392,8 +400,13 @@ private fun ToolScreen(vm: AuviaModel, list: LazyListState, page: Place, go: (Pl
 }
 
 @Composable
-private fun ModelControls(vm: AuviaModel, chat: () -> Unit) {
-    Text("Model", style = MaterialTheme.typography.titleLarge)
+private fun ModelControls(vm: AuviaModel, voice: () -> Unit, chat: () -> Unit) {
+    Text("Choose a model", style = MaterialTheme.typography.titleLarge)
+    if (vm.localOnly) {
+        LaunchedEffect(vm.availability) { if (vm.availability == "Not checked") vm.checkDevice(false) }
+        Text("Automatic check · No key", color = MaterialTheme.colorScheme.primary)
+        Text("For more choices, turn off on-device only. OpenRouter lists hosted models. Open WebUI, Ollama and llama.cpp connect to existing servers.")
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("On-device generation only", Modifier.weight(1f))
         Switch(vm.localOnly, vm::setLocal, enabled = !vm.busy && !vm.listing)
@@ -409,31 +422,34 @@ private fun ModelControls(vm: AuviaModel, chat: () -> Unit) {
             Button(enabled = !vm.busy, onClick = { vm.checkDevice(true) }) { Text("Download model") }
         }
     } else {
-        Text("Server protocol", style = MaterialTheme.typography.titleMedium)
-        listOf(Route.ROUTER, Route.OLLAMA, Route.LLAMA).forEach { route ->
+        Text("Hosted and self-hosted models", style = MaterialTheme.typography.titleMedium)
+        listOf(Route.ROUTER, Route.WEBUI, Route.OLLAMA, Route.LLAMA).forEach { route ->
             Row(Modifier.fillMaxWidth().clickable(enabled = !vm.busy && !vm.listing) { vm.switchProtocol(route) },
                 verticalAlignment = Alignment.CenterVertically) {
                 RadioButton(selected = vm.state.provider == route, onClick = null, modifier = Modifier.padding(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(route.label)
-                    Text(if (route == Route.ROUTER) "Free and paid · key required" else "Self-hosted · access and fees depend on server", style = MaterialTheme.typography.bodySmall)
+                    Text(if (route == Route.ROUTER) "Free and paid · key required" else if (route == Route.WEBUI) "Whole-file uploads · session key required" else "Manual server · no key sent · cost unknown", style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
         if (vm.state.provider == Route.ROUTER) {
             RouterMarket(vm)
+            ModelGuide(vm, voice)
             Button(onClick = chat) { Text("Back to chat") }
             return
         }
-        Text("Use a trusted private HTTPS server. Changing protocol clears the server and model. No credentials are sent. The endpoint and model are saved after a regular request.")
+        if (vm.state.provider != Route.WEBUI) Text("Use a trusted private HTTPS server. Changing protocol clears the server and model. No credentials are sent. The endpoint and model are saved after a regular request.")
         OutlinedTextField(vm.origin, { vm.changeOrigin(it.take(256)) }, Modifier.fillMaxWidth(), shape = fieldShape(),
             label = { Text("HTTPS origin") }, singleLine = true, enabled = !vm.busy && !vm.listing,
             placeholder = { Text("https://your-server.example") })
+        if (vm.state.provider == Route.WEBUI) WebKey(vm)
         OutlinedTextField(vm.model, { vm.model = it.take(128) }, Modifier.fillMaxWidth(), shape = fieldShape(),
             label = { Text("Installed model name") }, singleLine = true, enabled = !vm.busy && !vm.listing)
     }
     if (!vm.localOnly) {
-        Text("Discovery contacts this server without sending your draft. Listed models may use cloud processing. A protected server may require a key which this mode cannot supply.")
+        if (vm.state.provider == Route.WEBUI) Text("Discovery sends your session key to the selected server. No draft or file is included.")
+        else Text("Discovery contacts this server without sending your draft. Listed models may use cloud processing. A protected server may require a key which this mode cannot supply.")
         if (vm.state.provider == Route.OLLAMA) {
             Text("For publisher-described uncensored models, look for dolphin-llama3 or dolphin-mistral on your server. Availability depends on installation.")
         }
@@ -443,14 +459,11 @@ private fun ModelControls(vm: AuviaModel, chat: () -> Unit) {
         if (vm.models.isNotEmpty()) {
             var menu by remember { mutableStateOf(false) }
             var search by remember { mutableStateOf("") }
-            var tagged by remember { mutableStateOf(false) }
+            var group by remember { mutableStateOf(Listing.ALL) }
             OutlinedTextField(search, { search = it.take(128) }, Modifier.fillMaxWidth(),
                 shape = fieldShape(), singleLine = true, label = { Text("Search server models") })
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Uncensored name matches", Modifier.weight(1f))
-                Switch(tagged, { tagged = it })
-            }
-            val names = vm.models.filter { it.contains(search.trim(),true) && (!tagged || taggedModel(it)) }
+            ListingFilter(group) { group = it }
+            val names = vm.models.filter { it.contains(search.trim(),true) && group.includes(taggedModel(it + " " + vm.descriptions[it].orEmpty())) }
             Box {
                 Button(onClick = { menu = true }, enabled = !vm.busy && names.isNotEmpty()) { Text("Select model · " + names.size) }
                 DropdownMenu(menu, { menu = false }, Modifier.heightIn(max = 300.dp)) {
@@ -460,5 +473,6 @@ private fun ModelControls(vm: AuviaModel, chat: () -> Unit) {
             }
         }
     }
+    ModelGuide(vm, voice)
     Button(onClick = chat) { Text("Back to chat") }
 }

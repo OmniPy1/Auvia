@@ -19,14 +19,22 @@ class MarketTest {
     ]}""")
     @Test fun filtersAndLimitsReflectActualRates() {
         assertEquals(2,entries.size)
-        val free = entries.matching(Tier.FREE,"",true).single()
+        val free = entries.matching(Tier.FREE,"",Listing.TAGGED).single()
         assertEquals("org/free:free",free.id)
         assertEquals(0,free.routing().getJSONObject("max_price").getInt("prompt"))
         assertFalse(free.routing().getBoolean("allow_fallbacks"))
-        val paid = entries.matching(Tier.PAID,"PAID",false).single()
+        val paid = entries.matching(Tier.PAID,"PAID",Listing.ALL).single()
         assertEquals("1.5",paid.input.toPlainString())
-        assertTrue(entries.matching(Tier.PAID,"",true).isEmpty())
+        assertTrue(entries.matching(Tier.PAID,"",Listing.TAGGED).isEmpty())
         assertTrue(taggedModel("dolphin-llama3:8b"))
+    }
+    @Test fun informationAndModelSettingsRoundTrip() {
+        val info = serverDescriptions("""{"models":[{"name":"one","details":{"family":"test","parameter_size":"3B","quantization_level":"Q4"}}]}""", Route.OLLAMA)
+        assertEquals("test · 3B · Q4",info["one"])
+        assertEquals("org/paid",entries.matching(Tier.ALL,"",Listing.STANDARD).single().id)
+        assertEquals("Uncensored model",entries.first().about)
+        val prefs = Workspace(styles = mapOf("device" to "Keep it short"))
+        assertEquals(prefs,Workspace.decode(prefs.encode()))
     }
     @Test fun keysCanOnlyGoToTheApprovedRouter() {
         val req = Request(Route.ROUTER,ROUTER_HOST,"org/free:free","prompt")

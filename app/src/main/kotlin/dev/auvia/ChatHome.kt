@@ -44,7 +44,7 @@ internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modi
                     vm.setLocal(true)
                     if (vm.availability != "Ready") configure()
                 })
-            val names = (listOf(vm.model) + vm.models).filter { it.isNotBlank() }.distinct()
+            val names = (listOf(vm.model) + vm.models).filter { it.isNotBlank() }.distinct().take(12)
             if (names.isEmpty()) {
                 DropdownMenuItem(text = { Text("Choose free, paid or server models") }, leadingIcon = { Icon(Icons.Rounded.Cloud, null) },
                     onClick = { open = false; vm.setLocal(false); configure() })

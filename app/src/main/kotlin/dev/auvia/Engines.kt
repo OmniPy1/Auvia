@@ -38,6 +38,9 @@ class Engines {
         .readTimeout(60, TimeUnit.SECONDS)
         .callTimeout(90, TimeUnit.SECONDS).build()
 
+    private val uploader by lazy { http.newBuilder().callTimeout(0, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.MINUTES).writeTimeout(2, TimeUnit.MINUTES).build() }
+
     private val client = lazy { Generation.getClient() }
     private val nano by client
     private val active = AtomicReference<Job?>(null)
@@ -58,12 +61,18 @@ class Engines {
         nano.download().collect { }
     }
 
-    // Called only by an explicit, user-initiated discovery request. Sends no prompts or grants.
-    suspend fun models(origin: String, route: Route = Route.OLLAMA): List<String> {
-        val message = okhttp3.Request.Builder().url(endpoint(origin, "tags", route)).get().build()
+    // Called only by an explicit, user-initiated discovery request. Only the WebUI route accepts a host-bound session key for discovery.
+    internal suspend fun models(origin: String, route: Route = Route.OLLAMA, token: String? = null): Pair<List<String>,Map<String,String>> {
+        val builder = okhttp3.Request.Builder().url(endpoint(origin, "tags", route))
+        if (route == Route.WEBUI) {
+            require(!token.isNullOrBlank())
+            builder.header("Authorization","Bearer " + token)
+        } else require(token == null)
+        val message = builder.get().build()
         return exchange(message) { source ->
             require(!source.request(512L * 1024 + 1)) { "Model catalog too large" }
-            modelNames(source.readUtf8(), route)
+            val raw = source.readUtf8()
+            modelNames(raw, if (route == Route.WEBUI) Route.LLAMA else route) to serverDescriptions(raw,route)
         }
     }
 
@@ -81,9 +90,10 @@ class Engines {
         consent: Request?,
         offer: Offer? = null,
         token: String? = null,
+        file: WholeFile? = null,
         onPartial: (String) -> Unit = {}
     ): String = coroutineScope {
-        require(request.authorized(localOnly, consent))
+        require(request.authorized(localOnly, consent) && request.attachmentId == file?.nonce)
         val operation = currentCoroutineContext()[Job]!!
         check(active.compareAndSet(null, operation)) { "Another answer is in progress" }
         lastTiming = null
@@ -121,6 +131,22 @@ class Engines {
                     require(!token.isNullOrBlank())
                     builder.header("Authorization", "Bearer " + token)
                     payload.put("provider", offer.routing()).put("max_tokens", 2048)
+                } else if (request.route == Route.WEBUI) {
+                    require(!token.isNullOrBlank() && offer == null)
+                    builder.header("Authorization","Bearer " + token)
+                    if (file != null) {
+                        require(file.host == request.origin)
+                        val destination = endpoint(request.origin, "chat", request.route).newBuilder()
+                            .encodedPath("/api/v1/files/").addQueryParameter("process_in_background","false").build()
+                        val upload = okhttp3.Request.Builder().url(destination).header("Authorization","Bearer " + token)
+                            .post(file.multipart()).build()
+                        val ref = exchange(upload, uploader) { source ->
+                            require(!source.request(4L * 1024 * 1024 + 1))
+                            indexedFile(source.readUtf8())
+                        }
+                        ensureActive()
+                        payload.put("files", JSONArray().put(JSONObject().put("type","file").put("id",ref)))
+                    }
                 } else require(offer == null && token == null)
                 val message = builder
                     .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
@@ -142,10 +168,11 @@ class Engines {
 
     private suspend fun <T> exchange(
         message: okhttp3.Request,
+        client: OkHttpClient = http,
         consume: suspend (BufferedSource) -> T
     ): T = coroutineScope {
         val tagged = message.newBuilder().tag(AtomicBoolean::class.java, AtomicBoolean()).build()
-        val call = http.newCall(tagged)
+        val call = client.newCall(tagged)
         // Let the parent cancel a blocked read without waiting for its socket timeout.
         val reader = async(Dispatchers.IO) {
             ensureActive()

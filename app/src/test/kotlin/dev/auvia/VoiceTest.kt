@@ -6,6 +6,32 @@ import org.junit.Test
 import java.util.Locale
 
 class VoiceTest {
+    @Test fun autoSelectsBestReportedQualityThenLatencyWithinLocale() {
+        val options = listOf(Speaker("slow", Locale.US, 500, 400), Speaker("normal", Locale.US, 300, 100),
+            Speaker("fast", Locale.US, 500, 100), Speaker("uk", Locale.UK, 300, 100))
+        assertEquals("fast", pickSpeaker(options, "", Locale.US)?.id)
+        assertEquals("uk", pickSpeaker(options, "", Locale.UK)?.id)
+        assertEquals("normal", pickSpeaker(options, "normal", Locale.US)?.id)
+        assertNull(pickSpeaker(options, "", Locale.FRANCE))
+    }
+
+    @Test fun modelOverridesKeepGlobalPrivacyControlsAndRemainServerScoped() {
+        val key = requireNotNull(speakerKey(Route.OLLAMA, "https://example.com", "test"))
+        assertNull(speakerKey(Route.OLLAMA, "https://key@example.com", "test"))
+        assertNotEquals(key, speakerKey(Route.LLAMA, "https://example.com", "test"))
+        assertNotEquals(key, speakerKey(Route.OLLAMA, "https://another.org", "test"))
+        assertNotEquals(key, speakerKey(Route.OLLAMA, "https://example.com", "other"))
+        val shared = VoicePrefs("one", "es-US", 90, 110)
+        val all = shared.withOutput(key, VoicePrefs("two", "en-US", 100, 120, readReplies = true))
+        val stored = all.encode().toString()
+        assertFalse(stored.contains("example.com"))
+        val restored = VoicePrefs.decode(JSONObject(stored))
+        assertEquals(all, restored)
+        assertEquals(restored.copy(voiceName = "two", speed = 100, pitch = 120), restored.forModel(key))
+        assertEquals(restored, restored.forModel("device"))
+        assertEquals(shared, restored.copy(modelVoices = restored.modelVoices - key))
+    }
+
     @Test fun visualLevelIsBoundedAndInvalidInputIsQuiet() {
         assertEquals(0f, visualLevel(Float.NaN), 0f)
         assertEquals(0f, visualLevel(-18f), 0f)

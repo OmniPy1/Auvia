@@ -16,7 +16,7 @@ internal enum class Tier(val title: String) { FREE("Free"), PAID("Paid"), ALL("A
 
 internal data class Offer(
     val id: String, val name: String, val input: BigDecimal, val output: BigDecimal,
-    val fee: BigDecimal, val context: Int, val uncensored: Boolean
+    val fee: BigDecimal, val context: Int, val uncensored: Boolean, val about: String, val controls: List<String>
 ) {
     val free get() = input.signum() == 0 && output.signum() == 0 && fee.signum() == 0
     val rates get() = if (free) "Free · listed text rates are zero" else
@@ -55,14 +55,18 @@ internal fun catalog(raw: String): List<Offer> {
         val name = row.optString("name", id).take(120)
         val offer = Offer(id, name, input.movePointRight(6).stripTrailingZeros(),
             output.movePointRight(6).stripTrailingZeros(), fee, row.optInt("context_length",0),
-            taggedModel(id + " " + name + " " + row.optString("description").take(4096)))
+            taggedModel(id + " " + name + " " + row.optString("description").take(4096)),
+            row.optString("description").take(1200),
+            row.optJSONArray("supported_parameters")?.let { list ->
+                List(minOf(list.length(),40)) { list.optString(it).take(64) }
+            }.orEmpty())
         if (id.endsWith(":free") && !offer.free) return@mapNotNull null
         offer
     }.distinctBy { it.id }.sortedBy { it.id }
 }
 
-internal fun List<Offer>.matching(tier: Tier, query: String, tagged: Boolean) = filter {
-    (tier == Tier.ALL || (tier == Tier.FREE) == it.free) && (!tagged || it.uncensored) &&
+internal fun List<Offer>.matching(tier: Tier, query: String, group: Listing) = filter {
+    (tier == Tier.ALL || (tier == Tier.FREE) == it.free) && group.includes(it.uncensored) &&
         (it.id.contains(query.trim(),true) || it.name.contains(query.trim(),true))
 }
 
@@ -71,8 +75,8 @@ internal fun RouterMarket(vm: AuviaModel) {
     val enabled = !vm.busy && !vm.listing && !vm.keyBusy
     var key by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
-    var tier by remember { mutableStateOf(Tier.FREE) }
-    var tagged by remember { mutableStateOf(false) }
+    var tier by remember { mutableStateOf(if (vm.offers.any { it.id == vm.model && !it.free }) Tier.PAID else Tier.FREE) }
+    var group by remember { mutableStateOf(Listing.ALL) }
     var count by remember { mutableIntStateOf(8) }
     Text("OpenRouter · API key required for chat, including free models", style = MaterialTheme.typography.titleMedium)
     Text("Use a separate spending-limited inference key. Auvia encrypts it on this device and sends it only to openrouter.ai. Revoke it at the provider.")
@@ -87,6 +91,17 @@ internal fun RouterMarket(vm: AuviaModel) {
     }
     Text("Load the public text catalog without your key or draft. Rates and availability can change. The provider’s terms and limits apply.")
     Button(enabled = enabled, onClick = vm::discover) { Text(if (vm.listing) "Loading…" else "Refresh catalog") }
+    val auto = vm.offers.find { it.id == "openrouter/free" && it.free }
+    if (auto != null) {
+        OutlinedButton(enabled = enabled, onClick = {
+            tier = Tier.FREE
+            group = Listing.ALL
+            query = ""
+            vm.dismiss()
+            vm.model = auto.id
+        }) { Text("Let OpenRouter choose a free model") }
+        Text("Model and provider can vary on every request. A key is still required.", style = MaterialTheme.typography.bodySmall)
+    }
     val selected = vm.offers.find { it.id == vm.model }
     if (selected != null) {
         Text("Selected · " + selected.id, color = MaterialTheme.colorScheme.primary)
@@ -97,16 +112,19 @@ internal fun RouterMarket(vm: AuviaModel) {
         singleLine = true, label = { Text("Find a model or publisher") })
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Tier.entries.forEach { t ->
-            FilterChip(tier == t, { tier = t; count = 8 }, label = { Text(t.title) })
+            FilterChip(tier == t, {
+                tier = t
+                count = 8
+                if (selected != null && t != Tier.ALL && selected.free != (t == Tier.FREE)) {
+                    vm.dismiss()
+                    vm.model = ""
+                }
+            }, enabled = enabled, label = { Text(t.title) })
         }
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Uncensored matches", Modifier.weight(1f))
-        Switch(tagged, { tagged = it; count = 8 })
-    }
-    if (tagged) Text("Matches catalog wording and Dolphin families. Provider moderation still applies. Behavior is unverified.")
-    val matches = remember(vm.offers,query,tier,tagged) { vm.offers.matching(tier,query,tagged) }
-    Text(matches.size.toString() + " matches · filters change the list only")
+    ListingFilter(group) { group = it; count = 8 }
+    val matches = remember(vm.offers,query,tier,group) { vm.offers.matching(tier,query,group) }
+    Text(matches.size.toString() + " matches · select a row to use it")
     matches.take(count).forEach { offer ->
         HorizontalDivider()
         Row(Modifier.fillMaxWidth().clickable(enabled = enabled) { vm.dismiss(); vm.model = offer.id }.padding(vertical = 10.dp),
@@ -115,6 +133,8 @@ internal fun RouterMarket(vm: AuviaModel) {
             Column(Modifier.weight(1f)) {
                 Text(offer.name, style = MaterialTheme.typography.titleSmall)
                 Text(offer.id, style = MaterialTheme.typography.bodySmall)
+                if (offer.about.isNotBlank()) Text(offer.about, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall)
                 Text(offer.rates, color = MaterialTheme.colorScheme.primary)
                 if (offer.context > 0) Text("Model context · " + offer.context + " tokens")
             }

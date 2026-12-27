@@ -37,6 +37,8 @@ class VoiceController(private val app: Application) {
         private set
     internal var speakers by mutableStateOf<List<Speaker>>(emptyList())
         private set
+    internal var installPackage by mutableStateOf<String?>(null)
+        private set
     internal var capturing by mutableStateOf(false)
         private set
     internal var ending by mutableStateOf(false)
@@ -135,12 +137,19 @@ class VoiceController(private val app: Application) {
                     try {
                         check(code == TextToSpeech.SUCCESS)
                         val engine = checkNotNull(tts)
+                        installPackage = runCatching {
+                            engine.defaultEngine?.takeIf { name ->
+                                name.isNotBlank() && Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)
+                                    .setPackage(name).resolveActivity(app.packageManager) != null
+                            }
+                        }.getOrNull()
                         val installed = engine.voices.orEmpty().filter { voice ->
                             !voice.isNetworkConnectionRequired &&
                                 TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in voice.features.orEmpty()
                         }
-                        speakers = installed.map { Speaker(it.name, it.locale) }
-                            .distinctBy { it.id }.sortedBy { it.locale.displayName + it.id }
+                        speakers = installed.map { Speaker(it.name, it.locale, it.quality, it.latency) }
+                            .distinctBy { it.id }
+                            .sortedWith(compareBy<Speaker> { it.locale.displayName }.then(speakerOrder))
                         if (text == null) {
                             stop()
                             if (speakers.isEmpty()) status = "No installed offline speech voice was found."

@@ -13,6 +13,25 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     private val store = WorkspaceStore(application)
     private val engines = Engines()
     private val vault = SealedRecord(application,"router_key_v1","auvia.router.v1")
+    internal var attachment by mutableStateOf<WholeFile?>(null)
+    private var sessionKey by mutableStateOf("")
+    private var keyHost by mutableStateOf("")
+    internal val serverHost get() = origin.trim().trimEnd('/')
+    internal val webReady get() = state.provider == Route.WEBUI && sessionKey.isNotBlank() && keyHost == serverHost
+    internal val canAttach get() = !localOnly && webReady && !temporary
+    internal fun bindWebKey(key: String) {
+        if (busy || listing || state.provider != Route.WEBUI) return
+        if (key.isNotEmpty() && (!validOrigin(serverHost) || !key.all { it.code in 33..126 })) {
+            notice = "Check the key and HTTPS server address."
+            return
+        }
+        dismiss()
+        attachment = null
+        descriptions = emptyMap()
+        models = emptyList()
+        sessionKey = key
+        keyHost = serverHost
+    }
     internal var offers by mutableStateOf(emptyList<Offer>())
         private set
     internal var hasKey by mutableStateOf(false)
@@ -94,6 +113,8 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     val localOnly get() = state.localOnly
     var origin by mutableStateOf("")
     var model by mutableStateOf("")
+    internal var descriptions by mutableStateOf(emptyMap<String,String>())
+        private set
     var models by mutableStateOf(emptyList<String>())
         private set
     var listing by mutableStateOf(false)
@@ -177,6 +198,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     fun setLocal(on: Boolean) {
         if (busy || listing) return
         dismiss()
+        if (on) attachment = null
         update(state.copy(localOnly = on))
     }
 
@@ -187,19 +209,25 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun changeOrigin(text: String) {
+        attachment = null
+        sessionKey = ""
+        keyHost = ""
         offers = emptyList()
         origin = text
         model = ""
+        descriptions = emptyMap()
         models = emptyList()
         dismiss()
     }
 
     fun discover() {
         if (busy || listing || localOnly) return
+        if (state.provider == Route.WEBUI && !webReady) { notice = "Enter the Open WebUI session key."; return }
         val host = origin.trim().trimEnd('/')
         if (!validOrigin(host)) { notice = "Enter an HTTPS origin without a path or credentials."; return }
         dismiss()
         listing = true
+        descriptions = emptyMap()
         models = emptyList()
         offers = emptyList()
         viewModelScope.launch {
@@ -209,8 +237,9 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                     notice = if (offers.isEmpty()) "No compatible priced text models found." else ""
                     return@launch
                 }
-                val found = engines.models(host, state.provider)
+                val (found, metadata) = engines.models(host, state.provider, if (webReady) sessionKey else null)
                 if (host == origin.trim().trimEnd('/')) {
+                    descriptions = metadata
                     models = found
                     notice = if (found.isEmpty()) "No compatible server models found." else ""
                 }
@@ -245,6 +274,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         finding = ""
         notice = ""
         useHistory = true
+        attachment = null
         ephemeral = if (privateChat) Conversation() else null
         if (privateChat) return
         if (next == null) {
@@ -257,6 +287,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         if (busy || importing) return
         val isCurrent = state.active == c.id
         if (isCurrent) {
+            attachment = null
             clearTeam()
             stopVoice()
             partial = ""
@@ -292,13 +323,13 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun window(): ContextWindow? = runCatching {
-        contextWindow(chat, state.contextStyle(temporary), useHistory)
+        contextWindow(chat, chatStyle(), useHistory)
     }.getOrNull()
 
     private fun request(): Request? {
         val prompt = window()?.prompt ?: return null
         return if (localOnly) Request(Route.DEVICE, "", "Gemini Nano", prompt)
-        else Request(state.provider, origin.trim().trimEnd('/'), model.trim(), prompt)
+        else Request(state.provider, serverHost, model.trim(), prompt, attachment?.nonce)
     }
 
     val agentName = mutableStateOf("")
@@ -365,6 +396,10 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
             notice = "Check the model, HTTPS origin and prompt. Your message plus style must fit 12,000 characters."
             return
         }
+        if (req.route == Route.WEBUI && !webReady) {
+            notice = "Open Models and enter your Open WebUI key for this session."
+            return
+        }
         if (req.route == Route.ROUTER && (keyBusy || !hasKey || offers.none { it.id == req.model })) {
             notice = "Open Models, save an OpenRouter key and select a model from a refreshed catalog."
             return
@@ -387,9 +422,17 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     private fun dispatch(approval: Request?) {
         val req = request() ?: return
         if (!req.authorized(localOnly, approval)) return
+        val selected = attachment
+        if (selected != null && (!canAttach || selected.chatId != chat.id || selected.host != req.origin)) {
+            attachment = null
+            notice = "Chat or server changed. Select your file again."
+            return
+        }
+        if (req.route == Route.WEBUI && !webReady) return
         val offer = if (req.route == Route.ROUTER) offers.find { it.id == req.model } ?: return else null
         val id = ++epoch
         val starting = chat
+        attachment = null
         val speakOnCompletion = state.voice.readReplies && !temporary
         val label = if (localOnly) "Gemini Nano · device" else req.route.label + " · " + req.model + " · " + req.origin
         if (!localOnly && !temporary) update(state.copy(origin = req.origin, model = req.model))
@@ -400,14 +443,18 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         record(if (localOnly) "Device request" else "Approved HTTPS request")
         work = viewModelScope.launch {
             try {
-                val token = if (offer != null) vault.read() else null
-                val output = engines.infer(req, localOnly, approval, offer, token) { text ->
+                val token = when (req.route) {
+                    Route.WEBUI -> sessionKey
+                    Route.ROUTER -> vault.read()
+                    else -> null
+                }
+                val output = engines.infer(req, localOnly, approval, offer, token, selected) { text ->
                     if (epoch == id) partial = text
                 }
                 ensureActive()
                 if (epoch == id && starting.id == chat.id) {
                     val timing = engines.lastTiming
-                    val turn = Turn(starting.draft, output, label, timing?.totalMs ?: 0, timing?.firstTextMs ?: 0)
+                    val turn = Turn(starting.draft, output, label + if (selected == null) "" else " · file request", timing?.totalMs ?: 0, timing?.firstTextMs ?: 0)
                     replace(starting.copy(turns = starting.turns + turn, draft = ""))
                     partial = ""
                     record("Response received")
@@ -417,7 +464,9 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                 throw e
             } catch (e: HttpFailure) {
                 if (epoch == id) notice = when (e.code) {
-                    401, 403 -> if (req.route == Route.ROUTER) "Access denied. Check your OpenRouter key and model permissions."
+                    413 -> "File or request too large for the server. Use a smaller excerpt."
+                    401, 403 -> if (req.route == Route.WEBUI) "Access denied. Check the Open WebUI key and server permissions."
+                        else if (req.route == Route.ROUTER) "Access denied. Check your OpenRouter key and model permissions."
                         else "Server requires access. This connection sends no API key. Use an authorized private endpoint."
                     402 -> "Provider reports insufficient credits. Check billing or choose a free model."
                     429 -> "Rate limit reached. No automatic retry."
@@ -431,7 +480,10 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                     record("No complete response")
                 }
             } finally {
-                if (id == epoch) busy = false
+                if (id == epoch) {
+                    busy = false
+                    if (selected != null) notice = notice + " Check Open WebUI Files for retained uploads. Reattaching may create another copy."
+                }
             }
         }
     }
@@ -451,7 +503,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         notice = if (localOnly) "Stopped. Your draft is preserved." else "Stopped waiting. The server may still finish."
         record("Stopped locally")
     }
-    fun read(text: String) = voice.read(text, state.voice)
+    fun read(text: String) = voice.read(text, effectiveVoice())
     fun stopVoice() = voice.stop()
     override fun onCleared() {
         scans.discard()
