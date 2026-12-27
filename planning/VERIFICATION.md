@@ -25,3 +25,19 @@ The source revision contains 78 tracked files. Subsequent evidence-only changes 
 - CI emitted an action runtime deprecation warning. Review pinned action revisions before ongoing release use.
 
 **RESEARCH REQUIRED** · Physical phone and tablet behavior, live Gemini Nano and Ollama inference, voice, encrypted persistence through restart, accessibility, performance, lifecycle and adverse-network testing need separate evidence. No model credentials or hosted accounts were provisioned. No release or full-system verification is implied. See [preview scope](../PREVIEW.md) and [open decisions](../docs/RISKS-AND-OPEN-DECISIONS.md).
+
+## Private preview 0.3.0 · December 27, 2026
+
+[Verified Android source](https://github.com/OmniPy1/Auvia/commit/0605e7183baf6cd1ce44b92fd79a15ea074681ae) · [Run 5](https://github.com/OmniPy1/Auvia/actions/runs/52089445139) · [Personal priorities](DELIVERY.md)
+
+**VERIFIED IMPLEMENTATION** is limited to specific checks. Run 5 built the debug APK and completed Android lint and apksigner verification. Download verification matched the GitHub artifact digest, the internal checksum and ZIP integrity. Manifest, DEX and resources were present. The 21,520,099-byte APK has SHA-256 `d7bb0aebd9d3e15247b29142dd312a23665d47745f2eacbe567a907bcb98a364`. It was built from a 119-file source tree. Later documentation changes do not require a new APK.
+
+| Run | Core JVM | App JVM | Android 15 emulator | Result |
+| --- | ---: | ---: | ---: | --- |
+| [3](https://github.com/OmniPy1/Auvia/actions/runs/52046518658) | 9 | 29 | 4 | Passed |
+| [4](https://github.com/OmniPy1/Auvia/actions/runs/52088744340) | 14 | 34 | 4 | Passed |
+| [5](https://github.com/OmniPy1/Auvia/actions/runs/52089445139) | 14 | 43 | 6 | Passed, zero skipped |
+
+Run 5 exercised note recreation and removal, tab selection semantics, preview cancellation and theme application with an unsent temporary draft, encrypted regular draft storage and temporary isolation, a real WorkManager check including rejection of a stale draft, and independent encrypted fields with a text backup round trip. The debug runtime inventory reported 154 components and 117 artifact hashes. For 143 external modules the scan found no direct cached license name. This is incomplete metadata. No comprehensive vulnerability or licensing clearance is claimed.
+
+**RESEARCH REQUIRED** · Real Gemini Nano generation and benchmark scores, Ollama, live GitHub tokens, microphone and voice service behavior, physical OnePlus and tablet coverage, cold starts, long-running tasks, accessibility, performance and in-place upgrades remain unverified. Automatic cloud orchestration, complete multi-provider authentication and universal execution remain outside this build. No public release or permanent signing change.

@@ -4,6 +4,8 @@
 
 *Your AI. Your models. Your rules.*
 
+Intelligence without boundaries.
+
 Auvia is a native Android project for choosing models, managing personal knowledge, creating across media and supervising delegated tasks. A user should always know which account will act, what data will leave the device and how to stop the work.
 
 **Private Android preview · Development in progress**
@@ -12,6 +14,7 @@ The [planning baseline](https://github.com/OmniPy1/Auvia/tree/1189d83f478b6c3fc5
 
 | Start here | What to review |
 | --- | --- |
+| [Remaining delivery work](planning/DELIVERY.md) and [expanded audit](planning/DIRECTIVE-AUDIT.md) | Current gaps, priority order and evidence needed across all 29 sections |
 | [Build and validation record](planning/VERIFICATION.md) | Tested preview, checksums and outstanding checks |
 | [Master blueprint](docs/MASTER-BLUEPRINT.md) | Scope, decision rules and complete reading map |
 | [Product vision](docs/PRODUCT-VISION.md) and [feature inventory](docs/COMPLETE-FEATURE-INVENTORY.md) | 72 outcomes and subsystem specifications |

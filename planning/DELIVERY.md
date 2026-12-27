@@ -1,0 +1,38 @@
+# What remains for private daily use
+
+**December 27, 2026** · Private Android preview · [Current features](../PREVIEW.md) · [Executed checks](VERIFICATION.md) · [All 29 sections](DIRECTIVE-AUDIT.md)
+
+The order below is **PROPOSED**. The underlying requirements remain approved. This queue groups related user journeys so each can be tested in one focused change. A partial capability never closes its entire row. Keep the [72 original gates](ACCEPTANCE-CRITERIA.md) and the expanded directive together.
+
+## Personal installation first
+
+The owner intends to use Auvia privately. No store listing, public registration, public distribution or public marketplace operation is planned for this milestone. Keep the repository and build artifacts private. No cloud server is required for local notes or recipes. Cloud jobs and cross-device sync are separate opt-in objectives. Keep the broader roadmap for later.
+
+| Personal priority | Pass condition |
+| --- | --- |
+| 1 · Get an answer | Install on the OnePlus 15, check Nano availability and complete a real prompt. If unsupported, evaluate an alternative route explicitly before sending any text. |
+| 2 · Keep work safe | Save a draft and a note, relaunch, restore a selected encrypted copy, then test an in-place update using the same protected Auvia signer. Verify that a cancelled or interrupted job leaves the draft unchanged. |
+| 3 · Validate daily controls | Try dictation, playback, stop, theme switching, a skill and a role run with synthetic data. Enable only accounts the owner uses and verify disconnect. |
+
+The longer queue below tracks full product scope. Items for external distribution can be deferred. Local privacy, dependency safety, model license checks and update continuity still apply to the personal version.
+
+## First decision
+
+Prove a complete conversation on the target phone before investing in new providers. Use a synthetic draft and a trusted test endpoint only. If Nano is unsupported, record the actual capability result. Keep local-only mode enforced and provide an explicit choice of an eligible alternative. Do not assume that a phone model or a paid chat subscription entitles the app to an inference API.
+
+| Order and risk | Current boundary | Remaining acceptance evidence |
+| --- | --- | --- |
+| 1 · High · Installation and core loop | Temporary signing, API 35 emulator, threaded text and device-specific speech | Establish protected Auvia-only signing and update continuity. Verify fresh install, draft, reply, stop, theme, dictation, speak, edit, export, cold start and an upgrade on OnePlus 15 with Android 17 and OxygenOS. Repeat on a tablet and verify offline failure and recovery. |
+| 2 · Critical · Identity, permissions and data | Single workspace, isolated GitHub token store, manual notes and selective transfers | Register real provider clients. Verify Google, Microsoft, GitHub and AI-provider account binding, expiry and revocation. Partition projects, files, memory, indexes, tasks and results. Test denied scopes, wrong-account attempts, deletion propagation and restore after revocation. Prove consent, independent policy, context filtering and account audit events. |
+| 3 · High · Models, chat and voice | Nano, HTTPS Ollama, small exact-match benchmark and device speech | Validate local runtime and model licenses, resource limits, download integrity and rollback. Exercise provider adapters, capability and budget routing, explicit fallback, multimodal attachments, citations, math and long context. Test offline voice packs, streaming, interruption, profiles, audio focus and Bluetooth. |
+| 4 · Critical · Tools and automation | User-approved local roles, bounded skills, metadata-only GitHub client and local review queue | Isolate each tool and child agent. Verify signed extension updates, publisher trust, MCP and connector admission. Test swarm delegation, limits, action previews, approval expiry, cancellation, evidence, rollback and reconciliation of uncertain effects. Keep browser and computer operations scoped to supported interfaces. |
+| 5 · Critical · Durable work and recovery | Local draft checks and exported text copies | Select hosting region and spending ceiling before provisioning. Test job leases, idempotency, revocation, checkpoints, notifications, emergency stop, interrupted sync, conflicts, device loss, force-stop, reboot and restoration without resurrecting deleted data. |
+| 6 · High · Shared product experience | Conversation, notes, activity, targeted Studio tools and ten presets | Complete projects, knowledge graph, cross-workspace search, dashboards, collaboration, marketplace lifecycle and each creative, coding, research, document and media workflow. Verify provenance, permissions, accessible controls, playback and state continuity across every handoff. |
+| 7 · High · Release | Automated debug assembly, lint, tests, debug signature check and dependency inventory | Run the full device matrix, adaptive layouts, screen reader and localization checks. Measure frame times, sustained heat, battery and startup. Complete security review, dependency and secret scans, licensing, provenance, reproducible rebuild, production signing, platform policy and rollback drills. |
+
+## Keep subsequent work bounded
+
+1. Start from the [verification record](VERIFICATION.md). Check the current main SHA and inspect changed files since the verified source. Reuse the audit unless the repository has diverged.
+2. Choose one row and one failing journey. State its device, inputs, expected output and failure case. Keep credentials out of chat and test fixtures.
+3. Run targeted tests, then one combined CI build for the candidate. Review the failed step before retrying. Reuse the existing APK for manual checks on unchanged code.
+4. Record observed results, blockers and source SHA. Stop at a decision on hosting, billing, release keys or distribution. No provider registration, spending or publishing is implied by a private build.

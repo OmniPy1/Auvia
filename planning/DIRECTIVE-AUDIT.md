@@ -2,6 +2,8 @@
 
 **2026-12-26** · [Source examined](https://github.com/OmniPy1/Auvia/tree/96f0a839ac0c6c2c12f31e579fa75b12f7d4a042) · 79 tracked files · Git tree `3a5cf952c9695012c0cf4fc39632b9f50c5cf1bd`
 
+For progress since this snapshot see the [delivery queue](DELIVERY.md) and [current preview](../PREVIEW.md).
+
 This is the starting inventory for the expanded directive. An approved target does not count as a working feature. The 72 original [feature contracts](../docs/COMPLETE-FEATURE-INVENTORY.md) are a baseline. The new scope below is additive. Retain both sets of acceptance obligations. See [prior verification](VERIFICATION.md) for the precise scope of earlier tests.
 
 ## Engineering inventory before changes
@@ -16,7 +18,7 @@ This is the starting inventory for the expanded directive. An approved target do
 
 All rows represent **APPROVED REQUIREMENT**. The middle column is the evidence before this iteration. Missing items remain **NOT IMPLEMENTED** until separately evidenced. Section numbers match the owner's expanded directive.
 
-| ` | Baseline | Delivery and acceptance obligations |
+| Section | Baseline | Delivery and acceptance obligations |
 | --- | --- | --- |
 | 1 | Disconnected single-turn preview | Shared account, project, conversation and task context. Measure latency, discoverability, control and state retention through complete journeys. |
 | 2 | Dark palette, five tints, AMOLED and vector | Ten presets, semantic roles, controlled glass, surfaces, depth, motion, adaptive icon and splash. Test across each surface and live session. |

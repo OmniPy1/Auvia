@@ -1,32 +1,43 @@
-# Auvia Android preview
+# Auvia · private Android preview 0.3.0
 
-This is an early internal test client. A source path is evidence of development only. Check the workflow for the exact revision before installing. No full feature gate is claimed closed.
+**Development in progress** · [Build evidence](planning/VERIFICATION.md) · [Remaining milestones](planning/DELIVERY.md) · [Full directive](planning/DIRECTIVE-AUDIT.md)
 
-## Build and install
+The table describes source behavior. For executed checks and limitations, use the linked evidence. Use synthetic data during evaluation.
 
-Use JDK 17, Gradle 8.11.1 and Android SDK 35 with build tools 35.0.0. Run `gradle :core:test :app:testDebugUnitTest :app:assembleDebug :app:lintDebug` from the repository root. The project uses a pinned Gradle installation in CI. No wrapper binary is checked in.
+## Install and build
 
-The [private build workflow](.github/workflows/android.yml) runs for source and build configuration changes on main or manual dispatch. Download the Auvia-debug artifact from its run, extract it, check the included SHA-256 digest and install only the debug APK you intend to test. Debug package `dev.auvia.debug` targets API 35 with a provisional floor of API 26. A different temporary signing key may require uninstalling an earlier preview, which erases local data. No release signing or store publication.
+Download Auvia-debug from the [private workflow](https://github.com/OmniPy1/Auvia/actions/workflows/android.yml) for the verified source commit. The artifact expires after seven days. Check SHA256SUMS before installing the extracted APK. The package is `dev.auvia.debug`, minimum API 26, target API 35. The temporary debug certificate can differ between runs. Export important data first. Uninstalling erases local data, including credentials. Earlier versions have fewer export options. Keep an existing installation if you cannot preserve your work.
 
-## What to exercise
+Use JDK 17, Gradle 8.11.1, Android SDK 35 and build tools 35.0.0. From the project root run `gradle :core:test :app:testDebugUnitTest :app:assembleDebug :app:debugInventory :app:lintDebug`. With a test device connected run `gradle :app:connectedDebugAndroidTest`. CI pins Gradle and runs an API 35 emulator. There is no checked-in wrapper binary. The debug runtime inventory includes resolved dependencies, available artifact hashes and direct license labels. Review missing licenses and transitive terms separately.
 
-| Area | Source behavior | Device or integration check outstanding |
+## First session
+
+1. Open Studio and use **Jump to section**. Under Models, check Gemini Nano availability. Download only if offered. Without a supported device or trusted Ollama server, AI answers are unavailable. Notes, text extraction and local skills still work.
+2. Enter a regular draft. Save a tested recipe in Labs. Open Activity, queue a check, then review the suggested change. Edit the draft before approval to invalidate the proposal.
+3. Save a note, edit it and insert it into your draft. Preview another theme and return to Chat. Confirm the same draft. Try a temporary conversation separately.
+4. Under Backups choose a few items, write a passphrase-protected file, then open it, inspect the selection and add copies. Keep the passphrase separately. Check the restored content before relying on it.
+
+## Operating limits
+
+| Area | Present behavior | Boundary |
 | --- | --- | --- |
-| Model routing | One prompt at a time. Local generation through ML Kit or HTTPS POST to an explicitly selected Ollama origin | Confirm device eligibility and compare an actual server result |
-| Privacy | Local generation by default. Remote request preview binds text, model and destination. No redirects or automatic retries | Capture an authorized test trace and check failure after interruption |
-| Workspace | Single local encrypted DataStore snapshot protected by Android Keystore. Latest 20 successful turns, 50 notes and 60 activity entries | Reopen after save, test loss of key, interruptions and storage pressure |
-| Notes | Local text search and deliberate insertion into the draft | Deleting a note does not erase independent prompt copies or remote data |
-| Text Studio | Offline lexical extraction with sentence positions and topic filtering | No generative model is needed. Assess relevance on representative documents |
-| Appearance | Five accents and AMOLED switch with a persistent state owner | Test live switching and rotation on phone, tablet and foldable |
-| Voice | Read a response preview through an installed voice reporting offline support | Verify the chosen speech engine, locale and interruption behavior |
+| Chat | Threads, pinning, folders, search, edit by branching, regeneration, text import, Markdown export, streaming and stop | History uses up to eight complete prior exchanges within a 12,000-character prompt budget. A cancelled remote request may have reached the server. |
+| Storage | Version 3 workspace in Keystore-protected encrypted DataStore. Reads versions 1–3. Draft saves are delayed while typing. Temporary chat stays in memory. | One local workspace. Unflushed changes can be lost. No guaranteed recovery of in-flight inference. Temporary mode cannot control a remote service's retention. |
+| Models | On-device by default. Optional HTTPS Ollama model discovery and per-request review of exact text, endpoint and model | Use a trusted, secured deployment with a valid certificate. Ollama requests carry no access token. Never expose an unauthenticated server publicly. Remote models may forward data. No silent fallback. |
+| Notes and Text Studio | Up to 50 notes. Local text search, explicit insertion, sentence highlights and filters | Deletion excludes independent copies in chats, files and remote systems. No automatic semantic memory. |
+| Appearance and identity | Ten presets, preview, apply, theme transfer, assistant name, greeting and style. Navigation uses selected semantics without a visible indicator. | Check accessibility, large screens and playback continuity on hardware. |
+| Voice and device | Device speech services, available offline voices and on-device dictation where supported. Resource snapshots and recommendations. | Check installed services and microphone permission. No bundled neural pack or sustained performance guarantee. |
+| Agent Studio | Define up to 12 roles. Select one to four for sequential Nano calls, optionally synthesize. One to five calls, three-minute timeout. | One model. No tools, remote effects or delegated account rights. Results are transient unless saved to notes. |
+| Model benchmark | Review four fixed synthetic prompts and compare exact matches and elapsed time to the last full session run | Requires ready Nano. No general accuracy claim or invented scores. |
+| Labs and Activity | Test and transfer constrained text recipes. Review and undo foreground edits. Queue one local WorkManager check with a receipt bound to the chat, recipe and draft. | No arbitrary code. A job cannot send or apply text. Android may defer work. A force-stop can prevent execution until relaunch. |
+| GitHub | Optional personal fine-grained token. Verify numeric identity, reconnect the same account, list up to 30 recent repository names or remove a connection | Use short-lived metadata-only access to selected repos. Enter only in the in-app GitHub field. Auvia does not inspect all token grants. Tokens use a separate encrypted field and key. Revoke at GitHub separately. No model access or repository writes. |
+| Encrypted copies | Selected regular chats including drafts and notes. Up to 200 chats, 50 notes and 4 MiB per file. Passphrase required. Authenticated decryption before import. | Restore adds new copies. No settings, credentials, account grants or executable content. Archives survive deletion. Protect the file and review old text before importing. No reset or automatic sync. |
 
-For a remote test use an already secured network and a trusted HTTPS origin with a valid certificate, no path or embedded credentials and an installed model name. This preview does not send authorization headers. Never expose an unprotected model server publicly. Use synthetic data. If the device lacks a ready local model and no compatible remote server is configured, notes and appearance remain usable but AI answers are unavailable.
+## References
 
-The client does not replay earlier messages as context. In-flight requests and drafts are not durable across process death. Stopping a request cannot cancel a completed remote effect. The device speech service receives selected text. The preview has no user account service, multi-account authentication, cloud broker, automatic memory, tool execution, marketplaces, full creative studios, background orchestration, backup or cross-device sync. No production security, accessibility or performance certification. The [roadmap](docs/IMPLEMENTATION-ROADMAP.md) remains open.
+Reviewed December 26–27, 2026. Confirm platform, distribution and credential rules again before production.
 
-## Implementation references reviewed 2026-12-26
-
-- [Android Gradle plugin 8.9 compatibility](https://developer.android.com/build/releases/past-releases/agp-8-9-0-release-notes)
-- [Compose compiler configuration](https://developer.android.com/develop/ui/compose/compiler)
-- [ML Kit on-device prompt API](https://developers.google.com/ml-kit/genai/prompt/android/get-started)
-- [Ollama chat API](https://docs.ollama.com/api/chat)
+- [Android build compatibility](https://developer.android.com/build/releases/past-releases/agp-8-9-0-release-notes), [Compose](https://developer.android.com/develop/ui/compose/compiler), [WorkManager](https://developer.android.com/develop/background-work/background-tasks/persistent/getting-started/define-work)
+- [ML Kit Prompt API](https://developers.google.com/ml-kit/genai/prompt/android/get-started), [Ollama chat](https://docs.ollama.com/api/chat), [audio focus](https://developer.android.com/media/optimize/audio-focus)
+- [GitHub identity](https://docs.github.com/en/rest/users/users#get-the-authenticated-user), [repository list](https://docs.github.com/en/rest/repos/repos#list-repositories-for-the-authenticated-user), [credential handling](https://docs.github.com/en/rest/authentication/keeping-your-api-credentials-secure)
+- [Keystore](https://developer.android.com/privacy-and-security/keystore), [cryptography](https://developer.android.com/privacy-and-security/cryptography), [document picker](https://developer.android.com/training/data-storage/shared/documents-files), [CycloneDX 1.6](https://cyclonedx.org/docs/1.6/json/)
