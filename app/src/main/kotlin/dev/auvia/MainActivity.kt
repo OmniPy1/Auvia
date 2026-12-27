@@ -146,7 +146,8 @@ private fun Chat(vm: AuviaModel, list: LazyListState, settings: () -> Unit, libr
         }
         item(key = "compose") { Composer(vm, settings) }
         item(key = "stream") {
-            if (vm.teamBusy) Text(vm.teamStatus)
+            if (vm.benchmark.running) Text(vm.benchmark.status)
+            else if (vm.teamBusy) Text(vm.teamStatus)
             else if (vm.busy || vm.partial.isNotBlank()) Panel {
                 if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(if (vm.busy) "Generating…" else "Incomplete · excluded from history",
@@ -220,6 +221,28 @@ private fun Notes(vm: AuviaModel, list: LazyListState, openChat: () -> Unit) {
     var edit by vm.noteDraft
     var search by vm.searchQuery
     val notes = vm.state.notes
+    var editing by remember { mutableIntStateOf(-1) }
+    var before by remember { mutableStateOf("") }
+    var revised by remember { mutableStateOf("") }
+    if (editing >= 0) {
+        val unchanged = notes.getOrNull(editing) == before
+        AlertDialog(onDismissRequest = { editing = -1 },
+            title = { Text("Edit note") },
+            text = {
+                Column {
+                    OutlinedTextField(revised, { revised = it.take(4000) }, label = { Text("Note text") }, maxLines = 7)
+                    Text(if (unchanged) "Existing copies in chats and exports stay unchanged." else "Notes have changed. Reopen the note.")
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = unchanged && revised.isNotBlank() && revised.trim() != before, onClick = {
+                    if (vm.state.notes == notes && notes.getOrNull(editing) == before) {
+                        vm.update(vm.state.copy(notes = notes.mapIndexed { i, item -> if (i == editing) revised.trim() else item }))
+                        editing = -1
+                    }
+                }) { Text("Save changes") }
+            }, dismissButton = { TextButton(onClick = { editing = -1 }) { Text("Cancel") } })
+    }
     LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { Title("Private notes") }
         item {
@@ -239,11 +262,16 @@ private fun Notes(vm: AuviaModel, list: LazyListState, openChat: () -> Unit) {
         itemsIndexed(notes) { i, note ->
             if (note.contains(search, ignoreCase = true)) Panel {
                 SelectionContainer { Text(note) }
-                Row {
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
                     TextButton(enabled = !vm.busy && vm.draft.length + note.length < 12000, onClick = {
                         vm.draft = (vm.draft + "\n" + note).trim()
                         openChat()
                     }) { Text("Add to prompt") }
+                    TextButton(onClick = {
+                        before = note
+                        revised = note
+                        editing = i
+                    }) { Text("Edit note") }
                     TextButton(onClick = {
                         vm.update(vm.state.copy(notes = notes.filterIndexed { index, _ -> index != i }))
                     }) { Text("Delete note") }
@@ -257,11 +285,12 @@ private fun Notes(vm: AuviaModel, list: LazyListState, openChat: () -> Unit) {
 private fun ActivityLog(vm: AuviaModel, list: LazyListState) {
     LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Title("Activity") }
+        item { Panel { BackgroundSkills(vm) } }
         item {
             Panel {
-                Text(if (vm.teamBusy) "On-device team" else if (vm.busy) "Generating an answer" else "No active request")
+                Text(if (vm.benchmark.running) vm.benchmark.status else if (vm.teamBusy) "On-device team" else if (vm.busy) "Generating an answer" else "No active request")
                 TeamResults(vm)
-                Text("The latest 60 events are stored locally without prompt text. This build runs no scheduled jobs.")
+                Text("The latest 60 events are stored locally without prompt text.")
                 if (vm.busy) Button(onClick = vm::stop) { Text("Stop request") }
                 TextButton(enabled = vm.state.events.isNotEmpty() && !vm.busy,
                     onClick = { vm.update(vm.state.copy(events = emptyList())) }) { Text("Clear history") }
@@ -273,6 +302,24 @@ private fun ActivityLog(vm: AuviaModel, list: LazyListState) {
 
 @Composable
 private fun Studio(vm: AuviaModel, list: LazyListState, chat: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val sections = listOf("Appearance", "Models", "Assistant", "Voice", "Agents", "Labs",
+        "GitHub", "Benchmark", "Backups", "Device")
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { expanded = true }) {
+            Text("Jump to section")
+            Icon(Icons.Rounded.ExpandMore, contentDescription = null)
+        }
+        DropdownMenu(expanded, { expanded = false }, Modifier.heightIn(max = 340.dp)) {
+            sections.forEachIndexed { index, label ->
+                DropdownMenuItem(text = { Text(label) }, onClick = {
+                    expanded = false
+                    scope.launch { list.scrollToItem(index) }
+                })
+            }
+        }
+    }
     LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(14.dp),
         contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
@@ -328,9 +375,12 @@ private fun Studio(vm: AuviaModel, list: LazyListState, chat: () -> Unit) {
         item { Panel { VoiceControls(vm) } }
         item { Panel { AgentStudio(vm) } }
         item { Panel { LabsControls(vm) } }
+        item { Panel { GitHubControls(vm) } }
+        item { Panel { BenchmarkControls(vm) } }
+        item { Panel { BackupControls(vm) } }
         item { Panel { DevicePanel() } }
         item {
-            Text("Private preview 0.3.0 · One encrypted workspace on this device. No account sync or backup. Uninstalling removes local data.")
+            Text("Private preview 0.3.0 · One encrypted workspace on this device. No cloud sync. Export before changing installations. Uninstalling removes local data.")
         }
     }
 }

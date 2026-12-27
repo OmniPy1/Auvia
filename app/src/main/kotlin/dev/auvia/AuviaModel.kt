@@ -12,6 +12,33 @@ import java.util.Date
 class AuviaModel(application: Application) : AndroidViewModel(application) {
     private val store = WorkspaceStore(application)
     private val engines = Engines()
+    val github = GitHubAccounts(application, viewModelScope)
+    val benchmark = BenchmarkSession()
+    fun startBenchmark() {
+        if (!loaded || busy || importing || listing || probing || benchmark.running ||
+            voice.capturing || !localOnly || availability != "Ready") return
+        val id = ++epoch
+        stopVoice()
+        busy = true
+        work = viewModelScope.launch {
+            try {
+                withTimeout(180000L) {
+                    benchmark.run { input ->
+                        ensureActive()
+                        check(epoch == id && localOnly)
+                        engines.infer(Request(Route.DEVICE, "", "Gemini Nano", input), true, null)
+                    }
+                }
+                record("Device benchmark finished")
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: Exception) {
+                if (epoch == id) notice = "Benchmark stopped without a complete score. Check device support."
+            } finally {
+                if (epoch == id) busy = false
+            }
+        }
+    }
     private val saves = Channel<Workspace>(Channel.CONFLATED)
     private var work: Job? = null
     private var epoch = 0L
@@ -358,6 +385,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     fun read(text: String) = voice.read(text, state.voice)
     fun stopVoice() = voice.stop()
     override fun onCleared() {
+        github.close()
         engines.close()
         voice.close()
         saves.close()

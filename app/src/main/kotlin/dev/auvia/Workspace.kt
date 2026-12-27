@@ -105,9 +105,8 @@ data class Workspace(
     }
 }
 
-class WorkspaceStore(private val context: Context) {
-    private val field = stringPreferencesKey("sealed_v1")
-    private val alias = "auvia.workspace.v1"
+internal class SealedRecord(private val context: Context, fieldName: String, private val alias: String) {
+    private val field = stringPreferencesKey(fieldName)
     private fun key(create: Boolean): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         val existing = ks.getKey(alias, null) as? SecretKey
@@ -120,18 +119,26 @@ class WorkspaceStore(private val context: Context) {
             generateKey()
         }
     }
-    suspend fun load(): Workspace = withContext(Dispatchers.IO) {
-        val value = context.localStore.data.first()[field] ?: return@withContext Workspace()
+    suspend fun read(): String? = withContext(Dispatchers.IO) {
+        val value = context.localStore.data.first()[field] ?: return@withContext null
         val bytes = Base64.decode(value, Base64.NO_WRAP)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key(false), GCMParameterSpec(128, bytes, 0, 12))
-        Workspace.decode(String(cipher.doFinal(bytes, 12, bytes.size - 12), Charsets.UTF_8))
+        String(cipher.doFinal(bytes, 12, bytes.size - 12), Charsets.UTF_8)
     }
-    suspend fun save(snapshot: Workspace) = withContext(Dispatchers.IO) {
+    suspend fun write(snapshot: String) = withContext(Dispatchers.IO) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key(true))
         check(cipher.iv.size == 12)
-        val blob = cipher.iv + cipher.doFinal(snapshot.encode().toByteArray())
+        val blob = cipher.iv + cipher.doFinal(snapshot.toByteArray())
         context.localStore.edit { it[field] = Base64.encodeToString(blob, Base64.NO_WRAP) }
     }
+}
+
+class WorkspaceStore(context: Context) {
+    private val record = SealedRecord(context,"sealed_v1","auvia.workspace.v1")
+    suspend fun load(): Workspace = withContext(Dispatchers.IO) {
+        record.read()?.let { Workspace.decode(it) } ?: Workspace()
+    }
+    suspend fun save(snapshot: Workspace) = withContext(Dispatchers.IO) { record.write(snapshot.encode()) }
 }
