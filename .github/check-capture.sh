@@ -7,10 +7,30 @@ sleep 4
 adb shell dumpsys activity activities | grep -E '(ResumedActivity|topResumedActivity).*dev.auvia.candidate8'
 mkdir -p capture-check
 adb exec-out screencap -p > capture-check/chat.png
-# A runner without a usable H.264 encoder can still supply the screenshot and test APK.
-if timeout 30 adb shell screenrecord --size 480x800 --time-limit 4 /sdcard/auvia-check.mp4; then
-    adb pull /sdcard/auvia-check.mp4 capture-check/chat.mp4
-else
-    echo "::warning::Screen recording unavailable on this emulator. Verify on hardware."
-fi
+# The encoder may emit a single frame if there are no display changes.
+# Resolve the control by accessibility label so this works at different densities.
+adb shell uiautomator dump /sdcard/auvia-ui.xml
+adb pull /sdcard/auvia-ui.xml "$RUNNER_TEMP/auvia-ui.xml"
+adb shell rm -f /sdcard/auvia-ui.xml
+point=$(python3 - "$RUNNER_TEMP/auvia-ui.xml" <<'PYTHON'
+import re, sys, xml.etree.ElementTree as ET
+node = next(n for n in ET.parse(sys.argv[1]).iter("node") if n.get("content-desc") == "All tools and settings")
+x, y, right, bottom = map(int, re.findall(r"\d+", node.attrib["bounds"]))
+print((x+right)//2, (y+bottom)//2)
+PYTHON
+)
+read -r x y <<< "$point"
+timeout 30 adb shell screenrecord --size 480x800 --time-limit 10 /sdcard/auvia-check.mp4 &
+recorder=$!
+sleep 2
+adb shell input tap "$x" "$y"
+sleep 2
+adb exec-out screencap -p > capture-check/settings.png
+adb shell input keyevent KEYCODE_BACK
+sleep 1
+adb shell input tap "$x" "$y"
+sleep 1
+adb shell input keyevent KEYCODE_BACK
+wait "$recorder"
+adb pull /sdcard/auvia-check.mp4 capture-check/chat.mp4
 adb shell rm -f /sdcard/auvia-check.mp4
