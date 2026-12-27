@@ -1,0 +1,70 @@
+package dev.auvia
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+enum class Place(val title: String, val summary: String, val mark: Mark) {
+    CHAT("Chat", "Conversation, text files and highlights", Mark.CHAT),
+    NOTES("Notes", "Search, edit and reuse private notes", Mark.BOOKMARK),
+    ACTIVITY("Activity", "Background checks, results and history", Mark.PULSE),
+    STUDIO("Studio", "Every tool and setting", Mark.TUNE),
+    MODELS("Models", "Gemini Nano or a trusted Ollama server", Mark.MODEL),
+    IDENTITY("Assistant", "Names, greetings and response styles", Mark.PERSON),
+    VOICE("Voice", "Speech, pronunciation speed and dictation", Mark.MIC),
+    AGENTS("Agents", "Roles, team runs and call limits", Mark.TEAM),
+    LABS("Labs", "Create and test local text skills", Mark.LAB),
+    BENCHMARK("Benchmark", "Compare on-device test runs", Mark.GAUGE),
+    GITHUB("GitHub", "Connections and read-only repository lists", Mark.CODE),
+    BACKUPS("Backups", "Export or restore encrypted copies", Mark.LOCK),
+    DEVICE("Device", "Battery, thermal and memory readings", Mark.PHONE),
+    LAYOUT("Layout", "Floating bar, icons, spacing and fields", Mark.GRID)
+}
+
+enum class Mark(val title: String) {
+    CHAT("Conversation"), BOOKMARK("Bookmark"), PULSE("Timeline"), TUNE("Sliders"),
+    MODEL("Intelligence"), PERSON("Profile"), MIC("Microphone"), TEAM("Team"),
+    LAB("Science"), GAUGE("Speed"), CODE("Code"), LOCK("Lock"), PHONE("Phone"),
+    GRID("Grid"), HEART("Heart"), STAR("Star"), HOME("Home"), SPARK("Sparkles"),
+    PEN("Pencil"), GEAR("Gear"), MOON("Moon"), BOLT("Bolt")
+}
+
+data class Shortcut(val place: Place, val mark: Mark = place.mark)
+
+data class DockPrefs(
+    val tabs: List<Shortcut> = listOf(Place.CHAT, Place.NOTES, Place.ACTIVITY, Place.STUDIO).map { Shortcut(it) },
+    val labels: Boolean = true,
+    val iconSize: Int = 24,
+    val margin: Int = 18,
+    val gap: Int = 14,
+    val fieldRadius: Int = -1
+) {
+    init {
+        require(tabs.size in 2..6 && tabs.map { it.place }.distinct().size == tabs.size)
+        require(iconSize in 20..32 && margin in 8..28 && gap in 8..22 && fieldRadius in -1..28)
+    }
+    fun edit(index: Int, tab: Shortcut) = copy(tabs = tabs.mapIndexed { i, t -> if (i == index) tab else t })
+    fun move(from: Int, to: Int) = copy(tabs = tabs.toMutableList().apply { add(to, removeAt(from)) })
+    fun encode(): JSONObject = JSONObject().put("version", 1).put("labels", labels)
+        .put("size", iconSize).put("margin", margin).put("gap", gap).put("fields", fieldRadius)
+        .put("tabs", JSONArray().apply { tabs.forEach { put(JSONArray(listOf(it.place.name, it.mark.name))) } })
+
+    companion object {
+        fun decode(data: JSONObject?): DockPrefs = runCatching {
+            require(data != null && data.getInt("version") == 1)
+            val rows = data.getJSONArray("tabs")
+            require(rows.length() in 2..6)
+            DockPrefs(List(rows.length()) { i ->
+                val row = rows.getJSONArray(i)
+                Shortcut(Place.valueOf(row.getString(0)), Mark.valueOf(row.getString(1)))
+            }, data.getBoolean("labels"), data.getInt("size"), data.getInt("margin"),
+                data.getInt("gap"), data.getInt("fields"))
+        }.getOrElse { DockPrefs() }
+    }
+}
+
+internal enum class Section(val title: String, vararg val places: Place) {
+    PERSONAL("Personal", Place.LAYOUT, Place.IDENTITY, Place.VOICE),
+    WORK("Workspace", Place.CHAT, Place.NOTES, Place.ACTIVITY),
+    AI("AI tools", Place.MODELS, Place.AGENTS, Place.LABS, Place.BENCHMARK),
+    SYSTEM("System", Place.GITHUB, Place.BACKUPS, Place.DEVICE)
+}

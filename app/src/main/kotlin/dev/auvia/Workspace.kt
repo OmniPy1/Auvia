@@ -37,10 +37,11 @@ data class Workspace(
     val agents: List<Specialist> = emptyList(),
     val callLimit: Int = 3,
     val synthesize: Boolean = true,
-    val recipes: List<SkillRecipe> = emptyList()
+    val recipes: List<SkillRecipe> = emptyList(),
+    val dock: DockPrefs = DockPrefs()
 ) {
     val persona get() = personas.firstOrNull { it.name == chosen }
-    fun encode(): String = JSONObject().put("version", 3)
+    fun encode(): String = JSONObject().put("version", 4).put("dock", dock.encode())
         .put("chats", JSONArray().apply {
             chats.forEach { c ->
                 put(JSONObject().put("id", c.id).put("title", c.title).put("folder", c.folder)
@@ -63,7 +64,7 @@ data class Workspace(
         fun decode(data: String): Workspace {
             val json = JSONObject(data)
             val version = json.getInt("version")
-            require(version in 1..3)
+            require(version in 1..4)
             fun strings(name: String) = json.getJSONArray(name).let { a -> List(a.length()) { a.getString(it) } }
             fun turn(a: JSONArray) = Turn(a.getString(0), a.getString(1), a.getString(2), a.optLong(3), a.optLong(4))
             val common = Workspace(notes = strings("notes"),
@@ -76,8 +77,8 @@ data class Workspace(
                     Conversation(id = "legacy-" + i, turns = listOf(turn(a.getJSONArray(i))))
                 })
             }
-            val agents = if (version == 3) json.getJSONArray("agents") else JSONArray()
-            val recipes = if (version == 3) json.getJSONArray("recipes") else JSONArray()
+            val agents = if (version >= 3) json.getJSONArray("agents") else JSONArray()
+            val recipes = if (version >= 3) json.getJSONArray("recipes") else JSONArray()
             val people = json.getJSONArray("personas")
             val chats = json.getJSONArray("chats")
             val decoded = List(chats.length()) { i ->
@@ -100,6 +101,7 @@ data class Workspace(
                     Specialist(a.getString(0), a.getString(1))
                 }, callLimit = json.optInt("callLimit",3).also { require(it in 1..5) },
                 synthesize = json.optBoolean("synthesize", true),
+                dock = if (version >= 4) DockPrefs.decode(json.optJSONObject("dock")) else DockPrefs(),
                 recipes = List(recipes.length()) { i -> SkillRecipe.decode(recipes.getJSONObject(i)) })
         }
     }

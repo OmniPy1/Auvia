@@ -231,11 +231,11 @@ fun BackupControls(vm: AuviaModel) {
                     }
                 }
                 if (needsPassword) item {
-                    OutlinedTextField(password, { if (it.length <= 256) password = it }, enabled = !running,
+                    OutlinedTextField(password, { if (it.length <= 256) password = it }, Modifier.fillMaxWidth(), shape = fieldShape(), enabled = !running,
                         label = { Text("Passphrase · 12–256 characters") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         visualTransformation = PasswordVisualTransformation())
-                    if (!importing) OutlinedTextField(repeat, { if (it.length <= 256) repeat = it }, enabled = !running,
+                    if (!importing) OutlinedTextField(repeat, { if (it.length <= 256) repeat = it }, Modifier.fillMaxWidth(), shape = fieldShape(), enabled = !running,
                         label = { Text("Repeat passphrase") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         visualTransformation = PasswordVisualTransformation())

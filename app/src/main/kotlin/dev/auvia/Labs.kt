@@ -122,7 +122,7 @@ private fun SkillEditor(vm: AuviaModel, close: () -> Unit) {
                 recipes.forEach { recipe ->
                     TextButton(onClick = { load(recipe) }) { Text(recipe.name + " · v" + recipe.revision) }
                 }
-                OutlinedTextField(name, { name = it.take(48) }, label = { Text("Skill name") }, singleLine = true)
+                OutlinedTextField(name, { name = it.take(48) }, Modifier.fillMaxWidth(), shape = fieldShape(), label = { Text("Skill name") }, singleLine = true)
                 Text("Steps · " + steps.size + "/6")
                 steps.forEachIndexed { i, step ->
                     TextButton(onClick = { steps = steps.filterIndexed { j, _ -> i != j } }) {
@@ -190,7 +190,7 @@ private fun SkillEditor(vm: AuviaModel, close: () -> Unit) {
                     preview = null
                 }) { Text("Remove saved skill · " + old.name) }
                 Text("Copy or paste recipe data below. Draft text and credentials are excluded. Imported recipes must be tested and saved locally.")
-                OutlinedTextField(data, { data = it.take(2049) }, maxLines = 5, label = { Text("Recipe JSON") })
+                OutlinedTextField(data, { data = it.take(2049) }, Modifier.fillMaxWidth(), shape = fieldShape(), maxLines = 5, label = { Text("Recipe JSON") })
                 var message by remember { mutableStateOf("") }
                 TextButton(enabled = data.isNotBlank(), onClick = {
                     val recipe = runCatching { SkillRecipe.parse(data) }.getOrNull()

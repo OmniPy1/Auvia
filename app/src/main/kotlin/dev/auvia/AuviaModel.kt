@@ -49,6 +49,9 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         private set
     var storage by mutableStateOf("Opening workspace…")
         private set
+    val profileName = mutableStateOf("")
+    val profileGreeting = mutableStateOf("")
+    val profileStyle = mutableStateOf("")
     val noteDraft = mutableStateOf("")
     val searchQuery = mutableStateOf("")
     private var ephemeral by mutableStateOf<Conversation?>(null)

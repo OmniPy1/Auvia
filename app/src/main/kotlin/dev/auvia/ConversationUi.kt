@@ -64,7 +64,7 @@ internal fun Composer(vm: AuviaModel, settings: () -> Unit) {
     val window = vm.window()
     val canEdit = !vm.busy && !vm.importing
     Panel {
-        OutlinedTextField(vm.draft, { if (it.length <= 12000) vm.draft = it }, Modifier.fillMaxWidth(),
+        OutlinedTextField(vm.draft, { if (it.length <= 12000) vm.draft = it }, Modifier.fillMaxWidth(), shape = fieldShape(),
             readOnly = !canEdit, minLines = if (expanded) 6 else 2, maxLines = if (expanded) 15 else 5,
             placeholder = { Text("Ask a question or paste a draft…") },
             trailingIcon = {
@@ -72,16 +72,33 @@ internal fun Composer(vm: AuviaModel, settings: () -> Unit) {
                     Icon(if (expanded) Icons.Rounded.UnfoldLess else Icons.Rounded.UnfoldMore,
                         if (expanded) "Collapse composer" else "Expand composer")
                 }
-            }, shape = MaterialTheme.shapes.medium)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { picker.launch(arrayOf("text/plain","text/markdown","text/csv")) },
-                enabled = canEdit) { Icon(Icons.Rounded.AttachFile, "Insert text file") }
-            MicButton(vm)
-            TextButton(onClick = settings, enabled = canEdit) { Text("Model") }
-            Spacer(Modifier.weight(1f))
-            if (!vm.busy) {
-                Button(onClick = vm::prepare, enabled = canEdit && !vm.listing && vm.draft.isNotBlank()) {
-                    Text(if (vm.localOnly) "Ask" else "Review")
+            })
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val wrap = maxWidth < 278.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale *
+                vm.state.appearance.typePercent > 120f
+            @Composable fun Actions() {
+                IconButton(onClick = { picker.launch(arrayOf("text/plain","text/markdown","text/csv")) },
+                    enabled = canEdit) { Icon(Icons.Rounded.AttachFile, "Insert text file") }
+                MicButton(vm)
+                TextButton(onClick = settings, enabled = canEdit) { Text("Model") }
+            }
+            @Composable fun Submit() {
+                if (!vm.busy) {
+                    Button(onClick = vm::prepare, enabled = canEdit && !vm.listing && vm.draft.isNotBlank()) {
+                        Text(if (vm.localOnly) "Ask" else "Review")
+                    }
+                }
+            }
+            if (wrap) {
+                Column {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) { Actions() }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { Submit() }
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Actions()
+                    Spacer(Modifier.weight(1f))
+                    Submit()
                 }
             }
         }
@@ -113,7 +130,7 @@ internal fun ConversationLibrary(vm: AuviaModel, close: () -> Unit, selected: ()
                     Text("Conversations", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
                     IconButton(onClick = close) { Icon(Icons.Rounded.Close, "Close library") }
                 }
-                OutlinedTextField(vm.searchChats, { vm.searchChats = it.take(160) }, Modifier.fillMaxWidth(),
+                OutlinedTextField(vm.searchChats, { vm.searchChats = it.take(160) }, Modifier.fillMaxWidth(), shape = fieldShape(),
                     label = { Text("Search chats and folders") }, singleLine = true)
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
                     TextButton(onClick = { vm.open(); selected() }) { Text("New chat") }
@@ -153,9 +170,9 @@ internal fun ConversationLibrary(vm: AuviaModel, close: () -> Unit, selected: ()
     editing?.let { c ->
         AlertDialog(onDismissRequest = { editing = null }, title = { Text("Organize conversation") },
             text = {
-                Column {
-                    OutlinedTextField(c.title, { editing = c.copy(title = it.take(90)) }, label = { Text("Title") })
-                    OutlinedTextField(c.folder, { editing = c.copy(folder = it.take(50)) }, label = { Text("Folder") })
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(c.title, { editing = c.copy(title = it.take(90)) }, Modifier.fillMaxWidth(), shape = fieldShape(), label = { Text("Title") })
+                    OutlinedTextField(c.folder, { editing = c.copy(folder = it.take(50)) }, Modifier.fillMaxWidth(), shape = fieldShape(), label = { Text("Folder") })
                 }
             }, confirmButton = {
                 TextButton(onClick = {
@@ -168,9 +185,9 @@ internal fun ConversationLibrary(vm: AuviaModel, close: () -> Unit, selected: ()
 
 @Composable
 internal fun IdentityControls(vm: AuviaModel) {
-    var name by remember { mutableStateOf("") }
-    var greeting by remember { mutableStateOf("") }
-    var style by remember { mutableStateOf("") }
+    var name by vm.profileName
+    var greeting by vm.profileGreeting
+    var style by vm.profileStyle
     Text("Assistant identity", style = MaterialTheme.typography.titleLarge)
     Text("Active · " + (vm.state.persona?.name ?: "Auvia"))
     Text("Only the response style joins your prompt. A profile grants no access.")
@@ -185,9 +202,9 @@ internal fun IdentityControls(vm: AuviaModel) {
             }) { Text("Remove") }
         }
     }
-    OutlinedTextField(name, { name = it.take(40) }, label = { Text("Assistant name") })
-    OutlinedTextField(greeting, { greeting = it.take(110) }, label = { Text("Greeting") })
-    OutlinedTextField(style, { style = it.take(700) }, label = { Text("Response style and instructions") }, maxLines = 5)
+    OutlinedTextField(name, { name = it.take(40) }, Modifier.fillMaxWidth(), shape = fieldShape(), label = { Text("Assistant name") })
+    OutlinedTextField(greeting, { greeting = it.take(110) }, Modifier.fillMaxWidth(), shape = fieldShape(), label = { Text("Greeting") })
+    OutlinedTextField(style, { style = it.take(700) }, Modifier.fillMaxWidth(), shape = fieldShape(), label = { Text("Response style") }, maxLines = 5)
     val exists = vm.state.personas.any { it.name == name.trim() }
     Button(enabled = name.isNotBlank() && !vm.busy && (exists || vm.state.personas.size < 12),
         onClick = {

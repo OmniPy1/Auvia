@@ -93,7 +93,7 @@ data class Appearance(
     }
 }
 
-private val LocalStyle = compositionLocalOf { Appearance() }
+internal val LocalStyle = compositionLocalOf { Appearance() }
 private val accentNames = listOf("Dusty lavender", "Mauve", "Powder blue", "Sage", "Teal")
 private val pastels = listOf(0xFFC2B3DC, 0xFFD4A8BA, 0xFFA8C8E1, 0xFFB1C8B1, 0xFF8FCAC0)
 private val inks = listOf(0xFF594273, 0xFF713D54, 0xFF2F536F, 0xFF39513A, 0xFF215752)
@@ -170,7 +170,7 @@ fun AuviaTheme(state: Workspace, content: @Composable () -> Unit) {
             isAppearanceLightNavigationBars = light
         }
     }
-    ApplyStyle(state.appearance, scheme, content)
+    CompositionLocalProvider(LocalDock provides state.dock) { ApplyStyle(state.appearance, scheme, content) }
 }
 
 @Composable
@@ -191,48 +191,8 @@ fun AuviaPanel(content: @Composable ColumnScope.() -> Unit) {
     ) {
         Column(
             Modifier.background(Brush.linearGradient(listOf(tint, Color.Transparent))).padding(a.padding.dp),
-            verticalArrangement = Arrangement.spacedBy((a.padding * .55f).dp), content = content
+            verticalArrangement = Arrangement.spacedBy((LocalDock.current.gap * .7f).dp), content = content
         )
-    }
-}
-
-private val destinations = listOf("Chat", "Notes", "Activity", "Studio")
-private val glyphs = listOf(Icons.Rounded.Forum, Icons.Rounded.Bookmarks, Icons.Rounded.Timeline, Icons.Rounded.Tune)
-
-@Composable
-private fun Destination(index: Int, page: Int, select: (Int) -> Unit, modifier: Modifier) {
-    val selected = page == index
-    val colors = MaterialTheme.colorScheme
-    val ms = LocalStyle.current.transitionMs
-    val ink by animateColorAsState(if (selected) colors.primary else colors.onSurface.copy(alpha = .8f),
-        animationSpec = if (ms == 0) snap() else tween(ms), label = "Navigation color")
-    val size by animateFloatAsState(if (selected) 1.09f else 1f,
-        animationSpec = if (ms == 0) snap() else tween(ms), label = "Navigation scale")
-    Column(
-        modifier.heightIn(min = 64.dp).selectable(
-            selected = selected, role = Role.Tab, onClick = { select(index) }
-        ).padding(vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
-    ) {
-        Icon(glyphs[index], null, Modifier.scale(size), tint = ink)
-        Spacer(Modifier.height(5.dp))
-        Text(destinations[index], color = ink, textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
-    }
-}
-
-/** Selection is announced as a tab and shown only in the label and icon. */
-@Composable
-fun AuviaNavigation(wide: Boolean, page: Int, select: (Int) -> Unit) {
-    if (wide) {
-        Column(Modifier.width(104.dp).verticalScroll(rememberScrollState()).selectableGroup().padding(top = 12.dp)) {
-            destinations.indices.forEach { Destination(it, page, select, Modifier.fillMaxWidth()) }
-        }
-    } else {
-        Row(Modifier.fillMaxWidth().selectableGroup()) {
-            destinations.indices.forEach { Destination(it, page, select, Modifier.weight(1f)) }
-        }
     }
 }
 
@@ -328,6 +288,7 @@ private fun StyleEditor(active: ThemeDraft, cancel: () -> Unit, apply: (ThemeDra
                                         style = MaterialTheme.typography.titleMedium)
                                     Text("Intelligence without boundaries.", style = MaterialTheme.typography.bodyLarge)
                                 }
+                                DockPreview(LocalDock.current)
                             }
                         }
                     }
@@ -405,7 +366,7 @@ private fun Choice(label: String, selected: Boolean, action: () -> Unit) {
 }
 
 @Composable
-private fun Adjust(label: String, value: Int, limits: IntRange, unit: String, update: (Int) -> Unit) {
+internal fun Adjust(label: String, value: Int, limits: IntRange, unit: String, update: (Int) -> Unit) {
     Text("$label  ·  $value$unit")
     Slider(
         value = value.toFloat(), onValueChange = { update(it.roundToInt()) },

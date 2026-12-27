@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -151,13 +153,13 @@ internal fun GitHubControls(vm: AuviaModel) {
     service.identities.forEach { account ->
         Text("@" + account.login + " · " + account.id)
         TextButton(enabled = !service.waiting, onClick = { service.list(account) }) { Text("Verify and list repositories") }
-        Row {
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
             TextButton(enabled = !service.waiting, onClick = { target = account; token = "" }) { Text("Reconnect") }
             TextButton(enabled = !service.waiting, onClick = { target = null; token = ""; service.disconnect(account) }) { Text("Disconnect") }
         }
         if (service.selected?.id == account.id) service.results.forEach { Text(it) }
     }
-    OutlinedTextField(token, { token = it.trim().take(260) }, singleLine = true,
+    OutlinedTextField(token, { token = it.trim().take(260) }, Modifier.fillMaxWidth(), shape = fieldShape(), singleLine = true,
         visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
         label = { Text("Fine-grained token") }, enabled = !service.waiting)

@@ -7,6 +7,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 
 internal fun teamReady(localOnly: Boolean, availability: String, goal: String, count: Int, review: Boolean, limit: Int) =
     localOnly && availability == "Ready" && validTeamRequest(goal, count, review, limit)
@@ -33,6 +34,8 @@ internal fun AgentStudio(vm: AuviaModel) {
                 selected = if (checked) selected + role.name else selected - role.name
             }, enabled = !vm.busy && (role.name in selected || selected.size < 4))
             Text(role.name, Modifier.weight(1f))
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
             TextButton(enabled = !vm.busy, onClick = { name = role.name; brief = role.instructions }) { Text("Edit") }
             TextButton(enabled = !vm.busy, onClick = {
                 selected = selected - role.name
@@ -40,8 +43,8 @@ internal fun AgentStudio(vm: AuviaModel) {
             }) { Text("Retire") }
         }
     }
-    OutlinedTextField(name, { name = it.take(40) }, singleLine = true, label = { Text("Role name") })
-    OutlinedTextField(brief, { brief = it.take(1000) }, maxLines = 6, label = { Text("Instructions") })
+    OutlinedTextField(name, { name = it.take(40) }, Modifier.fillMaxWidth().testTag("agent-name"), shape = fieldShape(), singleLine = true, label = { Text("Role name") })
+    OutlinedTextField(brief, { brief = it.take(1000) }, Modifier.fillMaxWidth().testTag("agent-brief"), shape = fieldShape(), maxLines = 6, label = { Text("Instructions") })
     val role = Specialist(name.trim(), brief.trim())
     val updating = members.any { it.name.equals(role.name, true) }
     OutlinedButton(enabled = !vm.busy && validRole(role) && (updating || members.size < 12), onClick = {
