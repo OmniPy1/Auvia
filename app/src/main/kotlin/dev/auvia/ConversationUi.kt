@@ -77,6 +77,7 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val window = vm.window()
     val canEdit = !vm.busy && !vm.importing
+    var showHighlights by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val focus = LocalFocusManager.current
@@ -86,7 +87,7 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
         border = BorderStroke(1.dp, colors.outlineVariant)) {
         Column(Modifier.padding(horizontal = 5.dp, vertical = 4.dp)) {
                 BasicTextField(value = vm.draft, onValueChange = { if (it.length <= 12000) vm.draft = it },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 13.dp).heightIn(min = 52.dp).semantics { contentDescription = "Message Auvia" },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 13.dp).heightIn(min = 44.dp).semantics { contentDescription = "Message Auvia" },
                     readOnly = !canEdit, minLines = if (expanded) 4 else 1, maxLines = if (expanded) 12 else 4,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
                     cursorBrush = SolidColor(colors.primary), decorationBox = { inner ->
@@ -101,12 +102,10 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
                     Icon(Icons.Rounded.Add, "Add or use a tool")
                 }
                 ChatModelMenu(vm, { go(Place.MODELS) }, Modifier.weight(1f))
-                MicButton(vm)
+                if (!vm.busy) TalkButton(vm, sent)
                 if (vm.busy) IconButton(onClick = vm::stop) {
                     Icon(Icons.Rounded.Stop, "Stop generating")
-                } else if (vm.draft.isBlank()) {
-                    FilledIconButton(onClick = { go(Place.VOICE) }) { Icon(Icons.Rounded.GraphicEq, "Voice settings") }
-                } else {
+                } else if (vm.draft.isNotBlank()) {
                     FilledIconButton(onClick = { focus.clearFocus(); sent(); vm.prepare() },
                         enabled = canEdit && !vm.listing) {
                         Icon(if (vm.localOnly) Icons.Rounded.ArrowUpward else Icons.Rounded.Visibility,
@@ -147,66 +146,92 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
             if (vm.importing) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
     }
-    if (menu) ModalBottomSheet(onDismissRequest = { menu = false },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
-            Text("Add to chat", Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.titleLarge)
-            Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Photos" to Icons.Rounded.PhotoLibrary, "Camera" to Icons.Rounded.PhotoCamera,
-                    "Text file" to Icons.Rounded.Description).forEachIndexed { i, (title, icon) ->
-                    Surface(modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.large,
-                        color = colors.surface, onClick = {
-                            menu = false
-                            when (i) {
-                                0 -> scans.photos()
-                                1 -> scans.camera()
-                                else -> runCatching { picker.launch(arrayOf("text/plain","text/markdown","text/csv")) }
-                                    .onFailure { vm.notice = "No document picker available." }
+    if (menu) AuviaSheet({ menu = false }) {
+        var tab by rememberSaveable { mutableIntStateOf(0) }
+        SheetHeader({ menu = false }, "Close attachments") { Text("Add to chat") }
+        SectionTabs(listOf("Files", "Tools"), tab) { tab = it }
+        key(tab) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).enterPage(tab)) {
+                if (tab == 0) {
+                    Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("Photos" to Icons.Rounded.PhotoLibrary, "Camera" to Icons.Rounded.PhotoCamera,
+                            "Text file" to Icons.Rounded.Description).forEachIndexed { i, (title, icon) ->
+                            Surface(modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.large,
+                                color = colors.surface, onClick = {
+                                    menu = false
+                                    when (i) {
+                                        0 -> scans.photos()
+                                        1 -> scans.camera()
+                                        else -> runCatching { picker.launch(arrayOf("text/plain","text/markdown","text/csv")) }
+                                            .onFailure { vm.notice = "No document picker available." }
+                                    }
+                                }) {
+                                Column(Modifier.padding(horizontal = 4.dp, vertical = 18.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Icon(icon, null, tint = colors.primary)
+                                    Text(title, style = MaterialTheme.typography.labelLarge)
+                                }
                             }
-                        }) {
-                        Column(Modifier.padding(horizontal = 4.dp, vertical = 18.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(icon, null, tint = colors.primary)
-                            Text(title, style = MaterialTheme.typography.labelLarge)
                         }
+                    }
+                    SheetAction("Any file", Icons.Rounded.AttachFile) { menu = false; anyFile() }
+                    SheetAction("Scan PDF page", Icons.Rounded.PictureAsPdf) { menu = false; choosePdf() }
+                    SheetAction(if (vm.canAttach) "Upload whole file" else "Set up whole-file uploads",
+                        Icons.Rounded.CloudUpload) {
+                        menu = false
+                        if (vm.canAttach) upload() else go(Place.MODELS)
+                    }
+                    Text("Preview ZIPs and excerpts locally. Whole files require a trusted Open WebUI server and its size limits.",
+                        Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    Text("Scan Latin text on device. Use trusted PDFs only. ML Kit sends diagnostics and usage to Google.",
+                        Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                } else {
+                    SheetAction("Insert a note", Icons.Rounded.Description) { menu = false; go(Place.NOTES) }
+                    SheetAction(if (expanded) "Collapse composer" else "Expand composer", Icons.Rounded.UnfoldMore) {
+                        menu = false
+                        expanded = !expanded
+                    }
+                    if (!vm.temporary && vm.draft.isNotBlank()) {
+                        SheetAction("Find key sentences offline", Icons.Rounded.Search) { menu = false; showHighlights = true }
+                    }
+                    listOf(Place.TOOLS, Place.MODELS, Place.AGENTS, Place.LABS, Place.WORKFLOWS, Place.ACTIVITY).forEach { place ->
+                        ToolLine(place) { menu = false; go(place) }
                     }
                 }
             }
-            OutlinedButton(onClick = { menu = false; anyFile() },
-                modifier = Modifier.padding(horizontal = 14.dp).fillMaxWidth()) {
-                Icon(Icons.Rounded.AttachFile, null)
-                Spacer(Modifier.width(8.dp))
-                Text("Any file")
-            }
-            Text("Browse ZIP contents or select an excerpt from a large file.",
-                Modifier.padding(horizontal = 18.dp), style = MaterialTheme.typography.bodySmall)
-            OutlinedButton(onClick = { menu = false; choosePdf() },
-                modifier = Modifier.padding(horizontal = 14.dp).fillMaxWidth()) {
-                Icon(Icons.Rounded.PictureAsPdf, null)
-                Spacer(Modifier.width(8.dp))
-                Text("Scan PDF page")
-            }
-            OutlinedButton(onClick = {
-                menu = false
-                if (vm.canAttach) upload() else go(Place.MODELS)
-            }, modifier = Modifier.padding(horizontal = 14.dp).fillMaxWidth()) {
-                Text(if (vm.canAttach) "Upload whole file" else "Set up whole-file uploads")
-            }
-            Text("Whole-file uploads require a regular chat and a trusted Open WebUI server. File types and sizes depend on your server.",
-                Modifier.padding(horizontal = 18.dp), style = MaterialTheme.typography.bodySmall)
-            Text("Use trusted PDFs only. PDFs, Photos and Camera scan Latin text on device. Review before inserting. ML Kit sends usage and diagnostic metrics to Google.",
-                Modifier.padding(horizontal = 18.dp), style = MaterialTheme.typography.bodySmall)
-            Row(Modifier.padding(horizontal = 10.dp).horizontalScroll(rememberScrollState())) {
-                TextButton(onClick = { menu = false; go(Place.NOTES) }) { Text("Insert a note") }
-                TextButton(onClick = { menu = false; expanded = !expanded }) {
-                    Text(if (expanded) "Collapse composer" else "Expand composer")
-                }
-            }
-            listOf(Place.TOOLS, Place.MODELS, Place.AGENTS, Place.LABS, Place.WORKFLOWS, Place.VOICE, Place.ACTIVITY).forEach { place ->
-                ToolLine(place) { menu = false; go(place) }
-            }
         }
+    }
+    if (showHighlights && vm.draft.isNotBlank() && !vm.temporary) AuviaSheet({ showHighlights = false }) {
+        SheetHeader({ showHighlights = false }) { Text("Key sentences") }
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            var filter by remember { mutableStateOf("") }
+            Text("Ranked by word frequency on this device.")
+            OutlinedTextField(filter, { filter = it.take(100) }, Modifier.fillMaxWidth(), shape = fieldShape(), label = { Text("Focus on a topic") })
+            val passages = remember(vm.draft, filter) { highlights(vm.draft, filter) }
+            if (passages.isEmpty()) Text("No matching sentences.")
+            passages.forEach { item ->
+                androidx.compose.foundation.text.selection.SelectionContainer { Text("[" + item.position + "]  " + item.text) }
+            }
+            val summary = passages.joinToString("\n") { it.text }
+            Button(enabled = summary.length in 1..4000 && vm.state.notes.size < 50, onClick = {
+                vm.update(vm.state.copy(notes = listOf(summary) + vm.state.notes))
+                vm.notice = "Saved highlights to Notes."
+                showHighlights = false
+            }) { Text("Save highlights") }
+        }
+    }
+}
+
+@Composable
+internal fun SheetAction(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector,
+                         enabled: Boolean = true, action: () -> Unit) {
+    Row(Modifier.fillMaxWidth().softTap(enabled = enabled, onClick = action)
+        .heightIn(min = 52.dp).padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        val color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else .38f)
+        Icon(icon, null, tint = color)
+        Text(label, color = color)
     }
 }
 
@@ -243,7 +268,7 @@ internal fun ConversationLibrary(vm: AuviaModel, close: () -> Unit, go: (Place) 
                 LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                     if (!search) item {
                         listOf(Place.PROJECTS, Place.TOOLS, Place.AGENTS, Place.MODELS, Place.NOTES).forEach { place ->
-                            Row(Modifier.fillMaxWidth().clickable { go(place) }.heightIn(min = 50.dp).padding(horizontal = 8.dp),
+                            Row(Modifier.fillMaxWidth().softTap { go(place) }.heightIn(min = 50.dp).padding(horizontal = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                                 Icon(place.mark.vector, null)
                                 Text(if (place == Place.LAYOUT) "Customize" else place.title)
@@ -266,7 +291,7 @@ internal fun ConversationLibrary(vm: AuviaModel, close: () -> Unit, go: (Place) 
                         var more by remember { mutableStateOf(false) }
                         Row(Modifier.fillMaxWidth().background(if (c.id == vm.chat.id) MaterialTheme.colorScheme.surfaceContainerHigh
                             else androidx.compose.ui.graphics.Color.Transparent, MaterialTheme.shapes.medium)
-                            .clickable { vm.open(c); selected() }.padding(start = 8.dp),
+                            .softTap { vm.open(c); selected() }.padding(start = 8.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -300,13 +325,13 @@ internal fun ConversationLibrary(vm: AuviaModel, close: () -> Unit, go: (Place) 
         }
     }
     deleting?.let { c ->
-        AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Delete this chat?") },
+        ActionSheet(scrollBody = true, onDismissRequest = { deleting = null }, title = { Text("Delete this chat?") },
             text = { Text("Removes this conversation and draft from this device. Other branches, exported copies and remote data are unaffected.") },
             confirmButton = { TextButton(onClick = { vm.remove(c); deleting = null }) { Text("Delete chat") } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Keep") } })
     }
     editing?.let { c ->
-        AlertDialog(onDismissRequest = { editing = null }, title = { Text("Organize conversation") },
+        ActionSheet(onDismissRequest = { editing = null }, title = { Text("Organize conversation") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(c.title, { editing = c.copy(title = it.take(90)) }, Modifier.fillMaxWidth(), shape = fieldShape(), label = { Text("Title") })
@@ -354,10 +379,10 @@ internal fun IdentityControls(vm: AuviaModel) {
 @Composable
 internal fun ShareResponse(text: String) {
     val context = LocalContext.current
-    TextButton(onClick = {
+    SheetAction("Share", Icons.Rounded.Share) {
         val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
         context.startActivity(Intent.createChooser(intent, "Share response"))
-    }) { Text("Share") }
+    }
 }
 
 @Composable
@@ -376,5 +401,5 @@ internal fun ExportChat(vm: AuviaModel) {
             vm.notice = if (saved) "Exported chat as plain Markdown." else "Export failed. Your original chat is intact."
         }
     }
-    TextButton(onClick = { vm.exportBuffer = vm.chat.transcript(); writer.launch("Auvia-chat.md") }) { Text("Export") }
+    SheetAction("Export chat", Icons.Rounded.Download) { vm.exportBuffer = vm.chat.transcript(); writer.launch("Auvia-chat.md") }
 }

@@ -2,9 +2,9 @@
 # Disposable CI emulator only, after instrumentation has uninstalled the test packages.
 set -eu
 adb install -r Auvia-candidate.apk
-adb shell am start -W -n dev.auvia.candidate8/dev.auvia.MainActivity
+adb shell am start -W -n dev.auvia.candidate9/dev.auvia.MainActivity
 sleep 4
-adb shell dumpsys activity activities | grep -E '(ResumedActivity|topResumedActivity).*dev.auvia.candidate8'
+adb shell dumpsys activity activities | grep -E '(ResumedActivity|topResumedActivity).*dev.auvia.candidate9'
 mkdir -p capture-check
 adb exec-out screencap -p > capture-check/chat.png
 # The encoder may emit a single frame if there are no display changes.

@@ -216,7 +216,7 @@ internal fun WorkflowStudio(vm: AuviaModel) {
     }
     review?.let { result ->
         var page by remember(result) { mutableIntStateOf(result.results.size) }
-        AlertDialog(onDismissRequest = { review = null },
+        ActionSheet(onDismissRequest = { review = null },
             title = { Text("Review " + result.plan.name) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -244,7 +244,7 @@ internal fun WorkflowStudio(vm: AuviaModel) {
             dismissButton = { TextButton(onClick = { review = null }) { Text("Keep draft") } })
     }
     removal?.let { target ->
-        AlertDialog(onDismissRequest = { removal = null },
+        ActionSheet(scrollBody = true, onDismissRequest = { removal = null },
             title = { Text("Delete " + target.name + "?") },
             text = { Text("Your saved skills and draft will stay unchanged.") },
             confirmButton = {

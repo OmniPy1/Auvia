@@ -75,7 +75,7 @@ internal fun anyFilePicker(vm: AuviaModel): () -> Unit {
         val selected = field.selection
         val excerpt = if (selected.collapsed) field.text else field.text.substring(selected.min, selected.max)
         val ready = target?.combine(vm.chat, excerpt) != null && !vm.busy && !vm.importing
-        AlertDialog(onDismissRequest = ::close, properties = DialogProperties(),
+        ActionSheet(onDismissRequest = ::close,
             title = { Text("Review file") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {

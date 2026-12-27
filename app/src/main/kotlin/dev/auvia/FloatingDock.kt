@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -62,14 +63,15 @@ private fun DockItem(tab: Shortcut, page: Place, prefs: DockPrefs, labels: Boole
     val ms = LocalStyle.current.transitionMs
     val interaction = remember(tab.place) { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    val pressed by interaction.collectIsPressedAsState()
     val inactive = if (LocalStyle.current.highContrast) colors.onSurface else colors.onSurface.copy(alpha = .78f)
-    val ink by animateColorAsState(if (selected) colors.primary else if (focused) colors.secondary else inactive,
+    val ink by animateColorAsState(if (pressed) colors.secondary else if (selected) colors.primary else if (focused) colors.secondary else inactive,
         animationSpec = if (ms == 0) snap() else tween(ms), label = "Navigation ink")
-    val size by animateFloatAsState(if (focused) 1.16f else if (selected) 1.07f else 1f,
+    val size by animateFloatAsState(if (pressed) .89f else if (focused) 1.16f else if (selected) 1.07f else 1f,
         animationSpec = if (ms == 0) snap() else tween(ms), label = "Navigation size")
     val action = if (select == null) Modifier else Modifier.testTag("dock-" + tab.place.name)
         .selectable(selected = selected, role = Role.Tab, interactionSource = interaction,
-            indication = LocalIndication.current, onClick = { select(tab.place) })
+            indication = null, onClick = { select(tab.place) })
     Column(modifier.heightIn(min = 48.dp).then(action).padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Icon(tab.mark.vector, if (labels) null else tab.place.title,

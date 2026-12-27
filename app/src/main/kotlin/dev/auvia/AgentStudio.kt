@@ -79,7 +79,7 @@ internal fun AgentStudio(vm: AuviaModel) {
         teamReady(vm.localOnly, vm.localStatus, vm.draft, chosen.size, vm.state.synthesize, vm.state.callLimit)
     Button(enabled = eligible, onClick = { preview = plan }) { Text("Review team run") }
     preview?.let { approved ->
-        AlertDialog(onDismissRequest = { preview = null },
+        ActionSheet(onDismissRequest = { preview = null },
             title = { Text("Run on " + vm.localName + "?") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {

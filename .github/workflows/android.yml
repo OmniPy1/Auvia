@@ -47,7 +47,7 @@ jobs:
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/apksigner" verify --verbose --print-certs Auvia-candidate.apk
           "$tools/aapt" dump badging Auvia-candidate.apk > "$RUNNER_TEMP/manifest.txt"
-          grep -q "package: name='dev.auvia.candidate8'" "$RUNNER_TEMP/manifest.txt"
+          grep -q "package: name='dev.auvia.candidate9'" "$RUNNER_TEMP/manifest.txt"
           if grep -q application-debuggable "$RUNNER_TEMP/manifest.txt"; then exit 1; fi
           sha256sum Auvia-candidate.apk Auvia-candidate.cdx.json > SHA256SUMS
       - name: Lint
@@ -69,7 +69,7 @@ jobs:
           emulator-boot-timeout: 240
           disable-animations: true
           script: |
-            gradle --no-daemon --console=plain :app:connectedReleaseAndroidTest || { adb logcat -d -t 500 | grep -E 'auvia|FATAL|AndroidRuntime|DEBUG|avc: denied' | tail -80; exit 1; }
+            gradle --no-daemon --console=plain -Pandroid.testInstrumentationRunnerArguments.auviaVoicePack=1 :app:connectedReleaseAndroidTest || { adb logcat -d -t 500 | grep -E 'auvia|FATAL|AndroidRuntime|DEBUG|avc: denied' | tail -80; exit 1; }
             bash .github/check-capture.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

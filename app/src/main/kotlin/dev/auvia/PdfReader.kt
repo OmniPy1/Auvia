@@ -113,8 +113,8 @@ internal fun pdfPicker(vm: AuviaModel): () -> Unit {
                 }
             }
         }
-        AlertDialog(onDismissRequest = ::close,
-            properties = DialogProperties(),
+        ActionSheet(onDismissRequest = ::close,
+
             title = { Text("Scan PDF page") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {

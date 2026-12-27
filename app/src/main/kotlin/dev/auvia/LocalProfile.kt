@@ -205,56 +205,49 @@ internal fun ProfileMenu(vm: AuviaModel, go: (Place) -> Unit) {
         editing = false
         show = false
     }
-    Dialog(onDismissRequest = { close() },
-        properties = DialogProperties()) {
-        Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer) {
-            Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (editing) "Edit profile" else "On this device", Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleMedium)
-                    IconButton(onClick = { close() }, enabled = !editing || !profile.busy) {
-                        Icon(Icons.Rounded.Close, "Close profile")
-                    }
+    AuviaSheet({ close() }, allowClose = !editing || !profile.busy) {
+        SheetHeader({ close() }, "Close profile", !editing || !profile.busy) {
+            Text(if (editing) "Edit profile" else "On this device")
+        }
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).enterPage(editing),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (profile.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (profile.error.isNotEmpty()) Text(profile.error, color = MaterialTheme.colorScheme.error)
+            if (editing) {
+                Box(Modifier.align(Alignment.CenterHorizontally)) { ProfilePortrait(profile.draftPhoto, 100.dp) }
+                OutlinedTextField(profile.draftName, { if (it.length <= 48 && it.none { c -> c.isISOControl() }) profile.draftName = it },
+                    Modifier.fillMaxWidth(), shape = fieldShape(), enabled = !profile.busy,
+                    singleLine = true, label = { Text("Display name") })
+                Text("Only a cropped copy and your display name are saved locally. These stay out of model requests and text exports.",
+                    style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(enabled = !profile.busy, onClick = {
+                    runCatching { picker.launch(arrayOf("image/jpeg","image/png","image/webp")) }
+                        .onFailure { vm.notice = "No image picker was available." }
+                }) { Text("Choose photo") }
+                if (profile.draftPhoto != null) TextButton(enabled = !profile.busy,
+                    onClick = { profile.draftPhoto = null }) { Text("Remove photo") }
+                Button(onClick = { profile.save { editing = false } }, enabled = !profile.busy,
+                    modifier = Modifier.fillMaxWidth()) { Text("Save profile") }
+                TextButton(enabled = !profile.busy, onClick = { profile.resetDraft(); editing = false }) { Text("Cancel") }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ProfilePortrait(profile.photo, 56.dp)
+                    Text(profile.name.ifBlank { "Personal profile" }, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                 }
-                if (profile.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if (profile.error.isNotEmpty()) Text(profile.error, color = MaterialTheme.colorScheme.error)
-                if (editing) {
-                    Box(Modifier.align(Alignment.CenterHorizontally)) { ProfilePortrait(profile.draftPhoto, 100.dp) }
-                    OutlinedTextField(profile.draftName, { if (it.length <= 48 && it.none { c -> c.isISOControl() }) profile.draftName = it },
-                        Modifier.fillMaxWidth(), shape = fieldShape(), enabled = !profile.busy,
-                        singleLine = true, label = { Text("Display name") })
-                    Text("Only a cropped copy and your display name are saved locally. These stay out of model requests and text exports.",
-                        style = MaterialTheme.typography.bodySmall)
-                    OutlinedButton(enabled = !profile.busy, onClick = {
-                        runCatching { picker.launch(arrayOf("image/jpeg","image/png","image/webp")) }
-                            .onFailure { vm.notice = "No image picker was available." }
-                    }) { Text("Choose photo") }
-                    if (profile.draftPhoto != null) TextButton(enabled = !profile.busy,
-                        onClick = { profile.draftPhoto = null }) { Text("Remove photo") }
-                    Button(onClick = { profile.save { editing = false } }, enabled = !profile.busy,
-                        modifier = Modifier.fillMaxWidth()) { Text("Save profile") }
-                    TextButton(enabled = !profile.busy, onClick = { profile.resetDraft(); editing = false }) { Text("Cancel") }
-                } else {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        ProfilePortrait(profile.photo, 56.dp)
-                        Text(profile.name.ifBlank { "Personal profile" }, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                    }
-                    if (profile.ready) OutlinedButton(onClick = { profile.resetDraft(); editing = true }) { Text("Edit profile") }
-                    else if (!profile.busy) TextButton(onClick = profile::load) { Text("Retry") }
-                    listOf(Place.MEMORY, Place.IDENTITY, Place.VOICE, Place.GITHUB, Place.STUDIO).forEach { place ->
-                        HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = .1f))
-                        Row(Modifier.fillMaxWidth().clickable { close(); go(place) }.heightIn(min = 48.dp),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Icon(place.mark.vector, null, tint = MaterialTheme.colorScheme.primary)
-                            Text(when (place) {
-                                Place.IDENTITY -> "Assistant · " + (vm.state.persona?.name ?: "Auvia")
-                                Place.GITHUB -> "GitHub accounts"
-                                Place.STUDIO -> "Settings"
-                                else -> place.title
-                            }, Modifier.weight(1f))
-                            Icon(Icons.Rounded.ChevronRight, null)
-                        }
+                if (profile.ready) OutlinedButton(onClick = { profile.resetDraft(); editing = true }) { Text("Edit profile") }
+                else if (!profile.busy) TextButton(onClick = profile::load) { Text("Retry") }
+                listOf(Place.MEMORY, Place.IDENTITY, Place.VOICE, Place.GITHUB, Place.STUDIO).forEach { place ->
+                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = .1f))
+                    Row(Modifier.fillMaxWidth().softTap { close(); go(place) }.heightIn(min = 48.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(place.mark.vector, null, tint = MaterialTheme.colorScheme.primary)
+                        Text(when (place) {
+                            Place.IDENTITY -> "Assistant · " + (vm.state.persona?.name ?: "Auvia")
+                            Place.GITHUB -> "GitHub accounts"
+                            Place.STUDIO -> "Settings"
+                            else -> place.title
+                        }, Modifier.weight(1f))
+                        Icon(Icons.Rounded.ChevronRight, null)
                     }
                 }
             }

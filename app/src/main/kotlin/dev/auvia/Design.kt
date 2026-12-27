@@ -333,7 +333,7 @@ private fun StyleEditor(active: ThemeDraft, cancel: () -> Unit, apply: (ThemeDra
     val draft = remember(encoded) { ThemeDraft.decode(encoded) }
     val options = draft.style
     fun setStyle(style: Appearance) { encoded = draft.copy(style = style).encode() }
-    Surface(Modifier.fillMaxSize()) {
+    Surface(Modifier.fillMaxSize().enterPage("appearance")) {
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
             val previewHeight = maxHeight * .38f
             Column(
@@ -345,15 +345,7 @@ private fun StyleEditor(active: ThemeDraft, cancel: () -> Unit, apply: (ThemeDra
                     Spacer(Modifier.weight(1f))
                     Button(onClick = { apply(draft) }) { Text("Apply") }
                 }
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup()) {
-                    listOf("Themes", "Colors", "Type & shape", "Motion", "Files", "My themes").forEachIndexed { index, name ->
-                        TextButton(onClick = { section = index }, modifier = Modifier.semantics { selected = section == index }) {
-                            Text(name, color = if (section == index) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurface,
-                                fontWeight = if (section == index) FontWeight.Bold else FontWeight.Normal)
-                        }
-                    }
-                }
+                SectionTabs(listOf("Themes", "Colors", "Type & shape", "Motion", "Files", "My themes"), section) { section = it }
                 key(section) {
                     Column(Modifier.fillMaxWidth().heightIn(max = previewHeight)
                         .verticalScroll(rememberScrollState())) {
@@ -367,7 +359,6 @@ private fun StyleEditor(active: ThemeDraft, cancel: () -> Unit, apply: (ThemeDra
                         Text("Applied • " + active.style.finish.title, style = MaterialTheme.typography.labelLarge)
                         when (section) {
                             0 -> {
-                                Text("Choose a theme to preview its default shape and surface.")
                                 Finish.entries.forEach { finish ->
                                     Choice(finish.title, options.finish == finish) {
                                         encoded = draft.select(finish).encode()
@@ -438,7 +429,7 @@ private fun StyleEditor(active: ThemeDraft, cancel: () -> Unit, apply: (ThemeDra
 @Composable
 private fun Choice(label: String, selected: Boolean, action: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton, onClick = action)
+        Modifier.fillMaxWidth().softChoice(selected, role = Role.RadioButton, onClick = action)
             .heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -615,7 +606,7 @@ private fun ThemeLibrary(draft: ThemeDraft, preview: (ThemeDraft) -> Unit) {
         val sample = item.theme
         val colors = paletteFor(sample.style, sample.style.finish == Finish.BLACK, sample.palette)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).clickable(enabled = !saving, role = Role.Button,
+            Row(Modifier.weight(1f).softTap(enabled = !saving, role = Role.Button,
                 onClickLabel = "Preview " + item.name,
                 onClick = { preview(sample); status = "Previewing " + item.name + ". Apply to use it." })
                 .heightIn(min = 58.dp), verticalAlignment = Alignment.CenterVertically,
@@ -636,7 +627,7 @@ private fun ThemeLibrary(draft: ThemeDraft, preview: (ThemeDraft) -> Unit) {
         }
     }
     removal?.let { item ->
-        AlertDialog(onDismissRequest = { removal = null }, title = { Text("Remove " + item.name + "?") },
+        ActionSheet(scrollBody = true, onDismissRequest = { removal = null }, title = { Text("Remove " + item.name + "?") },
             text = { Text("Your current appearance and preview will stay unchanged.") },
             confirmButton = { TextButton(onClick = { removal = null; write(current.drop(item), false) }) { Text("Remove") } },
             dismissButton = { TextButton(onClick = { removal = null }) { Text("Keep") } })

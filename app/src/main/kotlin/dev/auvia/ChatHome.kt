@@ -24,7 +24,7 @@ internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modi
     val ready = !vm.busy && vm.loaded && !vm.listing && !vm.importing
     val current = if (vm.localOnly) vm.localName else vm.model.ifBlank { vm.state.provider.label }
     Box(modifier) {
-        Row(Modifier.heightIn(min = 48.dp).clickable(enabled = ready) { open = true },
+        Row(Modifier.heightIn(min = 48.dp).softTap(enabled = ready) { open = true },
             verticalAlignment = Alignment.CenterVertically) {
             Text(current, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
@@ -32,13 +32,9 @@ internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modi
             Icon(Icons.Rounded.ExpandMore, "Choose model")
         }
     }
-    if (open) ModalBottomSheet(onDismissRequest = { open = false },
-        containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Model", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                IconButton(onClick = { open = false }) { Icon(Icons.Rounded.Close, "Close model picker") }
-            }
+    if (open) AuviaSheet({ open = false }) {
+        SheetHeader({ open = false }, "Close model picker") { Text("Model") }
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
             Text("On this phone", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             ModelChoice("Download or import", "Free offline models · No account or key", false, ready) {
                 open = false
@@ -77,7 +73,7 @@ internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modi
 
 @Composable
 private fun ModelChoice(name: String, info: String, chosen: Boolean, enabled: Boolean, choose: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = choose).padding(vertical = 12.dp),
+    Row(Modifier.fillMaxWidth().softTap(enabled = enabled, onClick = choose).padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(name, style = MaterialTheme.typography.titleMedium)
@@ -115,7 +111,7 @@ internal fun Welcome(vm: AuviaModel, go: (Place) -> Unit) {
             }
         }
         Spacer(Modifier.height(18.dp))
-        Text(greeting, style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center)
+        Text(greeting, fontFamily = androidx.compose.ui.text.font.FontFamily.Serif, style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center)
         Spacer(Modifier.height(16.dp))
         var ideas by remember { mutableStateOf(false) }
         if (vm.draft.isBlank()) {
@@ -142,12 +138,11 @@ internal fun Welcome(vm: AuviaModel, go: (Place) -> Unit) {
 
 @Composable
 internal fun ToolLine(place: Place, click: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = click).heightIn(min = 54.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+    Row(Modifier.fillMaxWidth().softTap(onClick = click).heightIn(min = 54.dp).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Icon(place.mark.vector, null)
         Column(Modifier.weight(1f)) {
             Text(if (place == Place.STUDIO) "Settings" else place.title, style = MaterialTheme.typography.titleMedium)
-            Text(place.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .7f))
         }
         Icon(Icons.Rounded.ChevronRight, null)
     }

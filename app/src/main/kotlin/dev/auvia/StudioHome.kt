@@ -25,7 +25,6 @@ import org.json.JSONObject
 internal fun StudioHome(vm: AuviaModel, list: LazyListState, go: (Place) -> Unit) {
     var group by rememberSaveable { mutableStateOf(Section.PERSONAL) }
     var filter by rememberSaveable { mutableStateOf("") }
-    val scroll = rememberScrollState()
     Column {
         OutlinedTextField(filter, { filter = it.take(80) }, Modifier.fillMaxWidth().testTag("settings-search"),
             singleLine = true, shape = MaterialTheme.shapes.large, placeholder = { Text("Search settings") },
@@ -49,18 +48,7 @@ internal fun StudioHome(vm: AuviaModel, list: LazyListState, go: (Place) -> Unit
             }
             return
         }
-        Row(Modifier.fillMaxWidth().horizontalScroll(scroll).selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Section.entries.forEach { section ->
-                val active = group == section
-                Box(Modifier.heightIn(min = 48.dp).selectable(active, role = Role.RadioButton,
-                    onClick = { group = section }), contentAlignment = Alignment.Center) {
-                    Text(section.title, style = MaterialTheme.typography.titleSmall,
-                        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
-                }
-            }
-        }
+        SectionTabs(Section.entries.map { it.title }, group.ordinal) { group = Section.entries[it] }
         val positions = Section.entries.map { section ->
             if (section == Section.PERSONAL) list else key(section) { rememberLazyListState() }
         }
@@ -92,10 +80,8 @@ internal fun StudioHome(vm: AuviaModel, list: LazyListState, go: (Place) -> Unit
                                 subtitle = when (place) {
                                     Place.IDENTITY -> vm.state.persona?.name ?: "Auvia"
                                     Place.MODELS -> if (vm.localOnly) vm.localName + " · on device" else vm.model.ifBlank { "Configure " + vm.state.provider.label }
-                                    Place.LAYOUT -> vm.state.dock.tabs.size.toString() + " shortcuts · spacing and fields"
-                                    Place.VOICE -> "Voice, language and playback"
-                                    Place.GITHUB -> "Read-only repository access"
-                                    else -> place.summary
+                                    Place.LAYOUT -> vm.state.dock.tabs.size.toString() + " shortcuts"
+                                    else -> ""
                                 },
                                 mark = place.mark, modifier = Modifier.testTag("open-" + place.name)
                             ) { go(place) }
@@ -104,7 +90,7 @@ internal fun StudioHome(vm: AuviaModel, list: LazyListState, go: (Place) -> Unit
                 }
             }
             if (group == Section.SYSTEM) item {
-                Text("Private build 0.8.0 · Stored on this device. No cloud sync. Export before uninstalling.",
+                Text("Private build 0.9.0 · Stored on this device. No cloud sync. Export before uninstalling.",
                     Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = .76f))
             }
@@ -115,13 +101,13 @@ internal fun StudioHome(vm: AuviaModel, list: LazyListState, go: (Place) -> Unit
 @Composable
 internal fun PreferenceRow(title: String, subtitle: String, mark: Mark, modifier: Modifier = Modifier, open: () -> Unit) {
     val style = LocalStyle.current
-    Row(modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open)
+    Row(modifier.fillMaxWidth().softTap(role = Role.Button, onClick = open)
         .heightIn(min = 60.dp).padding(horizontal = style.padding.dp, vertical = (LocalDock.current.gap * .78f).dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Icon(mark.vector, null, Modifier.size(21.dp), tint = MaterialTheme.colorScheme.onSurface)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-            Text(subtitle, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .72f),
+            if (subtitle.isNotBlank()) Text(subtitle, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .72f),
                 style = MaterialTheme.typography.bodyMedium)
         }
         Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = .66f))
@@ -160,7 +146,7 @@ internal fun NavigationEditor(vm: AuviaModel, list: LazyListState) {
                     horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     listOf("Shortcuts", "Spacing & fields").forEachIndexed { index, title ->
                         val active = fields == (index == 1)
-                        Box(Modifier.heightIn(min = 48.dp).selectable(active, role = Role.RadioButton,
+                        Box(Modifier.heightIn(min = 48.dp).softChoice(active, role = Role.RadioButton,
                             onClick = { fields = index == 1; picker = -1 }), contentAlignment = Alignment.Center) {
                             Text(title, style = MaterialTheme.typography.titleSmall,
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,

@@ -38,7 +38,8 @@ data class VoicePrefs(
     val readReplies: Boolean = false,
     val showVisual: Boolean = true,
     val look: VoiceLook = VoiceLook.RIBBON,
-    val modelVoices: Map<String, VoiceOutput> = emptyMap()
+    val modelVoices: Map<String, VoiceOutput> = emptyMap(),
+    val longPauses: Boolean = false
 ) {
     init {
         require(speed in 50..200 && pitch in 70..130)
@@ -59,6 +60,7 @@ data class VoicePrefs(
         .put("speed", speed).put("pitch", pitch)
         .put("readReplies", readReplies).put("visual", showVisual).put("look", look.name)
 
+        .put("longPauses", longPauses)
         .put("byModel", JSONObject().also { map ->
             modelVoices.forEach { (key, v) ->
                 map.put(key, JSONObject().put("voice", v.id).put("speed", v.speed).put("pitch", v.pitch))
@@ -76,7 +78,7 @@ data class VoicePrefs(
                     val item = map.getJSONObject(key)
                     VoiceOutput(item.getString("voice"), item.getInt("speed"), item.getInt("pitch"))
                 }
-            }.orEmpty()
+            }.orEmpty(), json.optBoolean("longPauses", false)
         )
     }
 }

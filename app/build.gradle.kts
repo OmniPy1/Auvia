@@ -17,8 +17,8 @@ android {
         externalNativeBuild { cmake { arguments += "-DANDROID_STL=c++_static"; targets += "auvia_local" } }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.8.0"
+        versionCode = 9
+        versionName = "0.9.0"
     }
     if (candidateBuild) {
         signingConfigs.create("privateCandidate") {
@@ -41,7 +41,7 @@ android {
         getByName("release") {
             isDebuggable = false
             if (candidateBuild) {
-                applicationIdSuffix = ".candidate8"
+                applicationIdSuffix = ".candidate9"
                 signingConfig = signingConfigs.getByName("privateCandidate")
             } else if (!ownerStore.isNullOrBlank()) {
                 signingConfig = signingConfigs.getByName("owner")
@@ -62,6 +62,7 @@ dependencies {
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:runner:1.6.2")
     implementation(project(":core"))
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.24.3")
     implementation(platform("androidx.compose:compose-bom:2025.05.01"))
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.0")

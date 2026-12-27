@@ -50,7 +50,7 @@ internal fun PersonalContext(vm: AuviaModel, go: (Place) -> Unit) {
     ToolLine(Place.IDENTITY) { go(Place.IDENTITY) }
     ToolLine(Place.GITHUB) { go(Place.GITHUB) }
     ToolLine(Place.NOTES) { go(Place.NOTES) }
-    if (deleting) AlertDialog(onDismissRequest = { deleting = false }, title = { Text("Delete saved summary?") },
+    if (deleting) ActionSheet(scrollBody = true, onDismissRequest = { deleting = false }, title = { Text("Delete saved summary?") },
         text = { Text("Memory will switch off. Earlier answers and exported copies stay unchanged.") },
         confirmButton = { TextButton(onClick = {
             vm.update(vm.state.copy(summary = "", useSummary = false))

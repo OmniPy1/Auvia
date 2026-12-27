@@ -184,7 +184,7 @@ fun BackgroundSkills(vm: AuviaModel) {
         else -> Unit
     }
     if (reviewing == completed.id && current != null) {
-        AlertDialog(
+        ActionSheet(
             onDismissRequest = { reviewing = null },
             title = { Text("Replace this draft?") },
             text = {

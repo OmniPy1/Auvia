@@ -11,6 +11,8 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.compose.runtime.*
 import java.util.Locale
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 
 /** Main-thread session owner. Every callback is fenced by the session that created it. */
 class VoiceController(private val app: Application) {
@@ -26,6 +28,53 @@ class VoiceController(private val app: Application) {
     private var tts: TextToSpeech? = null
     private var recognizer: SpeechRecognizer? = null
     private var deadline: Runnable? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var neuralJob: Job? = null
+    private var player: AudioTrack? = null
+    internal var paused by mutableStateOf(false)
+        private set
+    internal val canPause get() = neuralJob != null && (speaking || paused)
+    internal var packReady by mutableStateOf(false)
+        private set
+    internal var packProgress by mutableIntStateOf(-1)
+        private set
+    internal var packMessage by mutableStateOf("")
+        private set
+    private var installJob: Job? = null
+
+    init {
+        scope.launch {
+            packReady = withContext(Dispatchers.IO) { NeuralVoice.installed(app) }
+        }
+    }
+
+    internal fun installPack(remove: Boolean = false, ready: () -> Unit = {}) {
+        if (installJob?.isActive == true) return
+        stop()
+        packProgress = 0
+        packMessage = ""
+        installJob = scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    if (remove) NeuralVoice.remove(app)
+                    else NeuralVoice.install(app) { value -> packProgress = value }
+                }
+                packReady = withContext(Dispatchers.IO) { NeuralVoice.installed(app) }
+                check(packReady != remove)
+                ready()
+            } catch (cancelled: CancellationException) {
+                packMessage = "Download canceled."
+                throw cancelled
+            } catch (_: Exception) {
+                packMessage = if (remove) "Could not remove the pack. Stop audio and retry."
+                    else "Could not install voices. Check storage and connection, then retry."
+            } finally {
+                packProgress = -1
+            }
+        }
+    }
+
+    internal fun cancelPack() { installJob?.cancel() }
 
     internal var listening by mutableStateOf(false)
         private set
@@ -55,6 +104,11 @@ class VoiceController(private val app: Application) {
 
     fun stop() {
         generation++
+        neuralJob?.cancel()
+        neuralJob = null
+        player?.let { track -> runCatching { track.pause(); track.flush() } }
+        player = null
+        paused = false
         deadline?.let { main.removeCallbacks(it) }
         deadline = null
         recognizer?.let {
@@ -82,7 +136,10 @@ class VoiceController(private val app: Application) {
         status = ""
     }
 
-    fun close() = stop()
+    fun close() {
+        stop()
+        scope.cancel()
+    }
 
     private fun fail(reason: String) {
         stop()
@@ -121,7 +178,97 @@ class VoiceController(private val app: Application) {
 
     internal fun refresh() = prepare(null, VoicePrefs())
 
-    fun read(text: String, prefs: VoicePrefs) = prepare(text, prefs)
+    fun read(text: String, prefs: VoicePrefs) {
+        if (prefs.voiceName.startsWith("supertonic:")) {
+            readNeural(text, prefs)
+        } else prepare(text, prefs)
+    }
+
+    internal fun togglePause() {
+        val track = player ?: return
+        if (!canPause) return
+        try {
+            if (paused) track.play() else track.pause()
+            paused = !paused
+            speaking = !paused
+            status = if (paused) "Paused" else "Speaking"
+            timeout(if (paused) 300000 else 120000)
+        } catch (_: Exception) {
+            fail("Playback interrupted.")
+        }
+    }
+
+    private fun readNeural(text: String, prefs: VoicePrefs) {
+        stop()
+        val id = prefs.voiceName.substringAfter(':')
+        if (id !in NeuralVoice.ids || !packReady) {
+            fail("Install Supertonic 2 in Voice › Voices or choose an Android voice.")
+            return
+        }
+        val session = generation
+        running = true
+        status = "Preparing voice…"
+        timeout(120000)
+        neuralJob = scope.launch {
+            try {
+                val track = AudioTrack.Builder().setAudioAttributes(attributes)
+                    .setAudioFormat(AudioFormat.Builder().setSampleRate(44100)
+                        .setEncoding(AudioFormat.ENCODING_PCM_FLOAT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                    .setBufferSizeInBytes(maxOf(22052, AudioTrack.getMinBufferSize(44100,
+                        AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT)))
+                    .setTransferMode(AudioTrack.MODE_STREAM).build()
+                try {
+                    player = track
+                    // Bound lookahead so long responses never fill RAM with decoded audio.
+                    coroutineScope {
+                        val chunks = Channel<FloatArray>(1)
+                        launch(Dispatchers.Default) {
+                            try {
+                                NeuralVoice.speak(app, text, id, prefs.speed) { samples -> chunks.send(samples) }
+                            } finally { chunks.close() }
+                        }
+                        var written = 0L
+                        for (samples in chunks) {
+                            ensureActive()
+                            if (written == 0L) {
+                                requestFocus(session)
+                                track.play()
+                                status = "Speaking"
+                                speaking = true
+                            }
+                            var start = 0
+                            while (start < samples.size) {
+                                ensureActive()
+                                if (paused) { delay(40); continue }
+                                val count = minOf(2205, samples.size - start)
+                                val size = track.write(samples, start, count, AudioTrack.WRITE_NON_BLOCKING)
+                                check(size >= 0)
+                                if (size == 0) { delay(16); continue }
+                                var peak = 0f
+                                for (i in start until start + size step 4) peak = maxOf(peak, kotlin.math.abs(samples[i]))
+                                level = (peak * 3f).coerceIn(0f, 1f)
+                                written += size
+                                start += size
+                                timeout(120000)
+                            }
+                        }
+                        check(written > 0)
+                        while ((track.playbackHeadPosition.toLong() and 0xffffffffL) < written) delay(25)
+                    }
+                } finally {
+                    if (session == generation) player = null
+                    track.release()
+                }
+                if (session == generation) stop()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (session == generation) fail("Couldn’t play this neural voice. Check audio and try a shorter English passage.")
+            } catch (_: LinkageError) {
+                if (session == generation) fail("Neural speech is unavailable on this device. Choose an Android voice.")
+            }
+        }
+    }
 
     private fun prepare(text: String?, prefs: VoicePrefs) {
         stop()
@@ -188,7 +335,7 @@ class VoiceController(private val app: Application) {
                 return
             }
             speaking = false
-            status = "Preparing speech · Part ${index + 1} of ${parts.size}"
+            status = "Preparing voice…"
             timeout(240000)
             val result = runCatching {
                 engine.speak(parts[index], TextToSpeech.QUEUE_FLUSH, null, index.toString())
@@ -200,7 +347,7 @@ class VoiceController(private val app: Application) {
                 main.post {
                     if (session == generation && utteranceId == index.toString()) {
                         speaking = true
-                        status = "Speaking · Part ${index + 1} of ${parts.size}"
+                        status = "Speaking"
                     }
                 }
             }
@@ -317,6 +464,11 @@ class VoiceController(private val app: Application) {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, prefs.inputTag.ifBlank { Locale.getDefault().toLanguageTag() })
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                // Recognizers can ignore these hints. Keep the system default unless explicitly requested.
+                if (prefs.longPauses) {
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1300L)
+                }
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             })
         } catch (_: Exception) {

@@ -425,7 +425,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun prepare() {
+    fun prepare(spokenTurn: Boolean = false) {
         if (busy || listing || importing || !loaded || voice.capturing) return
         val req = request()
         if (req == null || !req.authorized(localOnly, req)) {
@@ -444,7 +444,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
             notice = "The encrypted workspace is full. Export and remove older conversations before continuing."
             return
         }
-        if (localOnly) dispatch(null) else pending = req
+        if (localOnly) dispatch(null, spokenTurn) else pending = req
     }
 
     fun dismiss() { pending = null }
@@ -455,7 +455,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         else notice = "Request changed. Review it again."
     }
 
-    private fun dispatch(approval: Request?) {
+    private fun dispatch(approval: Request?, spokenTurn: Boolean = false) {
         val req = request() ?: return
         if (!req.authorized(localOnly, approval)) return
         val selected = attachment
@@ -470,6 +470,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         val starting = chat
         attachment = null
         val speakOnCompletion = state.voice.readReplies && !temporary
+        val spokenReply = spokenTurn && localOnly && !temporary && selected == null
         val label = if (localOnly) localName + " · device" else req.route.label + " · " + req.model + " · " + req.origin
         if (!localOnly && !temporary) update(state.copy(origin = req.origin, model = req.model))
         stopVoice()
@@ -494,7 +495,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                     replace(starting.copy(turns = starting.turns + turn, draft = ""))
                     partial = ""
                     record("Response received")
-                    if (foreground && speakOnCompletion && state.voice.readReplies && !voice.running) read(output)
+                    if (foreground && (spokenReply || (speakOnCompletion && state.voice.readReplies)) && !voice.running) read(output)
                 }
             } catch (e: CancellationException) {
                 throw e

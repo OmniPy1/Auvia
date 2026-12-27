@@ -70,7 +70,7 @@ internal fun VoiceGraphic(
         val t = if (still) .7f else turn * (motion?.value ?: preview.value)
         val power = if (still) .62f else when (phase) {
             VoicePhase.LISTEN -> .26f + .74f * strength.value
-            VoicePhase.SPEAK -> .52f + .36f * pulse.value + .10f * sin(3f * t)
+            VoicePhase.SPEAK -> .30f + .58f * maxOf(strength.value, pulse.value) + .10f * sin(3f * t)
             VoicePhase.THINK -> .31f + .12f * sin(t)
             VoicePhase.PREVIEW -> .65f + .21f * sin(2f * t)
         }

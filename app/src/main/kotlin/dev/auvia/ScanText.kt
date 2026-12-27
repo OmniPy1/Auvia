@@ -135,8 +135,8 @@ internal fun scanActions(vm: AuviaModel): ScanActions {
     }
     session.review?.let { text ->
         val combined = session.target?.combine(vm.chat, text)
-        AlertDialog(onDismissRequest = session::discard,
-            properties = DialogProperties(),
+        ActionSheet(onDismissRequest = session::discard,
+
             title = { Text("Review scanned text") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {

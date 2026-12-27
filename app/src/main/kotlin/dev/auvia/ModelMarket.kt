@@ -140,7 +140,7 @@ internal fun RouterMarket(vm: AuviaModel) {
     Text(matches.size.toString() + " matches · select a row to use it")
     matches.take(count).forEach { offer ->
         HorizontalDivider()
-        Row(Modifier.fillMaxWidth().clickable(enabled = enabled) { vm.dismiss(); vm.model = offer.id }.padding(vertical = 10.dp),
+        Row(Modifier.fillMaxWidth().softTap(enabled = enabled) { vm.dismiss(); vm.model = offer.id }.padding(vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically) {
             RadioButton(vm.model == offer.id, null, Modifier.padding(end = 12.dp))
             Column(Modifier.weight(1f)) {

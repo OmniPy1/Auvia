@@ -94,7 +94,7 @@ internal fun BenchmarkControls(vm: AuviaModel) {
         OutlinedButton(enabled = allowed, onClick = { preview = true }) { Text("Review benchmark") }
     }
     if (preview) {
-        AlertDialog(onDismissRequest = { preview = false },
+        ActionSheet(onDismissRequest = { preview = false },
             title = { Text("Run four local requests?") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {

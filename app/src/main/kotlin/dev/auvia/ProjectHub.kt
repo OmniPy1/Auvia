@@ -239,7 +239,7 @@ internal fun ProjectHub(vm: AuviaModel, chat: () -> Unit) {
             ProjectAction.INSERT -> current == vm.chat && note in state.notes && combined.length in 1..12000
             ProjectAction.EXPORT -> project.isNotEmpty() && members.any { includeDrafts || it.turns.isNotEmpty() }
         }
-        AlertDialog(onDismissRequest = { action = null }, title = { Text(kind.label) },
+        ActionSheet(onDismissRequest = { action = null }, title = { Text(kind.label) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     when (kind) {

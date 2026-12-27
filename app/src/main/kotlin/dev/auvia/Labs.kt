@@ -111,7 +111,7 @@ private fun SkillEditor(vm: AuviaModel, close: () -> Unit) {
         result = ""
         preview = null
     }
-    AlertDialog(
+    ActionSheet(
         onDismissRequest = close,
         title = { Text("Skills Studio") },
         confirmButton = { TextButton(onClick = close) { Text("Done") } },

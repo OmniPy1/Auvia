@@ -194,8 +194,8 @@ fun BackupControls(vm: AuviaModel) {
     val needsPassword = !importing || preview == null
     val ready = (!needsPassword || (password.length in 12..256 && password.isNotBlank() &&
         (importing || password == repeat))) && (preview == null || selected.isNotEmpty())
-    AlertDialog(onDismissRequest = { if (!running) reset() },
-        properties = DialogProperties(),
+    ActionSheet(allowClose = !running, onDismissRequest = { if (!running) reset() },
+
         title = { Text(if (importing) "Import as new copies" else "Export encrypted text") },
         text = {
             LazyColumn(Modifier.heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -233,7 +233,7 @@ internal fun Workbenches(vm: AuviaModel, chat: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             Bench.entries.forEach { item ->
                 val active = bench == item
-                Box(Modifier.heightIn(min = 48.dp).selectable(active, role = Role.Tab, onClick = { bench = item }),
+                Box(Modifier.heightIn(min = 48.dp).softChoice(active, role = Role.Tab, onClick = { bench = item }),
                     contentAlignment = Alignment.Center) {
                     Text(item.title, color = if (active) ink.primary else ink.onSurface,
                         style = MaterialTheme.typography.titleSmall,

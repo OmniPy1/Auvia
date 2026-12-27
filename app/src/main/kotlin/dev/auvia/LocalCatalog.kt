@@ -68,7 +68,7 @@ internal fun LocalCatalog(vm: AuviaModel, chat: () -> Unit) {
     OutlinedButton(enabled = enabled, onClick = { picker.launch(arrayOf("*/*")) }) { Text("Import GGUF") }
     HorizontalDivider()
     pending?.let { item ->
-        AlertDialog(onDismissRequest = { pending = null },
+        ActionSheet(scrollBody = true, onDismissRequest = { pending = null },
             title = { Text(item.name) },
             text = { Column {
                 Text("About " + item.mb + " MB · Q4_K_M · " + item.terms)
@@ -82,7 +82,7 @@ internal fun LocalCatalog(vm: AuviaModel, chat: () -> Unit) {
             dismissButton = { TextButton(onClick = { pending = null }) { Text("Cancel") } })
     }
     deleting?.let { model ->
-        AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Remove " + model.name + "?") },
+        ActionSheet(scrollBody = true, onDismissRequest = { deleting = null }, title = { Text("Remove " + model.name + "?") },
             text = { Text("Keeps chats and original imports. If selected, the choice returns to Gemini Nano.") },
             confirmButton = { TextButton(enabled = enabled, onClick = {
                 library.remove(model.id)
