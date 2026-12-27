@@ -11,7 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -25,14 +25,9 @@ internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modi
     Box(modifier) {
         Row(Modifier.heightIn(min = 48.dp).clickable(enabled = ready) { open = true },
             verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f, fill = false)) {
-                Text(if (vm.temporary) "Temporary" else vm.state.persona?.name ?: "Auvia",
-                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(current, style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = .72f),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+            Text(current, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                overflow = TextOverflow.Ellipsis)
             Icon(Icons.Rounded.ExpandMore, "Choose model")
         }
         DropdownMenu(open, { open = false }, Modifier.widthIn(max = 300.dp).heightIn(max = 380.dp)) {
@@ -75,29 +70,31 @@ internal fun Welcome(vm: AuviaModel, go: (Place) -> Unit) {
         ?: "What’s on your mind?"
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Canvas(Modifier.size(82.dp)) {
-            val w = size.width
-            val arch = Path().apply {
-                moveTo(.15f*w, .78f*w)
-                cubicTo(.30f*w, .48f*w, .375f*w, .16f*w, .5f*w, .16f*w)
-                cubicTo(.625f*w, .16f*w, .7f*w, .48f*w, .85f*w, .78f*w)
-            }
-            drawCircle(Brush.radialGradient(listOf(colors.primary.copy(alpha = .15f),
-                Color.Transparent), radius = .7f*w), radius = .7f*w)
-            drawPath(arch, Brush.linearGradient(listOf(colors.primary, colors.secondary)),
-                style = Stroke(width = .088f*w, cap = StrokeCap.Round))
-            for ((i, h) in listOf(.10f,.30f,.16f).withIndex()) {
-                val x = (.385f+i*.115f)*w
-                drawLine(colors.secondary, Offset(x,(.68f-h/2)*w), Offset(x,(.68f+h/2)*w), .069f*w, StrokeCap.Round)
+        val ms = LocalStyle.current.transitionMs
+        val bloom = remember { androidx.compose.animation.core.Animatable(if (ms > 0) 0f else 1f) }
+        LaunchedEffect(ms) {
+            if (ms == 0) bloom.snapTo(1f)
+            else bloom.animateTo(1f, androidx.compose.animation.core.tween(ms * 2))
+        }
+        Canvas(Modifier.size(48.dp)) {
+            val r = size.minDimension / 2
+            val t = bloom.value
+            val ink = colors.primary
+            repeat(14) { i ->
+                rotate(i * 360f / 14f - 24f * (1f - t)) {
+                    val reach = if (i % 2 == 0) .92f else .66f
+                    drawLine(ink, center - Offset(0f, .25f * r),
+                        center - Offset(0f, reach * r * (.63f + .37f * t)), r * .135f, StrokeCap.Round)
+                }
             }
         }
-        Spacer(Modifier.height(12.dp))
-        Text(greeting, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(18.dp))
+        Text(greeting, style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center)
         Spacer(Modifier.height(16.dp))
         var ideas by remember { mutableStateOf(false) }
         if (vm.draft.isBlank()) {
             Box {
-                FilledTonalButton(onClick = { ideas = true }) {
+                TextButton(onClick = { ideas = true }, colors = ButtonDefaults.textButtonColors(contentColor = colors.onSurfaceVariant)) {
                     Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Give me ideas")

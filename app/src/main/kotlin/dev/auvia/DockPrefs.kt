@@ -16,6 +16,7 @@ enum class Place(val title: String, val summary: String, val mark: Mark) {
     VOICE("Voice", "Speech, pronunciation speed and dictation", Mark.MIC),
     AGENTS("Agents", "Roles, team runs and call limits", Mark.TEAM),
     LABS("Labs", "Create and test local text skills", Mark.LAB),
+    WORKFLOWS("Workflows", "Chain saved skills, review results and undo draft edits", Mark.BOLT),
     BENCHMARK("Benchmark", "Compare on-device test runs", Mark.GAUGE),
     GITHUB("GitHub", "Connections and read-only repository lists", Mark.CODE),
     BACKUPS("Backups", "Export or restore encrypted copies", Mark.LOCK),
@@ -69,6 +70,6 @@ data class DockPrefs(
 internal enum class Section(val title: String, vararg val places: Place) {
     PERSONAL("Personal", Place.LAYOUT, Place.MEMORY, Place.IDENTITY, Place.VOICE),
     WORK("Workspace", Place.PROJECTS, Place.CENTER, Place.CHAT, Place.NOTES, Place.ACTIVITY),
-    AI("AI tools", Place.MODELS, Place.TOOLS, Place.AGENTS, Place.LABS, Place.BENCHMARK),
+    AI("AI tools", Place.MODELS, Place.TOOLS, Place.AGENTS, Place.LABS, Place.WORKFLOWS, Place.BENCHMARK),
     SYSTEM("System", Place.GITHUB, Place.BACKUPS, Place.DEVICE)
 }

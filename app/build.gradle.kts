@@ -13,8 +13,8 @@ android {
         minSdk = 26
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.7.0"
+        versionCode = 8
+        versionName = "0.8.0"
     }
     if (candidateBuild) {
         signingConfigs.create("privateCandidate") {
@@ -37,7 +37,7 @@ android {
         getByName("release") {
             isDebuggable = false
             if (candidateBuild) {
-                applicationIdSuffix = ".candidate"
+                applicationIdSuffix = ".candidate8"
                 signingConfig = signingConfigs.getByName("privateCandidate")
             } else if (!ownerStore.isNullOrBlank()) {
                 signingConfig = signingConfigs.getByName("owner")

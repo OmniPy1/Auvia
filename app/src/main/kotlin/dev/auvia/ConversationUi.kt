@@ -79,23 +79,24 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
     val dock = vm.state.dock
     Surface(Modifier.fillMaxWidth(), color = colors.surfaceContainerHigh,
         shape = if (dock.fieldRadius < 0) MaterialTheme.shapes.extraLarge else fieldShape(),
-        border = BorderStroke(1.dp, colors.primary.copy(alpha = .16f))) {
+        border = BorderStroke(1.dp, colors.outlineVariant)) {
         Column(Modifier.padding(horizontal = 5.dp, vertical = 4.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { focus.clearFocus(); menu = true }, enabled = canEdit) {
-                    Icon(Icons.Rounded.Add, "Add or use a tool")
-                }
                 BasicTextField(value = vm.draft, onValueChange = { if (it.length <= 12000) vm.draft = it },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { contentDescription = "Message Auvia" },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 13.dp).heightIn(min = 52.dp).semantics { contentDescription = "Message Auvia" },
                     readOnly = !canEdit, minLines = if (expanded) 4 else 1, maxLines = if (expanded) 12 else 4,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
                     cursorBrush = SolidColor(colors.primary), decorationBox = { inner ->
                         Box(Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
-                            if (vm.draft.isEmpty()) Text("Ask Auvia", color = colors.onSurface.copy(alpha = .66f),
+                            if (vm.draft.isEmpty()) Text("Message Auvia", color = colors.onSurface.copy(alpha = .66f),
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                             inner()
                         }
                     })
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { focus.clearFocus(); menu = true }, enabled = canEdit) {
+                    Icon(Icons.Rounded.Add, "Add or use a tool")
+                }
+                ChatModelMenu(vm, { go(Place.MODELS) }, Modifier.weight(1f))
                 MicButton(vm)
                 if (vm.busy) IconButton(onClick = vm::stop) {
                     Icon(Icons.Rounded.Stop, "Stop generating")
@@ -115,7 +116,7 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
                     TextButton(onClick = { vm.dismiss(); vm.attachment = null; vm.notice = "" }) { Text("Detach") }
                 }
             }
-            if (vm.draft.isNotBlank() || expanded) {
+            if (expanded) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { go(Place.MODELS) }, enabled = canEdit) {
                         Text(if (vm.localOnly) "On device" else "Review first", style = MaterialTheme.typography.labelMedium)
@@ -198,7 +199,7 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
                     Text(if (expanded) "Collapse composer" else "Expand composer")
                 }
             }
-            listOf(Place.TOOLS, Place.MODELS, Place.AGENTS, Place.LABS, Place.VOICE, Place.ACTIVITY).forEach { place ->
+            listOf(Place.TOOLS, Place.MODELS, Place.AGENTS, Place.LABS, Place.WORKFLOWS, Place.VOICE, Place.ACTIVITY).forEach { place ->
                 ToolLine(place) { menu = false; go(place) }
             }
         }
@@ -211,12 +212,12 @@ internal fun ConversationLibrary(vm: AuviaModel, close: () -> Unit, go: (Place) 
     var editing by remember { mutableStateOf<Conversation?>(null) }
     val chats = vm.state.chats.filter { it.matches(vm.searchChats.trim()) }.sortedByDescending { it.pinned }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize()) {
+        Surface(Modifier.fillMaxSize().enterPage("library", drawer = true)) {
             Column(Modifier.safeDrawingPadding().imePadding().padding(18.dp)) {
                 var search by rememberSaveable { mutableStateOf(vm.searchChats.isNotEmpty()) }
                 var pinnedOnly by rememberSaveable { mutableStateOf(false) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Auvia", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
+                    Text("Auvia", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
                     IconButton(onClick = { search = !search; if (!search) vm.searchChats = "" }) {
                         Icon(Icons.Rounded.Search, "Search conversations")
                     }

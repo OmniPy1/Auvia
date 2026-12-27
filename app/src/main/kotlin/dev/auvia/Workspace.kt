@@ -1,29 +1,12 @@
 package dev.auvia
 
-import android.content.Context
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
-import android.util.Base64
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.security.KeyStore
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
-
-private val Context.localStore by preferencesDataStore("workspace")
 
 data class Workspace(
     val chats: List<Conversation> = emptyList(),
     val notes: List<String> = emptyList(),
-    val palette: Int = 0,
+    val palette: Int = Finish.MIDNIGHT.tint,
     val black: Boolean = false,
     val events: List<String> = emptyList(),
     val appearance: Appearance = Appearance(),
@@ -42,8 +25,7 @@ data class Workspace(
     val summary: String = "",
     val useSummary: Boolean = false,
     val provider: Route = Route.OLLAMA,
-    val styles: Map<String,String> = emptyMap(),
-    val secureWindow: Boolean = false
+    val styles: Map<String,String> = emptyMap()
 ) {
     val persona get() = personas.firstOrNull { it.name == chosen }
     fun encode(): String = JSONObject().put("version", 6).put("styles",JSONObject(styles)).put("provider",provider.name).put("dock", dock.encode())
@@ -64,8 +46,7 @@ data class Workspace(
         .put("origin", origin).put("model", model)
         .put("agents", JSONArray().apply { agents.forEach { put(JSONArray(listOf(it.name, it.instructions))) } })
         .put("callLimit", callLimit).put("synthesize", synthesize)
-        .put("recipes", JSONArray().apply { recipes.forEach { put(it.encode()) } })
-        .put("secureWindow", secureWindow).toString()
+        .put("recipes", JSONArray().apply { recipes.forEach { put(it.encode()) } }).toString()
 
     companion object {
         fun decode(data: String): Workspace {
@@ -75,7 +56,7 @@ data class Workspace(
             fun strings(name: String) = json.getJSONArray(name).let { a -> List(a.length()) { a.getString(it) } }
             fun turn(a: JSONArray) = Turn(a.getString(0), a.getString(1), a.getString(2), a.optLong(3), a.optLong(4))
             val common = Workspace(notes = strings("notes"),
-                palette = json.getInt("palette").also { require(it in 0..4) },
+                palette = json.getInt("palette").also { require(it in 0..5) },
                 black = json.getBoolean("black"), events = strings("events"))
             if (version == 1) {
                 val a = json.getJSONArray("turns")
@@ -116,8 +97,7 @@ data class Workspace(
                 summary = if (version >= 5) json.getString("summary").also { require(it.length <= 1500) } else "",
                 useSummary = version >= 5 && json.opt("useSummary") == true,
                 dock = if (version >= 4) DockPrefs.decode(json.optJSONObject("dock")) else DockPrefs(),
-                recipes = List(recipes.length()) { i -> SkillRecipe.decode(recipes.getJSONObject(i)) },
-                secureWindow = json.optBoolean("secureWindow", false))
+                recipes = List(recipes.length()) { i -> SkillRecipe.decode(recipes.getJSONObject(i)) })
         }
     }
 }

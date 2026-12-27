@@ -15,7 +15,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
 import java.io.*
 import java.security.SecureRandom
 import javax.crypto.Cipher
@@ -196,7 +195,7 @@ fun BackupControls(vm: AuviaModel) {
     val ready = (!needsPassword || (password.length in 12..256 && password.isNotBlank() &&
         (importing || password == repeat))) && (preview == null || selected.isNotEmpty())
     AlertDialog(onDismissRequest = { if (!running) reset() },
-        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+        properties = DialogProperties(),
         title = { Text(if (importing) "Import as new copies" else "Export encrypted text") },
         text = {
             LazyColumn(Modifier.heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -52,7 +52,7 @@ class DesignTest {
             return (maxOf(l1, l2) + .05f) / (minOf(l1, l2) + .05f)
         }
         Finish.entries.forEach { finish ->
-            for (i in 0..4) {
+            for (i in 0..5) {
                 val scheme = staticColors(finish, finish == Finish.BLACK, i)
                 listOf(scheme.surface, scheme.surfaceVariant).forEach { bg ->
                     listOf(scheme.onSurface, scheme.primary, scheme.secondary).forEach { fg ->
@@ -86,7 +86,7 @@ class DesignTest {
         assertEquals(.65f, restored.copy(highContrast = false).alpha, .001f)
         assertFalse(Appearance.decode(JSONObject()).highContrast)
         Finish.entries.forEach { finish ->
-            for (i in 0..4) {
+            for (i in 0..5) {
                 val scheme = strongerContrast(staticColors(finish, finish == Finish.BLACK, i))
                 for (text in listOf(scheme.primary, scheme.secondary, scheme.onSurface, scheme.onSurfaceVariant)) {
                     for (bg in listOf(scheme.surface, scheme.surfaceContainerHighest, scheme.surfaceVariant)) {

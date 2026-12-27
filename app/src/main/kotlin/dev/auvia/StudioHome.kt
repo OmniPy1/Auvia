@@ -24,8 +24,31 @@ import org.json.JSONObject
 @Composable
 internal fun StudioHome(vm: AuviaModel, list: LazyListState, go: (Place) -> Unit) {
     var group by rememberSaveable { mutableStateOf(Section.PERSONAL) }
+    var filter by rememberSaveable { mutableStateOf("") }
     val scroll = rememberScrollState()
     Column {
+        OutlinedTextField(filter, { filter = it.take(80) }, Modifier.fillMaxWidth().testTag("settings-search"),
+            singleLine = true, shape = MaterialTheme.shapes.large, placeholder = { Text("Search settings") },
+            leadingIcon = { Icon(Icons.Rounded.Search, null) },
+            trailingIcon = {
+                if (filter.isNotEmpty()) IconButton(onClick = { filter = "" }) {
+                    Icon(Icons.Rounded.Close, "Clear settings search")
+                }
+            })
+        if (filter.isNotBlank()) {
+            val matches = Section.entries.flatMap { it.places.toList() }.filter { p ->
+                (p.title + " " + p.summary + if (p == Place.LAYOUT) " navigation" else "").contains(filter.trim(), true)
+            }
+            val looks = "Appearance Studio themes typography colors motion".contains(filter.trim(), true)
+            LazyColumn(Modifier.fillMaxWidth()) {
+                if (looks) item { AppearanceControls(vm) }
+                items(matches, key = { it.name }) { p ->
+                    PreferenceRow(p.title, p.summary, p.mark, Modifier.testTag("open-" + p.name)) { go(p) }
+                }
+                if (!looks && matches.isEmpty()) item { Text("No matching settings", Modifier.padding(18.dp)) }
+            }
+            return
+        }
         Row(Modifier.fillMaxWidth().horizontalScroll(scroll).selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Section.entries.forEach { section ->
@@ -42,7 +65,7 @@ internal fun StudioHome(vm: AuviaModel, list: LazyListState, go: (Place) -> Unit
             if (section == Section.PERSONAL) list else key(section) { rememberLazyListState() }
         }
         val position = positions[group.ordinal]
-        LazyColumn(state = position, verticalArrangement = Arrangement.spacedBy(vm.state.dock.gap.dp),
+        LazyColumn(modifier = Modifier.enterPage(group), state = position, verticalArrangement = Arrangement.spacedBy(vm.state.dock.gap.dp),
             contentPadding = PaddingValues(top = 6.dp, bottom = 22.dp)) {
             item {
                 Text(when (group) {
@@ -81,7 +104,7 @@ internal fun StudioHome(vm: AuviaModel, list: LazyListState, go: (Place) -> Unit
                 }
             }
             if (group == Section.SYSTEM) item {
-                Text("Private build 0.7.0 · Stored on this device. No cloud sync. Export before uninstalling.",
+                Text("Private build 0.8.0 · Stored on this device. No cloud sync. Export before uninstalling.",
                     Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = .76f))
             }
@@ -93,12 +116,12 @@ internal fun StudioHome(vm: AuviaModel, list: LazyListState, go: (Place) -> Unit
 internal fun PreferenceRow(title: String, subtitle: String, mark: Mark, modifier: Modifier = Modifier, open: () -> Unit) {
     val style = LocalStyle.current
     Row(modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open)
-        .heightIn(min = 60.dp).padding(horizontal = style.padding.dp, vertical = (LocalDock.current.gap * .9f).dp),
+        .heightIn(min = 60.dp).padding(horizontal = style.padding.dp, vertical = (LocalDock.current.gap * .78f).dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Icon(mark.vector, null, tint = MaterialTheme.colorScheme.primary)
+        Icon(mark.vector, null, Modifier.size(21.dp), tint = MaterialTheme.colorScheme.onSurface)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            Text(subtitle, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .72f),
                 style = MaterialTheme.typography.bodyMedium)
         }
         Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = .66f))

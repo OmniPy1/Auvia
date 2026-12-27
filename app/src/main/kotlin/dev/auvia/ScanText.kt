@@ -16,7 +16,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.core.content.FileProvider
 import androidx.lifecycle.viewModelScope
 import com.google.android.gms.tasks.Tasks
@@ -137,7 +136,7 @@ internal fun scanActions(vm: AuviaModel): ScanActions {
     session.review?.let { text ->
         val combined = session.target?.combine(vm.chat, text)
         AlertDialog(onDismissRequest = session::discard,
-            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+            properties = DialogProperties(),
             title = { Text("Review scanned text") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {

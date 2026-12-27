@@ -14,7 +14,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
@@ -76,7 +75,7 @@ internal fun anyFilePicker(vm: AuviaModel): () -> Unit {
         val selected = field.selection
         val excerpt = if (selected.collapsed) field.text else field.text.substring(selected.min, selected.max)
         val ready = target?.combine(vm.chat, excerpt) != null && !vm.busy && !vm.importing
-        AlertDialog(onDismissRequest = ::close, properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+        AlertDialog(onDismissRequest = ::close, properties = DialogProperties(),
             title = { Text("Review file") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {

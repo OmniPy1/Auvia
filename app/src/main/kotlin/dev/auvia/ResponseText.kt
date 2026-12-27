@@ -152,12 +152,12 @@ fun ResponseText(text: String) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             for (block in blocks) {
                 when (block) {
-                    is ReplyBlock.Literal -> Text(block.source)
+                    is ReplyBlock.Literal -> Text(block.source, style = readingStyle())
                     is ReplyBlock.Prose -> Text(
                         remember(block, colors.primary) { inlineText(block.text, colors.primary) },
                         modifier = if (block.level > 0) Modifier.semantics { heading() } else Modifier,
                         style = when (block.level) {
-                            0 -> type.bodyLarge
+                            0 -> readingStyle()
                             1 -> type.headlineSmall
                             2 -> type.titleLarge
                             else -> type.titleMedium

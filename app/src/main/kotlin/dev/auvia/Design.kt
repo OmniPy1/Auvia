@@ -35,7 +35,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.core.view.WindowCompat
 import org.json.JSONObject
 import org.json.JSONArray
@@ -51,8 +50,8 @@ import androidx.compose.ui.semantics.stateDescription
 enum class Finish(
     val title: String, val base: Long, val card: Long, val tint: Int, val radius: Int, val inset: Int
 ) {
-    LIGHT("Pure Light", 0xFFFBFAFC, 0xFFF0EEF4, 2, 20, 18),
-    MIDNIGHT("Midnight Dark", 0xFF151519, 0xFF24242C, 0, 24, 18),
+    LIGHT("Pure Light", 0xFFFAF9F5, 0xFFF0EEE6, 5, 18, 18),
+    MIDNIGHT("Midnight Dark", 0xFF262624, 0xFF30302E, 5, 18, 18),
     BLACK("AMOLED Black", 0xFF000000, 0xFF151517, 0, 20, 18),
     DYNAMIC("Material You Dynamic", 0xFF19161E, 0xFF292531, 1, 22, 18),
     EXPRESSIVE("Expressive", 0xFF1C1821, 0xFF312636, 1, 36, 22),
@@ -100,15 +99,15 @@ data class Appearance(
 }
 
 internal val LocalStyle = compositionLocalOf { Appearance() }
-private val accentNames = listOf("Dusty lavender", "Mauve", "Powder blue", "Sage", "Teal")
-private val pastels = listOf(0xFFC2B3DC, 0xFFD4A8BA, 0xFFA8C8E1, 0xFFB1C8B1, 0xFF8FCAC0)
-private val inks = listOf(0xFF594273, 0xFF713D54, 0xFF2F536F, 0xFF39513A, 0xFF215752)
+private val accentNames = listOf("Dusty lavender", "Mauve", "Powder blue", "Sage", "Teal", "Terracotta")
+private val pastels = listOf(0xFFC2B3DC, 0xFFD4A8BA, 0xFFA8C8E1, 0xFFB1C8B1, 0xFF8FCAC0, 0xFFF0A17E)
+private val inks = listOf(0xFF594273, 0xFF713D54, 0xFF2F536F, 0xFF39513A, 0xFF215752, 0xFF963E21)
 
 internal fun staticColors(finish: Finish, black: Boolean, palette: Int): ColorScheme {
     val canvas = if (black) Color.Black else Color(finish.base)
     val light = canvas.luminance() > .5f
     val text = if (light) Color(0xFF25232B) else Color(0xFFF5EFE4)
-    val primary = Color((if (light) inks else pastels)[palette.coerceIn(0, 4)])
+    val primary = Color((if (light) inks else pastels)[palette.coerceIn(0, 5)])
     val panel = if (black) Color(Finish.BLACK.card) else Color(finish.card)
     val scheme = if (light) lightColorScheme() else darkColorScheme()
     val secondary = Color((if (light) inks else pastels)[if (palette == 4) 2 else 4])
@@ -128,7 +127,7 @@ internal fun staticColors(finish: Finish, black: Boolean, palette: Int): ColorSc
         tertiary = tertiary, tertiaryContainer = tertiary.wash(panel, .10f), onTertiaryContainer = text,
         outline = text.wash(panel, .62f), outlineVariant = text.wash(panel, .19f),
         inverseSurface = text, inverseOnSurface = canvas,
-        inversePrimary = Color((if (light) pastels else inks)[palette.coerceIn(0,4)]),
+        inversePrimary = Color((if (light) pastels else inks)[palette.coerceIn(0,5)]),
         scrim = Color.Black
     )
 }
@@ -168,8 +167,8 @@ internal fun typeStyles(style: Appearance): Typography {
     }
     return Typography(
         displayLarge = base.displayLarge.adjust(true), displayMedium = base.displayMedium.adjust(true),
-        displaySmall = base.displaySmall.adjust(true), headlineLarge = base.headlineLarge.adjust(true),
-        headlineMedium = base.headlineMedium.adjust(true), headlineSmall = base.headlineSmall.adjust(true),
+        displaySmall = base.displaySmall.adjust(true), headlineLarge = base.headlineLarge.adjust(true).copy(fontFamily = FontFamily.Serif),
+        headlineMedium = base.headlineMedium.adjust(true).copy(fontFamily = FontFamily.Serif), headlineSmall = base.headlineSmall.adjust(true),
         titleLarge = base.titleLarge.adjust(true), titleMedium = base.titleMedium.adjust(true),
         titleSmall = base.titleSmall.adjust(true), bodyLarge = base.bodyLarge.adjust(),
         bodyMedium = base.bodyMedium.adjust(), bodySmall = base.bodySmall.adjust(),
@@ -256,7 +255,7 @@ internal data class ThemeDraft(val style: Appearance, val palette: Int) {
             require(root.getString("format") == "auvia-theme-1")
             val palette = root.getInt("palette")
             val values = root.getJSONObject("style")
-            require(palette in 0..4 && values.getInt("version") == 1)
+            require(palette in 0..5 && values.getInt("version") == 1)
             require(Finish.entries.any { it.name == values.getString("finish") })
             return ThemeDraft(Appearance.decode(values), palette)
         }
@@ -272,7 +271,7 @@ fun AppearanceControls(vm: AuviaModel) {
     if (editing) {
         Dialog(
             onDismissRequest = { editing = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn)
+            properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
             StyleEditor(active, { editing = false }) { chosen ->
                 vm.update(chosen.applyTo(vm.state))

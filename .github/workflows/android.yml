@@ -2,7 +2,7 @@ name: Android verification
 on:
   push:
     branches: [main]
-    paths: ['app/**', 'gradle/**', 'core/**', '*.kts', 'gradle.properties', '.github/workflows/android.yml']
+    paths: ['app/**', '.github/check-capture.sh', 'gradle/**', 'core/**', '*.kts', 'gradle.properties', '.github/workflows/android.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -45,7 +45,7 @@ jobs:
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/apksigner" verify --verbose --print-certs Auvia-candidate.apk
           "$tools/aapt" dump badging Auvia-candidate.apk > "$RUNNER_TEMP/manifest.txt"
-          grep -q "package: name='dev.auvia.candidate'" "$RUNNER_TEMP/manifest.txt"
+          grep -q "package: name='dev.auvia.candidate8'" "$RUNNER_TEMP/manifest.txt"
           if grep -q application-debuggable "$RUNNER_TEMP/manifest.txt"; then exit 1; fi
           sha256sum Auvia-candidate.apk Auvia-candidate.cdx.json > SHA256SUMS
       - name: Lint
@@ -58,7 +58,15 @@ jobs:
           api-level: 35
           arch: x86_64
           disable-animations: true
-          script: gradle --no-daemon --console=plain :app:connectedReleaseAndroidTest
+          script: |
+            gradle --no-daemon --console=plain :app:connectedReleaseAndroidTest
+            bash .github/check-capture.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Auvia-emulator-capture
+          path: capture-check/
+          if-no-files-found: error
+          retention-days: 2
       - name: Count executed test cases
         if: always()
         run: |

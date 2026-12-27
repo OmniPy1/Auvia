@@ -28,7 +28,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
 import kotlinx.coroutines.*
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -207,7 +206,7 @@ internal fun ProfileMenu(vm: AuviaModel, go: (Place) -> Unit) {
         show = false
     }
     Dialog(onDismissRequest = { close() },
-        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn)) {
+        properties = DialogProperties()) {
         Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer) {
             Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
