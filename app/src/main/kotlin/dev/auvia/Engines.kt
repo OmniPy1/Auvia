@@ -59,11 +59,11 @@ class Engines {
     }
 
     // Called only by an explicit, user-initiated discovery request. Sends no prompts or grants.
-    suspend fun models(origin: String): List<String> {
-        val message = okhttp3.Request.Builder().url(endpoint(origin, "tags")).get().build()
+    suspend fun models(origin: String, route: Route = Route.OLLAMA): List<String> {
+        val message = okhttp3.Request.Builder().url(endpoint(origin, "tags", route)).get().build()
         return exchange(message) { source ->
             require(!source.request(512L * 1024 + 1)) { "Model catalog too large" }
-            modelNames(source.readUtf8())
+            modelNames(source.readUtf8(), route)
         }
     }
 
@@ -105,9 +105,12 @@ class Engines {
             } else {
                 val payload = JSONObject().put("model", request.model).put("stream", true)
                     .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", request.prompt)))
-                val message = okhttp3.Request.Builder().url(endpoint(request.origin, "chat"))
+                val message = okhttp3.Request.Builder().url(endpoint(request.origin, "chat", request.route))
                     .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
-                exchange(message) { source -> readOllama(source) { append(it) } }
+                exchange(message) { source ->
+                    if (request.route == Route.LLAMA) readCompletions(source) { append(it) }
+                    else readOllama(source) { append(it) }
+                }
             }
 
             ensureActive()
@@ -153,7 +156,8 @@ class Engines {
     }
 }
 
-internal fun endpoint(origin: String, operation: String): HttpUrl {
+internal fun endpoint(origin: String, operation: String, route: Route = Route.OLLAMA): HttpUrl {
+    require(route != Route.DEVICE)
     require(operation == "chat" || operation == "tags")
     require(origin.length <= 256 && validOrigin(origin))
     val url = origin.toHttpUrl()
@@ -161,5 +165,5 @@ internal fun endpoint(origin: String, operation: String): HttpUrl {
     val canonical = url.toString().removeSuffix("/")
     require(canonical.equals(origin, true) ||
         (url.port == 443 && (canonical + ":443").equals(origin, true)))
-    return url.newBuilder().addPathSegment("api").addPathSegment(operation).build()
+    return url.newBuilder().encodedPath(if (operation == "chat") route.chatPath else route.catalogPath).build()
 }

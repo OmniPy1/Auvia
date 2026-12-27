@@ -1,0 +1,88 @@
+package dev.auvia
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+
+internal data class SessionStats(val projects: Int, val drafts: Int, val answers: Int, val measured: Int, val median: Long?)
+
+internal fun sessionStats(chats: List<Conversation>): SessionStats {
+    val times = chats.flatMap { c -> c.turns.map { it.milliseconds } }.filter { it > 0 }.sorted()
+    val mid = times.size / 2
+    val median = when {
+        times.isEmpty() -> null
+        times.size % 2 == 1 -> times[mid]
+        else -> times[mid-1] + (times[mid]-times[mid-1]) / 2
+    }
+    return SessionStats(chats.map { it.folder }.filter(String::isNotBlank).distinct().size,
+        chats.count { it.draft.isNotBlank() }, chats.sumOf { it.turns.size }, times.size, median)
+}
+
+@Composable
+internal fun CommandCenter(vm: AuviaModel, list: LazyListState, go: (Place) -> Unit) {
+    val state = vm.state
+    val stats = remember(state.chats) { sessionStats(state.chats) }
+    val selected = when {
+        vm.localOnly -> "Gemini Nano · " + vm.availability
+        vm.origin.isBlank() || vm.model.isBlank() -> state.provider.label + " · setup incomplete"
+        else -> state.provider.label + " · " + vm.model + " · " + vm.origin
+    }
+    val now = when {
+        vm.benchmark.running -> vm.benchmark.status
+        vm.teamBusy -> vm.teamStatus.ifBlank { "Starting team" }
+        vm.busy -> "Generating an answer"
+        vm.voice.capturing -> "Listening"
+        vm.voice.running -> vm.voice.status
+        vm.importing -> "Processing input"
+        vm.probing || vm.listing -> "Checking models"
+        else -> "No foreground task"
+    }
+    LazyColumn(state = list, contentPadding = PaddingValues(vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(state.dock.gap.dp)) {
+        item {
+            Panel {
+                Text("Now", style = MaterialTheme.typography.titleLarge)
+                Text(now, color = MaterialTheme.colorScheme.primary)
+                Text(selected)
+                if (vm.busy || vm.voice.running)
+                    Button(onClick = vm::stop) { Text("Stop current task") }
+                if (vm.teamBusy || vm.findings.isNotEmpty()) TeamResults(vm)
+                Text("Your model cannot access GitHub connections. Online requests need a separate approval for each send.")
+                TextButton(onClick = { go(Place.MODELS) }) { Text("Review model route") }
+            }
+        }
+        item { Panel { BackgroundSkills(vm) } }
+        item {
+            Panel {
+                Text("Saved work", style = MaterialTheme.typography.titleLarge)
+                Text("${stats.projects} projects · ${stats.drafts} drafts · ${state.notes.size} notes")
+                Text("${stats.answers} answers in ${state.chats.size} regular chats")
+                stats.median?.let { Text("Median response time · $it ms across ${stats.measured} measured answers") }
+                Text("Temporary chats are excluded. No billing data is available.", style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = { go(Place.PROJECTS) }) { Text("Search workspace") }
+            }
+        }
+        item {
+            Panel {
+                Text("Privacy and storage", style = MaterialTheme.typography.titleLarge)
+                Text(vm.storage.ifBlank { "Encrypted workspace open" })
+                Text(if (!state.useSummary) "Memory off" else if (!vm.localOnly || vm.temporary)
+                    "Personal memory paused" else "Personal memory enabled on device")
+                Text(if (state.voice.readReplies) "Regular replies may play aloud" else "Automatic playback off")
+                listOf(Place.MEMORY, Place.GITHUB, Place.BACKUPS, Place.DEVICE).forEach { p -> ToolLine(p) { go(p) } }
+            }
+        }
+        item {
+            Panel {
+                Text("Recent activity", style = MaterialTheme.typography.titleLarge)
+                if (state.events.isEmpty()) Text("No saved activity")
+                state.events.take(5).forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                TextButton(onClick = { go(Place.ACTIVITY) }) { Text("All activity") }
+            }
+        }
+    }
+}

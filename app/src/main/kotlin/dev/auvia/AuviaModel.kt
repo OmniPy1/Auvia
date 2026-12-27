@@ -150,6 +150,12 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         update(state.copy(localOnly = on))
     }
 
+    fun switchProtocol(route: Route) {
+        if (route == Route.DEVICE || route == state.provider || busy || listing || localOnly) return
+        changeOrigin("")
+        update(state.copy(provider = route, model = "", origin = ""))
+    }
+
     fun changeOrigin(text: String) {
         origin = text
         model = ""
@@ -165,7 +171,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         models = emptyList()
         viewModelScope.launch {
             try {
-                val found = engines.models(host)
+                val found = engines.models(host, state.provider)
                 if (host == origin.trim().trimEnd('/')) {
                     models = found
                     notice = if (found.isEmpty()) "No compatible server models found." else ""
@@ -173,7 +179,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                notice = "Couldn’t list models. Check the server address, certificate and access to /api/tags."
+                notice = "Couldn’t list models. Check the server address, certificate and access to " + state.provider.catalogPath
             } finally { listing = false }
         }
     }
@@ -253,7 +259,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     private fun request(): Request? {
         val prompt = window()?.prompt ?: return null
         return if (localOnly) Request(Route.DEVICE, "", "Gemini Nano", prompt)
-        else Request(Route.OLLAMA, origin.trim().trimEnd('/'), model.trim(), prompt)
+        else Request(state.provider, origin.trim().trimEnd('/'), model.trim(), prompt)
     }
 
     val agentName = mutableStateOf("")
@@ -341,7 +347,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         val id = ++epoch
         val starting = chat
         val speakOnCompletion = state.voice.readReplies && !temporary
-        val label = if (localOnly) "Gemini Nano · device" else req.model + " · " + req.origin
+        val label = if (localOnly) "Gemini Nano · device" else req.route.label + " · " + req.model + " · " + req.origin
         if (!localOnly && !temporary) update(state.copy(origin = req.origin, model = req.model))
         stopVoice()
         busy = true

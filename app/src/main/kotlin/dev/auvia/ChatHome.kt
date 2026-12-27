@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.dp
 internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modifier) {
     var open by remember { mutableStateOf(false) }
     val ready = !vm.busy && vm.loaded && !vm.listing && !vm.importing
-    val current = if (vm.localOnly) "Gemini Nano" else vm.model.ifBlank { "Ollama" }
+    val current = if (vm.localOnly) "Gemini Nano" else vm.model.ifBlank { vm.state.provider.label }
     Box(modifier) {
         Row(Modifier.heightIn(min = 48.dp).clickable(enabled = ready) { open = true },
             verticalAlignment = Alignment.CenterVertically) {
@@ -46,7 +46,7 @@ internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modi
                 })
             val names = (listOf(vm.model) + vm.models).filter { it.isNotBlank() }.distinct()
             if (names.isEmpty()) {
-                DropdownMenuItem(text = { Text("Set up Ollama") }, leadingIcon = { Icon(Icons.Rounded.Cloud, null) },
+                DropdownMenuItem(text = { Text("Set up a server") }, leadingIcon = { Icon(Icons.Rounded.Cloud, null) },
                     onClick = { open = false; vm.setLocal(false); configure() })
             } else {
                 Text(vm.origin, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(14.dp))

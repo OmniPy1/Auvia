@@ -5,10 +5,13 @@ import org.json.JSONObject
 
 enum class Place(val title: String, val summary: String, val mark: Mark) {
     CHAT("Chat", "Conversation, text files and highlights", Mark.CHAT),
+    PROJECTS("Projects", "Group chats and search across your workspace", Mark.BOOKMARK),
+    TOOLS("Studios", "Documents, code, research, writing and data", Mark.PEN),
+    CENTER("Command center", "Usage, ongoing work and account status", Mark.GAUGE),
     NOTES("Notes", "Search, edit and reuse private notes", Mark.BOOKMARK),
     ACTIVITY("Activity", "Background checks, results and history", Mark.PULSE),
     STUDIO("Studio", "Every tool and setting", Mark.TUNE),
-    MODELS("Models", "Gemini Nano or a trusted Ollama server", Mark.MODEL),
+    MODELS("Models", "Gemini Nano, Ollama or llama.cpp", Mark.MODEL),
     IDENTITY("Assistant", "Names, greetings and response styles", Mark.PERSON),
     VOICE("Voice", "Speech, pronunciation speed and dictation", Mark.MIC),
     AGENTS("Agents", "Roles, team runs and call limits", Mark.TEAM),
@@ -65,7 +68,7 @@ data class DockPrefs(
 
 internal enum class Section(val title: String, vararg val places: Place) {
     PERSONAL("Personal", Place.LAYOUT, Place.MEMORY, Place.IDENTITY, Place.VOICE),
-    WORK("Workspace", Place.CHAT, Place.NOTES, Place.ACTIVITY),
-    AI("AI tools", Place.MODELS, Place.AGENTS, Place.LABS, Place.BENCHMARK),
+    WORK("Workspace", Place.PROJECTS, Place.CENTER, Place.CHAT, Place.NOTES, Place.ACTIVITY),
+    AI("AI tools", Place.MODELS, Place.TOOLS, Place.AGENTS, Place.LABS, Place.BENCHMARK),
     SYSTEM("System", Place.GITHUB, Place.BACKUPS, Place.DEVICE)
 }

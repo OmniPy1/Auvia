@@ -15,6 +15,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
@@ -36,7 +38,10 @@ internal fun StudioHome(vm: AuviaModel, list: LazyListState, go: (Place) -> Unit
                 }
             }
         }
-        val position = if (group == Section.PERSONAL) list else key(group) { rememberLazyListState() }
+        val positions = Section.entries.map { section ->
+            if (section == Section.PERSONAL) list else key(section) { rememberLazyListState() }
+        }
+        val position = positions[group.ordinal]
         LazyColumn(state = position, verticalArrangement = Arrangement.spacedBy(vm.state.dock.gap.dp),
             contentPadding = PaddingValues(top = 6.dp, bottom = 22.dp)) {
             item {
@@ -50,19 +55,20 @@ internal fun StudioHome(vm: AuviaModel, list: LazyListState, go: (Place) -> Unit
             }
             item {
                 Surface(shape = MaterialTheme.shapes.large,
+                    border = if (vm.state.appearance.highContrast) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
                     color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = vm.state.appearance.alpha)) {
                     Column(Modifier.fillMaxWidth()) {
                         if (group == Section.PERSONAL) AppearanceControls(vm)
                         group.places.forEachIndexed { index, place ->
                             if (index > 0 || group == Section.PERSONAL) {
-                                HorizontalDivider(Modifier.padding(start = 52.dp, end = 16.dp),
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = .12f))
+                                HorizontalDivider(Modifier.padding(start = (vm.state.appearance.padding + 38).dp, end = vm.state.appearance.padding.dp),
+                                    color = MaterialTheme.colorScheme.outlineVariant)
                             }
                             PreferenceRow(
                                 title = if (place == Place.LAYOUT) "Navigation & layout" else place.title,
                                 subtitle = when (place) {
                                     Place.IDENTITY -> vm.state.persona?.name ?: "Auvia"
-                                    Place.MODELS -> if (vm.localOnly) "Gemini Nano · on device" else vm.model.ifBlank { "Configure Ollama" }
+                                    Place.MODELS -> if (vm.localOnly) "Gemini Nano · on device" else vm.model.ifBlank { "Configure " + vm.state.provider.label }
                                     Place.LAYOUT -> vm.state.dock.tabs.size.toString() + " shortcuts · spacing and fields"
                                     Place.VOICE -> "Voice, language and playback"
                                     Place.GITHUB -> "Read-only repository access"
@@ -75,7 +81,7 @@ internal fun StudioHome(vm: AuviaModel, list: LazyListState, go: (Place) -> Unit
                 }
             }
             if (group == Section.SYSTEM) item {
-                Text("Private preview 0.6.0 · Stored on this device. No cloud sync. Export before uninstalling.",
+                Text("Private build 0.7.0 · Stored on this device. No cloud sync. Export before uninstalling.",
                     Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = .76f))
             }
@@ -89,10 +95,10 @@ internal fun PreferenceRow(title: String, subtitle: String, mark: Mark, modifier
     Row(modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open)
         .heightIn(min = 60.dp).padding(horizontal = style.padding.dp, vertical = (LocalDock.current.gap * .9f).dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Icon(mark.vector, null, tint = MaterialTheme.colorScheme.onSurface)
+        Icon(mark.vector, null, tint = MaterialTheme.colorScheme.primary)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(subtitle, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .73f),
+            Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium)
         }
         Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = .66f))
@@ -210,7 +216,7 @@ internal fun NavigationEditor(vm: AuviaModel, list: LazyListState) {
                         AuviaPanel {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("Show labels when they fit", Modifier.weight(1f))
-                                Switch(prefs.labels, { change(prefs.copy(labels = it)) }, modifier = Modifier.testTag("dock-labels"))
+                                Switch(prefs.labels, { change(prefs.copy(labels = it)) }, modifier = Modifier.testTag("dock-labels").semantics { contentDescription = "Show labels when they fit" })
                             }
                             Adjust("Icon size", prefs.iconSize, 20..32, " dp") { change(prefs.copy(iconSize = it)) }
                         }

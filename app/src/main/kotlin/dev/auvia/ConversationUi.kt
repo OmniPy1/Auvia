@@ -167,7 +167,7 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
                     Text(if (expanded) "Collapse composer" else "Expand composer")
                 }
             }
-            listOf(Place.MODELS, Place.AGENTS, Place.LABS, Place.VOICE, Place.ACTIVITY).forEach { place ->
+            listOf(Place.TOOLS, Place.MODELS, Place.AGENTS, Place.LABS, Place.VOICE, Place.ACTIVITY).forEach { place ->
                 ToolLine(place) { menu = false; go(place) }
             }
         }
@@ -195,7 +195,7 @@ internal fun ConversationLibrary(vm: AuviaModel, close: () -> Unit, go: (Place) 
                     shape = fieldShape(), label = { Text("Search chats and folders") }, singleLine = true)
                 LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                     if (!search) item {
-                        listOf(Place.AGENTS, Place.NOTES, Place.ACTIVITY, Place.LABS, Place.LAYOUT).forEach { place ->
+                        listOf(Place.PROJECTS, Place.TOOLS, Place.AGENTS, Place.NOTES, Place.CENTER, Place.LABS, Place.LAYOUT).forEach { place ->
                             Row(Modifier.fillMaxWidth().clickable { go(place) }.heightIn(min = 50.dp).padding(horizontal = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                                 Icon(place.mark.vector, null)

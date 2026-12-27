@@ -8,10 +8,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
@@ -24,7 +20,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -36,13 +31,22 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.core.view.WindowCompat
 import org.json.JSONObject
+import org.json.JSONArray
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 
 enum class Finish(
     val title: String, val base: Long, val card: Long, val tint: Int, val radius: Int, val inset: Int
@@ -67,16 +71,17 @@ data class Appearance(
     val inset: Int = -1,
     val opacity: Int = -1,
     val reduceMotion: Boolean = false,
-    val speed: Int = 100
+    val speed: Int = 100,
+    val highContrast: Boolean = false
 ) {
     val corner get() = if (radius < 0) finish.radius else radius
     val padding get() = if (inset < 0) finish.inset else inset
-    val alpha get() = if (opacity >= 0) opacity / 100f else if (finish == Finish.GLASS) .74f else 1f
+    val alpha get() = if (highContrast) 1f else if (opacity >= 0) opacity / 100f else if (finish == Finish.GLASS) .74f else 1f
     val transitionMs get() = if (reduceMotion) 0 else 18000 / speed
 
     fun encode(): JSONObject = JSONObject().put("version", 1).put("finish", finish.name)
         .put("typePercent", typePercent).put("radius", radius).put("inset", inset)
-        .put("opacity", opacity).put("reduceMotion", reduceMotion).put("speed", speed)
+        .put("opacity", opacity).put("reduceMotion", reduceMotion).put("speed", speed).put("highContrast", highContrast)
 
     companion object {
         fun decode(json: JSONObject): Appearance {
@@ -87,7 +92,8 @@ data class Appearance(
                 Finish.entries.firstOrNull { it.name == json.optString("finish") } ?: Finish.MIDNIGHT,
                 read("typePercent", 90..135, 100), read("radius", 0..40, -1),
                 read("inset", 10..26, -1), read("opacity", 60..100, -1),
-                json.optBoolean("reduceMotion", false), read("speed", 50..150, 100)
+                json.optBoolean("reduceMotion", false), read("speed", 50..150, 100),
+                json.optBoolean("highContrast", false)
             )
         }
     }
@@ -105,24 +111,50 @@ internal fun staticColors(finish: Finish, black: Boolean, palette: Int): ColorSc
     val primary = Color((if (light) inks else pastels)[palette.coerceIn(0, 4)])
     val panel = if (black) Color(Finish.BLACK.card) else Color(finish.card)
     val scheme = if (light) lightColorScheme() else darkColorScheme()
+    val secondary = Color((if (light) inks else pastels)[if (palette == 4) 2 else 4])
+    val tertiary = Color((if (light) inks else pastels)[if (palette == 1) 3 else 1])
+    val ink = if (light) Color.White else Color(0xFF211F27)
+    fun Color.wash(over: Color, amount: Float) = copy(alpha = amount).compositeOver(over)
     return scheme.copy(
         background = canvas, surface = canvas, primary = primary, surfaceTint = primary,
-        onPrimary = if (light) Color.White else Color(0xFF211F27),
-        onSurface = text, onBackground = text, onSurfaceVariant = text,
-        surfaceVariant = panel, surfaceContainer = panel, surfaceContainerHigh = panel,
-        surfaceContainerHighest = panel, primaryContainer = panel, onPrimaryContainer = primary,
-        secondary = if (light) Color(0xFF215752) else Color(0xFF8FCAC0),
-        secondaryContainer = panel, onSecondaryContainer = primary
+        onPrimary = ink, onSecondary = ink, onTertiary = ink,
+        onSurface = text, onBackground = text, onSurfaceVariant = text.wash(panel, .87f),
+        surfaceVariant = panel, surfaceContainer = panel,
+        surfaceContainerLowest = canvas, surfaceContainerLow = panel.wash(canvas, .60f),
+        surfaceContainerHigh = primary.wash(panel, .035f),
+        surfaceContainerHighest = primary.wash(panel, .065f),
+        primaryContainer = primary.wash(panel, .08f), onPrimaryContainer = text,
+        secondary = secondary, secondaryContainer = secondary.wash(panel, .10f), onSecondaryContainer = text,
+        tertiary = tertiary, tertiaryContainer = tertiary.wash(panel, .10f), onTertiaryContainer = text,
+        outline = text.wash(panel, .62f), outlineVariant = text.wash(panel, .19f),
+        inverseSurface = text, inverseOnSurface = canvas,
+        inversePrimary = Color((if (light) pastels else inks)[palette.coerceIn(0,4)]),
+        scrim = Color.Black
+    )
+}
+
+internal fun strongerContrast(base: ColorScheme): ColorScheme {
+    val light = base.background.luminance() > .5f
+    val ink = if (light) Color.Black else Color.White
+    val fill = if (light) Color.White else Color.Black
+    fun accent(color: Color) = ink.copy(alpha = .41f).compositeOver(color)
+    return base.copy(
+        surface = fill, background = fill, surfaceContainerLowest = fill,
+        onSurface = ink, onSurfaceVariant = ink, onBackground = ink,
+        primary = accent(base.primary), secondary = accent(base.secondary), tertiary = accent(base.tertiary),
+        onPrimary = fill, onSecondary = fill, onTertiary = fill,
+        onPrimaryContainer = ink, onSecondaryContainer = ink, onTertiaryContainer = ink,
+        outline = ink, outlineVariant = ink.copy(alpha = .54f).compositeOver(fill)
     )
 }
 
 @Composable
 private fun paletteFor(style: Appearance, black: Boolean, accent: Int): ColorScheme {
-    if (!black && style.finish == Finish.DYNAMIC && Build.VERSION.SDK_INT >= 31) {
+    val base = if (!black && style.finish == Finish.DYNAMIC && Build.VERSION.SDK_INT >= 31) {
         val context = LocalContext.current
-        return if (isSystemInDarkTheme()) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-    }
-    return remember(style.finish, black, accent) { staticColors(style.finish, black, accent) }
+        if (isSystemInDarkTheme()) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    } else remember(style.finish, black, accent) { staticColors(style.finish, black, accent) }
+    return if (style.highContrast) strongerContrast(base) else base
 }
 
 internal fun typeStyles(style: Appearance): Typography {
@@ -177,8 +209,8 @@ fun AuviaTheme(state: Workspace, content: @Composable () -> Unit) {
 fun AuviaPanel(content: @Composable ColumnScope.() -> Unit) {
     val a = LocalStyle.current
     val colors = MaterialTheme.colorScheme
-    val frosted = a.finish == Finish.GLASS
-    val aurora = a.finish == Finish.AURORA
+    val frosted = !a.highContrast && a.finish == Finish.GLASS
+    val aurora = !a.highContrast && a.finish == Finish.AURORA
     val base = colors.surfaceVariant.copy(alpha = a.alpha)
     val tint = when {
         frosted -> colors.primary.copy(alpha = .08f)
@@ -187,7 +219,11 @@ fun AuviaPanel(content: @Composable ColumnScope.() -> Unit) {
     }
     Surface(
         modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
-        color = base, border = if (frosted) BorderStroke(1.dp, colors.primary.copy(alpha = .32f)) else null
+        color = base, border = when {
+            a.highContrast -> BorderStroke(1.dp, colors.outlineVariant)
+            frosted -> BorderStroke(1.dp, colors.primary.copy(alpha = .32f))
+            else -> null
+        }
     ) {
         Column(
             Modifier.background(Brush.linearGradient(listOf(tint, Color.Transparent))).padding(a.padding.dp),
@@ -236,7 +272,7 @@ fun AppearanceControls(vm: AuviaModel) {
     if (editing) {
         Dialog(
             onDismissRequest = { editing = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
+            properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn)
         ) {
             StyleEditor(active, { editing = false }) { chosen ->
                 vm.update(chosen.applyTo(vm.state))
@@ -280,7 +316,7 @@ private fun ThemePreview(draft: ThemeDraft, section: Int) {
                     }
                     else -> {
                         AuviaPanel {
-                            Text(if (section == 4) "Theme file preview" else "Your personal AI",
+                            Text(if (section == 4) "Theme file preview" else if (section == 5) "My themes" else "Your personal AI",
                                 style = MaterialTheme.typography.titleMedium)
                         }
                         DockPreview(dock)
@@ -311,8 +347,8 @@ private fun StyleEditor(active: ThemeDraft, cancel: () -> Unit, apply: (ThemeDra
                     Button(onClick = { apply(draft) }) { Text("Apply") }
                 }
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup()) {
-                    listOf("Themes", "Colors", "Type & shape", "Motion", "Files").forEachIndexed { index, name ->
-                        TextButton(onClick = { section = index }) {
+                    listOf("Themes", "Colors", "Type & shape", "Motion", "Files", "My themes").forEachIndexed { index, name ->
+                        TextButton(onClick = { section = index }, modifier = Modifier.semantics { selected = section == index }) {
                             Text(name, color = if (section == index) MaterialTheme.colorScheme.primary
                                 else MaterialTheme.colorScheme.onSurface,
                                 fontWeight = if (section == index) FontWeight.Bold else FontWeight.Normal)
@@ -364,8 +400,17 @@ private fun StyleEditor(active: ThemeDraft, cancel: () -> Unit, apply: (ThemeDra
                                 Adjust("Panel padding", options.padding, 10..26, " dp") {
                                     setStyle(options.copy(inset = it))
                                 }
-                                Adjust("Panel opacity", (options.alpha * 100).roundToInt(), 60..100, "%") {
-                                    setStyle(options.copy(opacity = it))
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Higher contrast", Modifier.weight(1f))
+                                    Switch(options.highContrast, { setStyle(options.copy(highContrast = it)) },
+                                        Modifier.semantics { contentDescription = "Higher contrast" })
+                                }
+                                if (options.highContrast) {
+                                    Text("Solid surfaces, stronger controls and clearer outlines. Your transparency setting is preserved.")
+                                } else {
+                                    Adjust("Panel opacity", (options.alpha * 100).roundToInt(), 60..100, "%") {
+                                        setStyle(options.copy(opacity = it))
+                                    }
                                 }
                             }
                             3 -> {
@@ -381,7 +426,8 @@ private fun StyleEditor(active: ThemeDraft, cancel: () -> Unit, apply: (ThemeDra
                                 }
                                 Text("Navigation speed affects the icon and label transitions. Android also controls animation scaling.")
                             }
-                            else -> ThemeFiles(encoded) { encoded = it }
+                            4 -> ThemeFiles(encoded) { encoded = it }
+                            5 -> ThemeLibrary(draft) { encoded = it.encode() }
                         }
                     }
                 }
@@ -409,7 +455,7 @@ internal fun Adjust(label: String, value: Int, limits: IntRange, unit: String, u
     Slider(
         value = value.toFloat(), onValueChange = { update(it.roundToInt()) },
         valueRange = limits.first.toFloat()..limits.last.toFloat(),
-        modifier = Modifier.semantics { contentDescription = label }
+        modifier = Modifier.semantics { contentDescription = label; stateDescription = value.toString() + unit }
     )
 }
 
@@ -422,6 +468,7 @@ private fun ThemeFiles(encoded: String, preview: (String) -> Unit) {
         if (uri != null) scope.launch {
             status = withContext(Dispatchers.IO) {
                 runCatching {
+                    require(uri.scheme == "content")
                     requireNotNull(resolver.openOutputStream(uri, "wt")).use { it.write(encoded.toByteArray()) }
                     "Theme file saved."
                 }.getOrDefault("Could not save the theme file. Choose a writable location.")
@@ -432,6 +479,7 @@ private fun ThemeFiles(encoded: String, preview: (String) -> Unit) {
         if (uri != null) scope.launch {
             val parsed = withContext(Dispatchers.IO) {
                 runCatching {
+                    require(uri.scheme == "content")
                     requireNotNull(resolver.openInputStream(uri)).bufferedReader().use { input ->
                         val text = StringBuilder()
                         while (text.length <= 4096) {
@@ -451,7 +499,147 @@ private fun ThemeFiles(encoded: String, preview: (String) -> Unit) {
         }
     }
     Text("Transfer the preview as an Auvia theme. Only appearance settings are included.")
-    OutlinedButton(onClick = { writer.launch("Auvia-theme.json") }) { Text("Export preview") }
-    OutlinedButton(onClick = { reader.launch(arrayOf("application/json","text/plain")) }) { Text("Import to preview") }
+    OutlinedButton(onClick = {
+        runCatching { writer.launch("Auvia-theme.json") }.onFailure { status = "No document picker is available." }
+    }) { Text("Export preview") }
+    OutlinedButton(onClick = {
+        runCatching { reader.launch(arrayOf("application/json","text/plain")) }
+            .onFailure { status = "No document picker is available." }
+    }) { Text("Import to preview") }
     if (status.isNotBlank()) Text(status)
+}
+
+internal data class SavedLook(val name: String, val theme: ThemeDraft) {
+    init {
+        require(name == name.trim() && name.isNotEmpty() && name.length <= 40 &&
+            name.none { it.isISOControl() })
+    }
+}
+
+internal data class ThemeShelf(val entries: List<SavedLook> = emptyList()) {
+    init {
+        require(entries.size <= 24)
+        require(entries.map { it.name.lowercase() }.distinct().size == entries.size)
+    }
+    fun add(item: SavedLook) = ThemeShelf(listOf(item) + entries)
+    fun drop(item: SavedLook) = ThemeShelf(entries - item)
+    fun encode() = JSONObject().put("version", 1).put("items", JSONArray().apply {
+        entries.forEach { put(JSONObject().put("name", it.name).put("theme", it.theme.encode())) }
+    }).toString()
+
+    companion object {
+        fun decode(raw: String?): ThemeShelf {
+            if (raw == null) return ThemeShelf()
+            require(raw.length <= 65536)
+            val body = JSONObject(raw)
+            require(body.getInt("version") == 1)
+            val values = body.getJSONArray("items")
+            require(values.length() <= 24)
+            return ThemeShelf(List(values.length()) { i ->
+                val item = values.getJSONObject(i)
+                SavedLook(item.getString("name"), ThemeDraft.decode(item.getString("theme")))
+            })
+        }
+    }
+}
+
+// Include an expected-value check so concurrent editor instances cannot silently replace a newer list.
+private val shelfLock = Mutex()
+
+@Composable
+private fun ThemeLibrary(draft: ThemeDraft, preview: (ThemeDraft) -> Unit) {
+    val context = LocalContext.current.applicationContext
+    val vault = remember(context) { SealedRecord(context, "themes_v1", "auvia.themes.v1") }
+    val scope = rememberCoroutineScope()
+    var shelf by remember { mutableStateOf<ThemeShelf?>(null) }
+    var name by remember { mutableStateOf("") }
+    var removal by remember { mutableStateOf<SavedLook?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("") }
+    var revision by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(revision) {
+        status = "Loading themes…"
+        try {
+            shelf = shelfLock.withLock { ThemeShelf.decode(vault.read()) }
+            status = ""
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            status = "Your saved themes could not be opened. Unlock this device and retry."
+        }
+    }
+
+    fun write(next: ThemeShelf, saved: Boolean) {
+        if (saving) return
+        val expected = shelf ?: return
+        saving = true
+        scope.launch {
+            try {
+                shelfLock.withLock {
+                    check(ThemeShelf.decode(vault.read()) == expected)
+                    vault.write(next.encode())
+                }
+                shelf = next
+                if (saved) name = ""
+                status = if (saved) "Saved on this device." else "Removed from My themes."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                shelf = null
+                status = "Change could not be confirmed. Reload the list before retrying."
+            } finally {
+                saving = false
+            }
+        }
+    }
+
+    Text("Save the preview on this device. Tap a saved theme to preview it, then choose Apply to use it. Cancel keeps saved copies.")
+    if (status.isNotEmpty()) Text(status, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    val current = shelf
+    if (current == null) {
+        TextButton(onClick = { revision++ }) { Text("Reload themes") }
+        return
+    }
+    val clean = name.trim()
+    val duplicate = current.entries.any { it.name.lowercase() == clean.lowercase() }
+    OutlinedTextField(name, { if (it.length <= 40 && it.none { c -> c.isISOControl() }) name = it },
+        modifier = Modifier.fillMaxWidth(), label = { Text("Name this theme") }, shape = fieldShape(),
+        enabled = !saving, singleLine = true, isError = duplicate)
+    if (duplicate) Text("Choose a different name to keep both versions.")
+    if (current.entries.size == 24) Text("Remove a saved theme to make space.")
+    OutlinedButton(enabled = !saving && current.entries.size < 24 && clean.isNotEmpty() && !duplicate,
+        onClick = { write(current.add(SavedLook(clean, draft)), true) }) {
+        Text("Save preview  ·  " + current.entries.size + "/24")
+    }
+    current.entries.forEach { item ->
+        val sample = item.theme
+        val colors = paletteFor(sample.style, sample.style.finish == Finish.BLACK, sample.palette)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).clickable(enabled = !saving, role = Role.Button,
+                onClickLabel = "Preview " + item.name,
+                onClick = { preview(sample); status = "Previewing " + item.name + ". Apply to use it." })
+                .heightIn(min = 58.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Surface(shape = RoundedCornerShape(12.dp), color = colors.surfaceContainer,
+                    border = BorderStroke(1.dp, colors.primary.copy(alpha = .45f))) {
+                    Icon(Icons.Rounded.Palette, null, Modifier.padding(8.dp), tint = colors.primary)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(item.name, style = MaterialTheme.typography.titleMedium)
+                    Text(sample.style.finish.title + " · " + sample.style.typePercent + "% text",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            IconButton(onClick = { removal = item }, enabled = !saving) {
+                Icon(Icons.Rounded.Delete, "Remove " + item.name)
+            }
+        }
+    }
+    removal?.let { item ->
+        AlertDialog(onDismissRequest = { removal = null }, title = { Text("Remove " + item.name + "?") },
+            text = { Text("Your current appearance and preview will stay unchanged.") },
+            confirmButton = { TextButton(onClick = { removal = null; write(current.drop(item), false) }) { Text("Remove") } },
+            dismissButton = { TextButton(onClick = { removal = null }) { Text("Keep") } })
+    }
 }

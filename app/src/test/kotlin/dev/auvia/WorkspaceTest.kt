@@ -33,6 +33,6 @@ class WorkspaceTest {
         assertEquals(updated, Workspace.decode(updated.encode()))
     }
     @Test fun futureSchemaIsRejected() {
-        assertTrue(runCatching { Workspace.decode("""{"version":6}""") }.isFailure)
+        assertTrue(runCatching { Workspace.decode("""{"version":7}""") }.isFailure)
     }
 }

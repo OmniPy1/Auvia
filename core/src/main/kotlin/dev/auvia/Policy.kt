@@ -2,7 +2,11 @@ package dev.auvia
 
 import java.net.URI
 
-enum class Route { DEVICE, OLLAMA }
+enum class Route(val label: String, val chatPath: String, val catalogPath: String) {
+    DEVICE("Gemini Nano", "", ""),
+    OLLAMA("Ollama", "/api/chat", "/api/tags"),
+    LLAMA("llama.cpp", "/v1/chat/completions", "/v1/models")
+}
 
 data class Request(val route: Route, val origin: String, val model: String, val prompt: String) {
     fun authorized(localOnly: Boolean, approved: Request?): Boolean {

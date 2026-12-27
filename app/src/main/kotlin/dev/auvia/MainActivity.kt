@@ -134,6 +134,9 @@ private fun WorkspaceScreen(vm: AuviaModel) {
                                 val list = rememberLazyListState()
                                 when (page) {
                                     Place.CHAT -> Chat(vm, chatList, { open(it) }) { library = true }
+                                    Place.PROJECTS -> ProjectHub(vm) { returnToDraft() }
+                                    Place.TOOLS -> Workbenches(vm) { returnToDraft() }
+                                    Place.CENTER -> CommandCenter(vm, list) { open(it) }
                                     Place.NOTES -> Notes(vm, list) { returnToDraft() }
                                     Place.ACTIVITY -> ActivityLog(vm, list)
                                     Place.STUDIO -> StudioHome(vm, list) { open(it, true) }
@@ -154,7 +157,7 @@ private fun WorkspaceScreen(vm: AuviaModel) {
                 AlertDialog(onDismissRequest = vm::dismiss, title = { Text("Review this request") },
                     text = {
                         Column(Modifier.verticalScroll(rememberScrollState())) {
-                            Text(request.origin + "/api/chat", color = accent)
+                            Text(request.origin + request.route.chatPath, color = accent)
                             Text("Model · " + request.model)
                             Text("The server receives the exact text below, including any selected history and assistant instructions. Its cost, retention and onward processing are unknown. Only use a trusted server.")
                             HorizontalDivider(Modifier.padding(vertical = 12.dp))
@@ -401,7 +404,18 @@ private fun ModelControls(vm: AuviaModel, chat: () -> Unit) {
             Button(enabled = !vm.busy, onClick = { vm.checkDevice(true) }) { Text("Download model") }
         }
     } else {
-        Text("Use a trusted Ollama server over HTTPS. No tokens or passwords. Your approved endpoint and model are stored locally after sending a regular request.")
+        Text("Server protocol", style = MaterialTheme.typography.titleMedium)
+        listOf(Route.OLLAMA, Route.LLAMA).forEach { route ->
+            Row(Modifier.fillMaxWidth().clickable(enabled = !vm.busy && !vm.listing) { vm.switchProtocol(route) },
+                verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected = vm.state.provider == route, onClick = null, modifier = Modifier.padding(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(route.label)
+                    Text(route.chatPath, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        Text("Use a trusted private HTTPS server. Changing protocol clears the server and model. No credentials are sent. The endpoint and model are saved after a regular request.")
         OutlinedTextField(vm.origin, { vm.changeOrigin(it.take(256)) }, Modifier.fillMaxWidth(), shape = fieldShape(),
             label = { Text("HTTPS origin") }, singleLine = true, enabled = !vm.busy && !vm.listing,
             placeholder = { Text("https://your-server.example") })

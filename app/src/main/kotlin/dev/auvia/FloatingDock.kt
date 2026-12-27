@@ -14,6 +14,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -58,12 +60,16 @@ private fun DockItem(tab: Shortcut, page: Place, prefs: DockPrefs, labels: Boole
     val selected = page == tab.place
     val colors = MaterialTheme.colorScheme
     val ms = LocalStyle.current.transitionMs
-    val ink by animateColorAsState(if (selected) colors.primary else colors.onSurface.copy(alpha = .78f),
+    val interaction = remember(tab.place) { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val inactive = if (LocalStyle.current.highContrast) colors.onSurface else colors.onSurface.copy(alpha = .78f)
+    val ink by animateColorAsState(if (selected) colors.primary else if (focused) colors.secondary else inactive,
         animationSpec = if (ms == 0) snap() else tween(ms), label = "Navigation ink")
-    val size by animateFloatAsState(if (selected) 1.07f else 1f,
+    val size by animateFloatAsState(if (focused) 1.16f else if (selected) 1.07f else 1f,
         animationSpec = if (ms == 0) snap() else tween(ms), label = "Navigation size")
     val action = if (select == null) Modifier else Modifier.testTag("dock-" + tab.place.name)
-        .selectable(selected = selected, role = Role.Tab, onClick = { select(tab.place) })
+        .selectable(selected = selected, role = Role.Tab, interactionSource = interaction,
+            indication = LocalIndication.current, onClick = { select(tab.place) })
     Column(modifier.heightIn(min = 48.dp).then(action).padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Icon(tab.mark.vector, if (labels) null else tab.place.title,
@@ -78,7 +84,9 @@ private fun DockItem(tab: Shortcut, page: Place, prefs: DockPrefs, labels: Boole
 
 @Composable
 internal fun DockPreview(prefs: DockPrefs) {
-    Box(Modifier.clearAndSetSemantics { contentDescription = "Preview of " + prefs.tabs.size + " dock icons" }) {
+    Box(Modifier.fillMaxWidth().clearAndSetSemantics {
+        contentDescription = "Preview of " + prefs.tabs.joinToString { it.place.title + ", " + it.mark.title }
+    }, contentAlignment = Alignment.Center) {
         FloatingDock(false, prefs.tabs.first().place, prefs, null)
     }
 }
@@ -95,8 +103,8 @@ internal fun FloatingDock(wide: Boolean, page: Place, prefs: DockPrefs, select: 
             .widthIn(max = (prefs.tabs.size * 104).dp).fillMaxWidth()
     Surface(modifier = frame, shape = shape, color = colors.surfaceContainerHigh.copy(alpha = style.alpha),
         shadowElevation = if (style.finish == Finish.MINIMAL) 2.dp else 7.dp,
-        border = BorderStroke(1.dp, colors.primary.copy(alpha = if (glass) .34f else .15f))) {
-        val wash = Brush.linearGradient(listOf(
+        border = BorderStroke(1.dp, if (style.highContrast) colors.outlineVariant else colors.primary.copy(alpha = if (glass) .34f else .15f))) {
+        val wash = Brush.linearGradient(if (style.highContrast) listOf(Color.Transparent, Color.Transparent) else listOf(
             colors.primary.copy(alpha = if (glass || aurora) .12f else .035f),
             Color.Transparent, colors.secondary.copy(alpha = if (aurora) .12f else .025f)))
         BoxWithConstraints(Modifier.background(wash).padding(4.dp)) {

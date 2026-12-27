@@ -3,6 +3,8 @@ plugins {
     kotlin("android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+val candidateBuild = providers.gradleProperty("auviaCandidate").orNull == "true"
+val ownerStore = System.getenv("AUVIA_RELEASE_STORE")
 android {
     namespace = "dev.auvia"
     compileSdk = 35
@@ -11,10 +13,37 @@ android {
         minSdk = 26
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.6.0"
+        versionCode = 7
+        versionName = "0.7.0"
     }
-    buildTypes { debug { applicationIdSuffix = ".debug" } }
+    if (candidateBuild) {
+        signingConfigs.create("privateCandidate") {
+            storeFile = file(requireNotNull(System.getenv("AUVIA_TEST_STORE")))
+            storePassword = requireNotNull(System.getenv("AUVIA_TEST_PASSWORD"))
+            keyAlias = "auvia-candidate"
+            keyPassword = storePassword
+        }
+        testBuildType = "release"
+    } else if (!ownerStore.isNullOrBlank()) {
+        signingConfigs.create("owner") {
+            storeFile = file(requireNotNull(ownerStore))
+            storePassword = requireNotNull(System.getenv("AUVIA_RELEASE_STORE_PASSWORD"))
+            keyAlias = requireNotNull(System.getenv("AUVIA_RELEASE_ALIAS"))
+            keyPassword = requireNotNull(System.getenv("AUVIA_RELEASE_KEY_PASSWORD"))
+        }
+    }
+    buildTypes {
+        debug { applicationIdSuffix = ".debug" }
+        getByName("release") {
+            isDebuggable = false
+            if (candidateBuild) {
+                applicationIdSuffix = ".candidate"
+                signingConfig = signingConfigs.getByName("privateCandidate")
+            } else if (!ownerStore.isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("owner")
+            }
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

@@ -1,4 +1,4 @@
-// CycloneDX 1.6 for the resolved debug runtime configuration. This is an input
+// CycloneDX 1.6 for the resolved Android runtime configuration. This is an input
 // inventory, not an APK contents scan, a license clearance or a vulnerability scan.
 import groovy.json.JsonOutput
 import java.security.MessageDigest
@@ -7,10 +7,12 @@ import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier
 import org.gradle.api.artifacts.result.ResolvedDependencyResult
 
-def outputFile = layout.buildDirectory.file('reports/auvia/debug.cdx.json')
+def candidate = project.findProperty('auviaCandidate') == 'true'
+def variant = candidate ? 'release' : 'debug'
+def outputFile = layout.buildDirectory.file("reports/auvia/${variant}.cdx.json")
 def pomCache = new File(gradle.gradleUserHomeDir, 'caches/modules-2/files-2.1')
 def appVersion = android.defaultConfig.versionName.toString()
-def appName = android.defaultConfig.applicationId + '.debug'
+def appName = android.defaultConfig.applicationId + (candidate ? '.candidate' : '.debug')
 
 def sha256 = { File input ->
     def digest = MessageDigest.getInstance('SHA-256')
@@ -64,13 +66,13 @@ def componentRef = { id ->
     throw new GradleException("Inventory cannot identify component ${id}")
 }
 
-tasks.register('debugInventory') {
+tasks.register(variant + 'Inventory') {
     group = 'verification'
     description = 'Capture runtime component graph, resolved file hashes and available POM license names.'
     outputs.file(outputFile)
     outputs.upToDateWhen { false }
     doLast {
-        def runtime = project.configurations.getByName('debugRuntimeClasspath')
+        def runtime = project.configurations.getByName(variant + 'RuntimeClasspath')
         def graph = runtime.incoming.resolutionResult
         def rootRef = componentRef(graph.root.id)
         def view = runtime.incoming.artifactView { v ->
@@ -133,11 +135,11 @@ tasks.register('debugInventory') {
         if (!hashed || refs.size() != components.size() + 1 ||
             !refs.containsAll(artifactsByRef.keySet()) || refs != edges.collect { it.ref }.toSet() ||
             !edges.every { edge -> refs.containsAll(edge.dependsOn) }) {
-            throw new GradleException('Incomplete or ambiguous debug dependency graph')
+            throw new GradleException('Incomplete or ambiguous runtime dependency graph')
         }
         def report = [bomFormat: 'CycloneDX', specVersion: '1.6', version: 1,
             metadata: [component: ['bom-ref': rootRef, type: 'application', name: appName, version: appVersion],
-                properties: [[name: 'auvia:scope', value: 'debugRuntimeClasspath inputs only'],
+                properties: [[name: 'auvia:scope', value: variant + 'RuntimeClasspath inputs only'],
                     [name: 'auvia:missing-direct-license-count', value: missing.toString()],
                     [name: 'auvia:review', value: 'Check inherited terms, native contents, bundled code and distribution rights separately.']]],
             components: components.sort { it['bom-ref'] }, dependencies: edges.sort { it.ref }]

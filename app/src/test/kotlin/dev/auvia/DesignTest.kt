@@ -64,4 +64,38 @@ class DesignTest {
             }
         }
     }
+
+    @Test fun savedThemesAreBoundedAndDoNotTransferIdentity() {
+        val state = Workspace(notes = listOf("private"), model = "private", summary = "private")
+        val item = SavedLook("Dusk", ThemeDraft.current(state))
+        val shelf = ThemeShelf().add(item)
+        assertFalse(shelf.encode().contains("private"))
+        assertEquals(shelf, ThemeShelf.decode(shelf.encode()))
+        assertEquals(ThemeShelf(), shelf.drop(item))
+        assertTrue(runCatching { shelf.add(item.copy(name = "dUsk")) }.isFailure)
+        assertTrue(runCatching { SavedLook(" ",item.theme) }.isFailure)
+        val full = ThemeShelf(List(24) { item.copy(name = "Look " + it) })
+        assertTrue(runCatching { full.add(item) }.isFailure)
+        assertTrue(runCatching { ThemeShelf.decode("""{"version":2,"items":[]}""") }.isFailure)
+    }
+
+    @Test fun higherContrastKeepsStoredOpacityAndReducesGlareAcrossStaticPresets() {
+        val glass = Appearance(Finish.GLASS, opacity = 65, highContrast = true)
+        val restored = Appearance.decode(glass.encode())
+        assertEquals(1f, restored.alpha, .001f)
+        assertEquals(.65f, restored.copy(highContrast = false).alpha, .001f)
+        assertFalse(Appearance.decode(JSONObject()).highContrast)
+        Finish.entries.forEach { finish ->
+            for (i in 0..4) {
+                val scheme = strongerContrast(staticColors(finish, finish == Finish.BLACK, i))
+                for (text in listOf(scheme.primary, scheme.secondary, scheme.onSurface, scheme.onSurfaceVariant)) {
+                    for (bg in listOf(scheme.surface, scheme.surfaceContainerHighest, scheme.surfaceVariant)) {
+                        val a = text.luminance()
+                        val b = bg.luminance()
+                        assertTrue("$finish $i", (maxOf(a,b) + .05f) / (minOf(a,b) + .05f) >= 7f)
+                    }
+                }
+            }
+        }
+    }
 }

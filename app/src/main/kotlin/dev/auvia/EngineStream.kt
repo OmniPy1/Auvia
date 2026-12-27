@@ -84,15 +84,53 @@ internal suspend fun readOllama(source: BufferedSource, append: suspend (String)
     check(done) { "Incomplete server response" }
 }
 
-internal fun modelNames(raw: String): List<String> {
+internal fun modelNames(raw: String, route: Route = Route.OLLAMA): List<String> {
     val result = JSONObject(raw)
     require(!result.has("error"))
-    val models = result.getJSONArray("models")
+    val models = result.getJSONArray(if (route == Route.LLAMA) "data" else "models")
     require(models.length() <= 1024)
     val allowed = Regex("[a-zA-Z0-9._:/-]{1,128}")
     return (0 until models.length()).mapNotNull { i ->
         val item = models.optJSONObject(i) ?: return@mapNotNull null
-        val name = item.opt("name") as? String ?: item.opt("model") as? String
+        val name = if (route == Route.LLAMA) item.opt("id") as? String else item.opt("name") as? String ?: item.opt("model") as? String
         name?.takeIf { allowed.matches(it) }
     }.distinct().sorted()
+}
+
+// The supported llama.cpp subset is single-choice text SSE. Ignore keepalives and
+// usage-only chunks, never interpret tools, partial completions or reasoning as answers.
+internal suspend fun readCompletions(source: BufferedSource, append: suspend (String) -> Unit) {
+    var budget = MAX_STREAM
+    var stop = false
+    var done = false
+    while (!source.exhausted()) {
+        currentCoroutineContext().ensureActive()
+        val line = source.readUtf8LineStrict(minOf(MAX_LINE, budget))
+        budget -= line.toByteArray().size + 1L
+        require(budget >= 0)
+        if (line.isBlank() || line.startsWith(':')) continue
+        require(!done && line.startsWith("data:"))
+        val data = line.substring(5).trim()
+        if (data == "[DONE]") {
+            require(stop)
+            done = true
+            continue
+        }
+        val frame = JSONObject(data)
+        require(!frame.has("error"))
+        val choices = frame.getJSONArray("choices")
+        if (choices.length() == 0 && frame.has("usage")) continue
+        require(!stop && choices.length() == 1)
+        val choice = choices.getJSONObject(0)
+        require(choice.getInt("index") == 0)
+        val delta = choice.getJSONObject("delta")
+        require(delta.isNull("role") || delta.get("role") == "assistant")
+        require(delta.isNull("tool_calls") && delta.isNull("function_call") && delta.isNull("refusal"))
+        if (!choice.isNull("finish_reason")) {
+            require(choice.get("finish_reason") == "stop")
+            stop = true
+        }
+        if (!delta.isNull("content")) append(delta.get("content") as String)
+    }
+    require(stop && done)
 }
