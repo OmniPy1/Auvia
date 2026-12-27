@@ -4,10 +4,11 @@
 
 *Your AI. Your models. Your rules.*
 
-Auvia is a proposed native Android workspace for choosing models, managing personal knowledge, creating across media and supervising delegated tasks. A user should always know which account will act, what data will leave the device and how to stop the work.
+Auvia is a native Android project for choosing models, managing personal knowledge, creating across media and supervising delegated tasks. A user should always know which account will act, what data will leave the device and how to stop the work.
 
-**Blueprint baseline · NOT IMPLEMENTED**
-This revision contains planning documents only. No application, published release or provider certification is included.
+**Private Android preview · Development in progress**
+
+The [planning baseline](https://github.com/OmniPy1/Auvia/tree/1189d83f478b6c3fc5e3a26b155f6571c6d9d6ed) predates implementation. The specifications below describe the full target. See [preview coverage](PREVIEW.md) for the current subset, build instructions and limitations.
 
 | Start here | What to review |
 | --- | --- |

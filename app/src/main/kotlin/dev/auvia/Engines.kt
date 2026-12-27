@@ -16,6 +16,18 @@ class Engines {
         .retryOnConnectionFailure(false).callTimeout(90, TimeUnit.SECONDS).build()
     private val nano by lazy { Generation.getClient() }
 
+    suspend fun availability(): String = when (nano.checkStatus()) {
+        FeatureStatus.AVAILABLE -> "Ready"
+        FeatureStatus.DOWNLOADABLE -> "Download available"
+        FeatureStatus.DOWNLOADING -> "Downloading"
+        else -> "Unavailable on this device"
+    }
+
+    suspend fun install() {
+        check(nano.checkStatus() == FeatureStatus.DOWNLOADABLE)
+        nano.download().collect { }
+    }
+
     suspend fun infer(request: Request, localOnly: Boolean, consent: Request?): String {
         require(request.authorized(localOnly, consent))
         if (request.route == Route.DEVICE) {

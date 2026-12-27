@@ -41,3 +41,12 @@ jobs:
           retention-days: 7
       - name: Lint
         run: gradle --no-daemon --console=plain :app:lintDebug
+      - name: Allow runner access to its Android emulator
+        run: sudo chown "$(id -un)" /dev/kvm
+      - name: Exercise the installed application
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          arch: x86_64
+          disable-animations: true
+          script: gradle --no-daemon --console=plain :app:connectedDebugAndroidTest
