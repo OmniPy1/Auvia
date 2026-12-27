@@ -25,7 +25,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 data class EngineTiming(val firstTextMs: Long, val totalMs: Long)
 
-class Engines {
+class Engines(private val app: android.content.Context) {
     private val http = OkHttpClient.Builder()
         .followRedirects(false).followSslRedirects(false)
         .retryOnConnectionFailure(false)
@@ -117,7 +117,10 @@ class Engines {
                 stream.append(delta)?.let { publish(it) }
             }
 
-            if (request.route == Route.DEVICE) {
+            if (request.route == Route.DEVICE && request.model != "Gemini Nano") {
+                require(localOnly && request.origin.isEmpty() && token == null && file == null)
+                runGguf(app, modelFile(app, request.model), request.prompt) { append(it) }
+            } else if (request.route == Route.DEVICE) {
                 check(nano.checkStatus() == FeatureStatus.AVAILABLE) { "Gemini Nano unavailable" }
                 var finished = false
                 nano.generateContentStream(request.prompt).collect { response ->

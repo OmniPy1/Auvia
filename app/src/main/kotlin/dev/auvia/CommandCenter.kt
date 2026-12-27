@@ -27,7 +27,7 @@ internal fun CommandCenter(vm: AuviaModel, list: LazyListState, go: (Place) -> U
     val state = vm.state
     val stats = remember(state.chats) { sessionStats(state.chats) }
     val selected = when {
-        vm.localOnly -> "Gemini Nano · " + vm.availability
+        vm.localOnly -> vm.localName + " · " + vm.localStatus
         vm.origin.isBlank() || vm.model.isBlank() -> state.provider.label + " · setup incomplete"
         else -> state.provider.label + " · " + vm.model + " · " + vm.origin
     }

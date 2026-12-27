@@ -52,9 +52,10 @@ internal fun ModelGuide(vm: AuviaModel, voice: () -> Unit) {
     val id = vm.preferenceId()
     if (id.isBlank()) return
     HorizontalDivider()
-    Text(if (vm.localOnly) "Gemini Nano" else vm.model,style = MaterialTheme.typography.titleMedium)
+    Text(if (vm.localOnly) vm.localName else vm.model,style = MaterialTheme.typography.titleMedium)
     val row = vm.offers.firstOrNull { it.id == vm.model }
     when {
+        vm.localOnly && vm.state.weightId.isNotEmpty() -> Text("Offline text chat · CPU · up to 4,096 tokens including up to 512 generated tokens. Chat stays on this device.")
         vm.localOnly -> Text("On-device text generation for short questions, summaries and rewrites. Auvia checks readiness and can request the Android download where offered.")
         vm.state.provider == Route.ROUTER -> {
             if (row == null) Text("Refresh the catalog to verify the current listing and access rates.")

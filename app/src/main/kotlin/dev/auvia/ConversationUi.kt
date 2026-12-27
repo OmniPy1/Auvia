@@ -5,6 +5,10 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.*
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
@@ -212,7 +216,18 @@ internal fun ConversationLibrary(vm: AuviaModel, close: () -> Unit, go: (Place) 
     var editing by remember { mutableStateOf<Conversation?>(null) }
     val chats = vm.state.chats.filter { it.matches(vm.searchChats.trim()) }.sortedByDescending { it.pinned }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize().enterPage("library", drawer = true)) {
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val direction = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
+        var slide by remember { mutableFloatStateOf(0f) }
+        Row(Modifier.fillMaxSize()) {
+        Surface(Modifier.fillMaxHeight().fillMaxWidth(.89f).enterPage("library", drawer = true)
+            .graphicsLayer { translationX = slide * direction }
+            .draggable(orientation = Orientation.Horizontal,
+                state = rememberDraggableState { dx -> slide = (slide + direction * dx).coerceAtMost(0f) },
+                onDragStopped = { speed ->
+                    if (slide < -80f * density.density || speed * direction < -850f * density.density) close()
+                    slide = 0f
+                }), shape = androidx.compose.foundation.shape.RoundedCornerShape(topEnd = 26.dp, bottomEnd = 26.dp)) {
             Column(Modifier.safeDrawingPadding().imePadding().padding(18.dp)) {
                 var search by rememberSaveable { mutableStateOf(vm.searchChats.isNotEmpty()) }
                 var pinnedOnly by rememberSaveable { mutableStateOf(false) }
@@ -227,7 +242,7 @@ internal fun ConversationLibrary(vm: AuviaModel, close: () -> Unit, go: (Place) 
                     shape = fieldShape(), label = { Text("Search chats and folders") }, singleLine = true)
                 LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                     if (!search) item {
-                        listOf(Place.PROJECTS, Place.TOOLS, Place.AGENTS, Place.NOTES, Place.CENTER, Place.LABS, Place.LAYOUT).forEach { place ->
+                        listOf(Place.PROJECTS, Place.TOOLS, Place.AGENTS, Place.MODELS, Place.NOTES).forEach { place ->
                             Row(Modifier.fillMaxWidth().clickable { go(place) }.heightIn(min = 50.dp).padding(horizontal = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                                 Icon(place.mark.vector, null)
@@ -249,7 +264,9 @@ internal fun ConversationLibrary(vm: AuviaModel, close: () -> Unit, go: (Place) 
                     if (shown.isEmpty()) item { Text("No conversations here yet.", Modifier.padding(10.dp)) }
                     items(shown, key = { it.id }) { c ->
                         var more by remember { mutableStateOf(false) }
-                        Row(Modifier.fillMaxWidth().clickable { vm.open(c); selected() }.padding(start = 8.dp),
+                        Row(Modifier.fillMaxWidth().background(if (c.id == vm.chat.id) MaterialTheme.colorScheme.surfaceContainerHigh
+                            else androidx.compose.ui.graphics.Color.Transparent, MaterialTheme.shapes.medium)
+                            .clickable { vm.open(c); selected() }.padding(start = 8.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -272,12 +289,14 @@ internal fun ConversationLibrary(vm: AuviaModel, close: () -> Unit, go: (Place) 
                     }
                 }
                 if (vm.temporary) Text("Opening a different chat discards temporary messages.", style = MaterialTheme.typography.bodySmall)
-                Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { go(Place.STUDIO) }) { Icon(Icons.Rounded.Settings, "Settings") }
-                    TextButton(onClick = { vm.open(privateChat = true); selected() }) { Text("Temporary chat") }
+                    IconButton(onClick = { vm.open(privateChat = true); selected() }) { Icon(Icons.Rounded.Timer,"Temporary chat") }
                     Button(onClick = { vm.open(); selected() }) { Text("New chat") }
                 }
             }
+        }
+        Box(Modifier.fillMaxHeight().weight(1f).clickable(onClickLabel = "Dismiss drawer", onClick = close))
         }
     }
     deleting?.let { c ->

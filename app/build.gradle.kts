@@ -7,10 +7,14 @@ val candidateBuild = providers.gradleProperty("auviaCandidate").orNull == "true"
 val ownerStore = System.getenv("AUVIA_RELEASE_STORE")
 android {
     namespace = "dev.auvia"
+    ndkVersion = "28.2.13676358"
+    externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
     compileSdk = 35
     defaultConfig {
         applicationId = "dev.auvia"
         minSdk = 26
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        externalNativeBuild { cmake { arguments += "-DANDROID_STL=c++_static"; targets += "auvia_local" } }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 35
         versionCode = 8

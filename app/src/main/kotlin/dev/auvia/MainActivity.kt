@@ -407,17 +407,19 @@ private fun ToolScreen(vm: AuviaModel, list: LazyListState, page: Place, go: (Pl
 private fun ModelControls(vm: AuviaModel, voice: () -> Unit, chat: () -> Unit) {
     Text("Choose a model", style = MaterialTheme.typography.titleLarge)
     if (vm.localOnly) {
-        LaunchedEffect(vm.availability) { if (vm.availability == "Not checked") vm.checkDevice(false) }
-        Text("Automatic check · No key", color = MaterialTheme.colorScheme.primary)
-        Text("For more choices, turn off on-device only. OpenRouter lists hosted models. Open WebUI, Ollama and llama.cpp connect to existing servers.")
+        Text("Offline · No server, sign-in or API key", color = MaterialTheme.colorScheme.primary)
+        LocalCatalog(vm, chat)
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("On-device generation only", Modifier.weight(1f))
-        Switch(vm.localOnly, vm::setLocal, enabled = !vm.busy && !vm.listing)
+        Switch(vm.localOnly, vm::setLocal, enabled = !vm.busy && !vm.listing && !vm.deviceModels.installing)
     }
     if (vm.localOnly) {
         Text("No API key or per-request provider fee. Use Gemini Nano through Android’s AICore service. Availability varies by device. There is no automatic cloud fallback.")
         Text("Gemini Nano · " + vm.availability)
+        if (vm.availability == "Ready" && vm.state.weightId.isNotEmpty()) {
+            TextButton(onClick = { vm.useDevice("") }) { Text("Use Gemini Nano") }
+        }
         OutlinedButton(enabled = !vm.probing && !vm.busy, onClick = { vm.checkDevice(false) }) {
             Text("Check availability")
         }

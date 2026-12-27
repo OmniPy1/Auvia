@@ -14,3 +14,5 @@ local.properties
 *.apk
 *.aab
 *.log
+**/.cxx/
+/app/src/androidTest/assets/stories.gguf

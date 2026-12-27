@@ -25,8 +25,8 @@ internal fun AgentStudio(vm: AuviaModel) {
         Text("Use a regular chat for team runs.")
         return
     }
-    if (!vm.localOnly || vm.availability != "Ready") {
-        Text("Requires Gemini Nano. Select on-device generation and check availability under Model.")
+    if (!vm.localOnly || vm.localStatus != "Ready") {
+        Text("Requires a ready local model. Select on-device generation and check availability under Model.")
     }
     members.forEach { role ->
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -76,11 +76,11 @@ internal fun AgentStudio(vm: AuviaModel) {
     Text("Runs are sequential. Results stay in memory until you clear them, start another run or leave the chat.")
     val plan = TeamPlan(vm.draft, chosen, vm.state.synthesize, vm.state.callLimit)
     val eligible = !vm.busy && !vm.importing && !vm.probing &&
-        teamReady(vm.localOnly, vm.availability, vm.draft, chosen.size, vm.state.synthesize, vm.state.callLimit)
+        teamReady(vm.localOnly, vm.localStatus, vm.draft, chosen.size, vm.state.synthesize, vm.state.callLimit)
     Button(enabled = eligible, onClick = { preview = plan }) { Text("Review team run") }
     preview?.let { approved ->
         AlertDialog(onDismissRequest = { preview = null },
-            title = { Text("Run on Gemini Nano?") },
+            title = { Text("Run on " + vm.localName + "?") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text("Up to 3 minutes and " + approved.limit + " calls. Each answer must fit 2,000 characters.")

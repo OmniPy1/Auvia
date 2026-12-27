@@ -10,6 +10,7 @@
         android:fullBackupContent="false" android:dataExtractionRules="@xml/data_rules"
         android:usesCleartextTraffic="false" android:icon="@mipmap/ic_launcher"
         android:theme="@style/AuviaLaunch">
+        <service android:name=".LocalInferenceService" android:isolatedProcess="true" android:exported="false"/>
         <provider android:name=".CaptureProvider"
             android:authorities="${applicationId}.capture" android:exported="false"
             android:grantUriPermissions="true">

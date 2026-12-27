@@ -25,7 +25,7 @@ internal fun speakerKey(route: Route, host: String, model: String): String? {
 }
 
 internal fun AuviaModel.currentSpeakerKey(): String? =
-    if (localOnly) "device" else speakerKey(state.provider, serverHost, model.trim())
+    if (localOnly) state.weightId.ifEmpty { "device" } else speakerKey(state.provider, serverHost, model.trim())
 
 internal fun AuviaModel.effectiveVoice(): VoicePrefs = state.voice.forModel(currentSpeakerKey())
 

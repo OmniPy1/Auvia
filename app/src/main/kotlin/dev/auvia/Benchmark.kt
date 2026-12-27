@@ -65,7 +65,7 @@ class BenchmarkSession(private val now: () -> Long = { System.nanoTime() / 1_000
             status = "Stopped or timed out. No score for this run."
             throw e
         } catch (e: Exception) {
-            status = "Incomplete. Check Gemini Nano availability and try again."
+            status = "Incomplete. Check model availability and try again."
             throw e
         } finally {
             running = false
@@ -80,12 +80,12 @@ private fun score(rows: List<Measurement>) =
 @Composable
 internal fun BenchmarkControls(vm: AuviaModel) {
     val session = vm.benchmark
-    val ready = vm.localOnly && vm.availability == "Ready"
+    val ready = vm.localOnly && vm.localStatus == "Ready"
     val allowed = ready && !vm.busy && !vm.probing && !vm.listing && !vm.importing &&
         !vm.voice.capturing && !session.running
     var preview by remember { mutableStateOf(false) }
     Text("Model benchmark", style = MaterialTheme.typography.titleLarge)
-    Text("Gemini Nano · Suite 1 · Four synthetic prompts on this device. No chats, notes or role instructions are used.")
+    Text(vm.localName + " · Suite 1 · Four synthetic prompts on this device. No chats, notes or role instructions are used.")
     if (!ready) Text("Choose on-device generation and check availability under Model first.")
     if (session.running) {
         LinearProgressIndicator(Modifier.fillMaxWidth())

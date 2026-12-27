@@ -15,6 +15,7 @@ data class Workspace(
     val personas: List<Persona> = emptyList(),
     val chosen: String = "",
     val localOnly: Boolean = true,
+    val weightId: String = "",
     val origin: String = "",
     val model: String = "",
     val agents: List<Specialist> = emptyList(),
@@ -42,7 +43,7 @@ data class Workspace(
         .put("events", JSONArray(events)).put("appearance", appearance.encode()).put("voice", voice.encode())
         .put("personas", JSONArray().apply {
             personas.forEach { put(JSONArray(listOf(it.name, it.greeting, it.style))) }
-        }).put("chosen", chosen).put("active", active).put("localOnly", localOnly)
+        }).put("chosen", chosen).put("active", active).put("localOnly", localOnly).put("weightId", weightId)
         .put("origin", origin).put("model", model)
         .put("agents", JSONArray().apply { agents.forEach { put(JSONArray(listOf(it.name, it.instructions))) } })
         .put("callLimit", callLimit).put("synthesize", synthesize)
@@ -82,6 +83,7 @@ data class Workspace(
                     val p = people.getJSONArray(i)
                     Persona(p.getString(0), p.getString(1), p.getString(2))
                 }, chosen = json.getString("chosen"), localOnly = json.getBoolean("localOnly"),
+                weightId = json.optString("weightId", "").also { require(it.isEmpty() || it.matches(modelId)) },
                 origin = json.getString("origin"), model = json.getString("model"),
                 agents = List(agents.length()) { i ->
                     val a = agents.getJSONArray(i)

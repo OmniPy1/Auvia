@@ -1,0 +1,94 @@
+package dev.auvia
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.unit.dp
+
+@Composable
+internal fun LocalCatalog(vm: AuviaModel, chat: () -> Unit) {
+    val library = vm.deviceModels
+    val enabled = !library.installing && !vm.busy && !vm.listing && !vm.importing
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
+        if (it != null) vm.installDevice(null, it)
+    }
+    var deleting by remember { mutableStateOf<Installed?>(null) }
+    var pending by remember { mutableStateOf<DownloadModel?>(null) }
+    var dolphin by rememberSaveable { mutableStateOf(false) }
+    val handler = LocalUriHandler.current
+    Text(vm.localName + " · " + vm.localStatus, style = MaterialTheme.typography.titleMedium)
+    if (library.installing || library.status.isNotBlank()) {
+        Text(library.status)
+        if (library.installing) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            TextButton(onClick = library::cancel) { Text("Cancel installation") }
+        }
+    }
+    if (vm.localStatus == "Ready") Button(onClick = chat) { Text("Chat offline") }
+    library.installed.forEach { model ->
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(model.name)
+                Text(model.mb.toString() + " MB · " + model.id.take(8), style = MaterialTheme.typography.bodySmall)
+            }
+            TextButton(enabled = enabled && vm.state.weightId != model.id, onClick = { vm.useDevice(model.id) }) {
+                Text(if (vm.state.weightId == model.id) "Selected" else "Use")
+            }
+            TextButton(enabled = enabled, onClick = { deleting = model }) { Text("Remove") }
+        }
+    }
+    Text("Download once, then chat offline", style = MaterialTheme.typography.titleMedium)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(!dolphin, { dolphin = false }, label = { Text("Regular") })
+        FilterChip(dolphin, { dolphin = true }, label = { Text("Uncensored") })
+    }
+    if (dolphin) Text("Dolphin is designed for user control. Responses vary and may contain sensitive content.",
+        style = MaterialTheme.typography.bodySmall)
+    localCatalog.filter { it.dolphin == dolphin && library.installed.none { m -> m.id == it.digest } }.forEach { item ->
+        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+            Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(item.name, style = MaterialTheme.typography.titleMedium)
+                    Text(item.about, style = MaterialTheme.typography.bodySmall)
+                    Text(item.mb.toString() + " MB · " + item.terms, style = MaterialTheme.typography.labelSmall)
+                }
+                TextButton(enabled = enabled, onClick = { pending = item }) { Text("Download") }
+            }
+        }
+    }
+    Text("Already have a model?", style = MaterialTheme.typography.titleMedium)
+    Text("Choose a trusted single-file text GGUF from this phone. Auvia copies and tests it. Some formats and chat templates are unsupported.",
+        style = MaterialTheme.typography.bodySmall)
+    OutlinedButton(enabled = enabled, onClick = { picker.launch(arrayOf("*/*")) }) { Text("Import GGUF") }
+    HorizontalDivider()
+    pending?.let { item ->
+        AlertDialog(onDismissRequest = { pending = null },
+            title = { Text(item.name) },
+            text = { Column {
+                Text("About " + item.mb + " MB · Q4_K_M · " + item.terms)
+                Text("Downloads from " + item.repo + " on Hugging Face. Use Wi-Fi and keep Auvia open. No chats or keys are sent. Auvia verifies the file and tests it before selecting it.")
+                TextButton(onClick = {
+                    runCatching { handler.openUri("https://huggingface.co/" + item.repo) }
+                        .onFailure { vm.notice = "No browser available." }
+                }) { Text("Model details and terms") }
+            } },
+            confirmButton = { TextButton(enabled = enabled, onClick = { pending = null; vm.installDevice(item,null) }) { Text("Download and use") } },
+            dismissButton = { TextButton(onClick = { pending = null }) { Text("Cancel") } })
+    }
+    deleting?.let { model ->
+        AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Remove " + model.name + "?") },
+            text = { Text("Keeps chats and original imports. If selected, the choice returns to Gemini Nano.") },
+            confirmButton = { TextButton(enabled = enabled, onClick = {
+                library.remove(model.id)
+                if (vm.state.weightId == model.id && model !in library.installed) vm.useDevice("")
+                deleting = null
+            }) { Text("Remove") } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } })
+    }
+}

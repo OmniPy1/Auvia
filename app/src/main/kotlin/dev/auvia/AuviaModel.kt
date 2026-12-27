@@ -11,7 +11,32 @@ import java.util.Date
 
 class AuviaModel(application: Application) : AndroidViewModel(application) {
     private val store = WorkspaceStore(application)
-    private val engines = Engines()
+    private val engines = Engines(application)
+    internal val deviceModels = DeviceModels(application, viewModelScope)
+    val localName get() = if (state.weightId.isEmpty()) "Gemini Nano"
+        else deviceModels.installed.find { it.id == state.weightId }?.name ?: "Missing model"
+    val localStatus get() = if (state.weightId.isEmpty()) availability
+        else if (deviceModels.installed.any { it.id == state.weightId }) "Ready" else "Import again"
+    private fun deviceRequest(text: String) = Request(Route.DEVICE, "", state.weightId.ifEmpty { "Gemini Nano" }, text)
+    fun useDevice(id: String) {
+        if (busy || listing || !loaded || importing) return
+        if (id.isNotEmpty() && deviceModels.installed.none { it.id == id }) return
+        dismiss()
+        attachment = null
+        if (state.weightId != id) benchmark.clear()
+        update(state.copy(localOnly = true, weightId = id))
+        notice = ""
+        deviceModels.status = ""
+    }
+    internal fun installDevice(item: DownloadModel?, file: android.net.Uri?) {
+        if (busy || listing || !localOnly || importing) return
+        deviceModels.install(item, file) { id ->
+            if (localOnly && !busy && !listing && !importing) {
+                useDevice(id)
+                deviceModels.status = localName + " is ready for offline chat."
+            } else deviceModels.status = "Installed. Select it under Models."
+        }
+    }
     private val vault = SealedRecord(application,"router_key_v1","auvia.router.v1")
     internal var attachment by mutableStateOf<WholeFile?>(null)
     private var sessionKey by mutableStateOf("")
@@ -65,7 +90,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     val benchmark = BenchmarkSession()
     fun startBenchmark() {
         if (!loaded || busy || importing || listing || probing || benchmark.running ||
-            voice.capturing || !localOnly || availability != "Ready") return
+            voice.capturing || !localOnly || localStatus != "Ready") return
         val id = ++epoch
         stopVoice()
         busy = true
@@ -75,7 +100,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                     benchmark.run { input ->
                         ensureActive()
                         check(epoch == id && localOnly)
-                        engines.infer(Request(Route.DEVICE, "", "Gemini Nano", input), true, null)
+                        engines.infer(deviceRequest(input), true, null)
                     }
                 }
                 record("Device benchmark finished")
@@ -144,6 +169,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 state = store.load()
+                runCatching { deviceModels.scan() }
                 origin = if (state.provider == Route.ROUTER) ROUTER_HOST else state.origin
                 model = state.model
                 storage = ""
@@ -338,7 +364,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
 
     private fun request(): Request? {
         val prompt = window()?.prompt ?: return null
-        return if (localOnly) Request(Route.DEVICE, "", "Gemini Nano", prompt)
+        return if (localOnly) deviceRequest(prompt)
         else Request(state.provider, serverHost, model.trim(), prompt, attachment?.nonce)
     }
 
@@ -362,7 +388,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     fun runSpecialists(members: List<Specialist>) {
         if (!loaded || busy || temporary || importing || probing || voice.capturing ||
             !state.agents.containsAll(members) ||
-            !teamReady(localOnly,availability,draft,members.size,state.synthesize,state.callLimit)) return
+            !teamReady(localOnly,localStatus,draft,members.size,state.synthesize,state.callLimit)) return
         val plan = TeamPlan(draft, members.toList(), state.synthesize, state.callLimit)
         stopVoice()
         clearTeam()
@@ -376,7 +402,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                     runTeam(plan, { prompt ->
                         ensureActive()
                         check(epoch == id && localOnly)
-                        engines.infer(Request(Route.DEVICE, "", "Gemini Nano", prompt),true,null)
+                        engines.infer(deviceRequest(prompt),true,null)
                     }, { label -> if (epoch == id) teamStatus = label })
                 }
                 if (id == epoch) {
@@ -390,7 +416,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                 throw e
             } catch (_: Exception) {
                 if (id == epoch) {
-                    teamStatus = "Run incomplete. Check Nano availability, distinct role names and the 2,000-character answer limit. Draft preserved."
+                    teamStatus = "Run incomplete. Check model availability, distinct role names and the 2,000-character answer limit. Draft preserved."
                     record("Team run incomplete")
                 }
             } finally {
@@ -444,7 +470,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         val starting = chat
         attachment = null
         val speakOnCompletion = state.voice.readReplies && !temporary
-        val label = if (localOnly) "Gemini Nano · device" else req.route.label + " · " + req.model + " · " + req.origin
+        val label = if (localOnly) localName + " · device" else req.route.label + " · " + req.model + " · " + req.origin
         if (!localOnly && !temporary) update(state.copy(origin = req.origin, model = req.model))
         stopVoice()
         busy = true
@@ -472,6 +498,8 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: LocalFailure) {
+                if (epoch == id) notice = e.reason + " Draft kept."
             } catch (e: HttpFailure) {
                 if (epoch == id) notice = when (e.code) {
                     413 -> "File or request too large for the server. Use a smaller excerpt."
@@ -485,7 +513,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
             } catch (_: Exception) {
                 if (epoch == id) {
                     notice = if (req.route == Route.DEVICE)
-                        "No complete Nano response. Check device readiness or shorten the message. The draft stayed here."
+                        "No local reply. Tap the model name and choose Download or import to try another offline model. Draft kept."
                     else "No complete answer. Check your server and model. The server may have received your request."
                     record("No complete response")
                 }

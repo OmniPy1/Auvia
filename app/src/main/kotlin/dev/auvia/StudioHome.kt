@@ -91,7 +91,7 @@ internal fun StudioHome(vm: AuviaModel, list: LazyListState, go: (Place) -> Unit
                                 title = if (place == Place.LAYOUT) "Navigation & layout" else place.title,
                                 subtitle = when (place) {
                                     Place.IDENTITY -> vm.state.persona?.name ?: "Auvia"
-                                    Place.MODELS -> if (vm.localOnly) "Gemini Nano · on device" else vm.model.ifBlank { "Configure " + vm.state.provider.label }
+                                    Place.MODELS -> if (vm.localOnly) vm.localName + " · on device" else vm.model.ifBlank { "Configure " + vm.state.provider.label }
                                     Place.LAYOUT -> vm.state.dock.tabs.size.toString() + " shortcuts · spacing and fields"
                                     Place.VOICE -> "Voice, language and playback"
                                     Place.GITHUB -> "Read-only repository access"

@@ -17,11 +17,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modifier) {
     var open by remember { mutableStateOf(false) }
     val ready = !vm.busy && vm.loaded && !vm.listing && !vm.importing
-    val current = if (vm.localOnly) "Gemini Nano" else vm.model.ifBlank { vm.state.provider.label }
+    val current = if (vm.localOnly) vm.localName else vm.model.ifBlank { vm.state.provider.label }
     Box(modifier) {
         Row(Modifier.heightIn(min = 48.dp).clickable(enabled = ready) { open = true },
             verticalAlignment = Alignment.CenterVertically) {
@@ -30,36 +31,61 @@ internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modi
                 overflow = TextOverflow.Ellipsis)
             Icon(Icons.Rounded.ExpandMore, "Choose model")
         }
-        DropdownMenu(open, { open = false }, Modifier.widthIn(max = 300.dp).heightIn(max = 380.dp)) {
-            DropdownMenuItem(text = {
-                Text("Gemini Nano · No key · " + vm.availability)
-            }, leadingIcon = { Icon(if (vm.localOnly) Icons.Rounded.Check else Icons.Rounded.Smartphone, null) },
-                onClick = {
+    }
+    if (open) ModalBottomSheet(onDismissRequest = { open = false },
+        containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Model", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                IconButton(onClick = { open = false }) { Icon(Icons.Rounded.Close, "Close model picker") }
+            }
+            Text("On this phone", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            ModelChoice("Download or import", "Free offline models · No account or key", false, ready) {
+                open = false
+                vm.setLocal(true)
+                configure()
+            }
+            vm.deviceModels.installed.forEach { model ->
+                ModelChoice(model.name, "Offline · " + model.mb + " MB", vm.localOnly && vm.state.weightId == model.id, ready) {
                     open = false
-                    vm.setLocal(true)
-                    if (vm.availability != "Ready") configure()
-                })
-            val names = (listOf(vm.model) + vm.models).filter { it.isNotBlank() }.distinct().take(12)
-            if (names.isEmpty()) {
-                DropdownMenuItem(text = { Text("Choose free, paid or server models") }, leadingIcon = { Icon(Icons.Rounded.Cloud, null) },
-                    onClick = { open = false; vm.setLocal(false); configure() })
-            } else {
-                Text(vm.origin, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(14.dp))
-                names.forEach { model ->
-                    DropdownMenuItem(text = { Text(model + if (vm.state.provider == Route.ROUTER) " · Key required" else "") }, leadingIcon = {
-                        Icon(if (!vm.localOnly && model == vm.model) Icons.Rounded.Check else Icons.Rounded.Cloud, null)
-                    }, onClick = {
-                        open = false
-                        vm.setLocal(false)
-                        vm.model = model
-                    })
+                    vm.useDevice(model.id)
                 }
             }
-            HorizontalDivider()
-            DropdownMenuItem(text = { Text("Model settings") }, leadingIcon = { Icon(Icons.Rounded.Tune, null) },
-                onClick = { open = false; configure() })
+            ModelChoice("Gemini Nano", "Android AICore · " + vm.availability, vm.localOnly && vm.state.weightId.isEmpty(), ready) {
+                open = false
+                vm.useDevice("")
+                if (vm.availability != "Ready") { vm.checkDevice(false); configure() }
+            }
+            Spacer(Modifier.height(12.dp))
+            Text("Online", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            (listOf(vm.model) + vm.models).filter(String::isNotBlank).distinct().take(12).forEach { name ->
+                ModelChoice(name, vm.origin, !vm.localOnly && vm.model == name, ready) {
+                    open = false
+                    vm.setLocal(false)
+                    vm.model = name
+                }
+            }
+            ModelChoice("Cloud or private server", "OpenRouter needs a key · Servers need a URL", false, ready && !vm.deviceModels.installing) {
+                open = false
+                vm.setLocal(false)
+                configure()
+            }
+            TextButton(enabled = ready, onClick = { open = false; configure() }) { Text("Model settings") }
         }
     }
+}
+
+@Composable
+private fun ModelChoice(name: String, info: String, chosen: Boolean, enabled: Boolean, choose: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = choose).padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.titleMedium)
+            Text(info, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (chosen) Icon(Icons.Rounded.Check, "Selected", tint = MaterialTheme.colorScheme.primary)
+    }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .4f))
 }
 
 @Composable

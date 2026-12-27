@@ -8,6 +8,12 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlin.math.absoluteValue
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.rememberScrollState
@@ -144,6 +150,7 @@ private fun VoiceOption(title: String, description: String, checked: Boolean, ch
 fun VoiceControls(vm: AuviaModel) {
     val voice = vm.voice
     val prefs = vm.state.voice
+    LaunchedEffect(voice) { if (!voice.running && voice.speakers.isEmpty()) voice.refresh() }
     fun apply(next: VoicePrefs) {
         voice.stop()
         vm.update(vm.state.copy(voice = next))
@@ -174,7 +181,7 @@ fun VoiceControls(vm: AuviaModel) {
         val custom = key != null && key in prefs.modelVoices
         fun changeOutput(next: VoicePrefs) = apply(prefs.withOutput(if (custom) key else null, next))
         if (key != null) {
-            val model = if (vm.localOnly) "Gemini Nano" else vm.state.provider.label + " · " + vm.model
+            val model = if (vm.localOnly) vm.localName else vm.state.provider.label + " · " + vm.model
             VoiceOption("Customize for this model", model + if (custom)
                 " · Turning this off removes its speaker, pitch and speed override."
                 else " · Edits below affect every model using the shared voice.", custom) { on ->
@@ -206,6 +213,11 @@ fun VoiceControls(vm: AuviaModel) {
                     else -> "Unrated"
                 }
                 it.locale.displayName + " · " + rating + " · " + it.id
+            }
+            if (available.isNotEmpty()) androidx.compose.runtime.key(vm.currentSpeakerKey(), ids) {
+                SpeakerDeck(names, ids.indexOf(output.voiceName), voice::stop,
+                    { index -> voice.read("Hello, this is Auvia. How can I help today?", output.copy(voiceName = ids[index])) },
+                    { index -> changeOutput(output.copy(voiceName = ids[index])) })
             }
             VoicePicker("Speaker · " + (names.getOrNull(ids.indexOf(output.voiceName)) ?: output.voiceName), names) {
                 changeOutput(output.copy(voiceName = ids[it]))
@@ -240,5 +252,43 @@ fun VoiceControls(vm: AuviaModel) {
         } else {
             Text("On-device dictation is unavailable. Android 12 or newer and a compatible speech service are required.")
         }
+    }
+}
+
+@Composable
+private fun SpeakerDeck(names: List<String>, selected: Int, stop: () -> Unit,
+                        preview: (Int) -> Unit, select: (Int) -> Unit) {
+    val pager = rememberPagerState(initialPage = selected.coerceAtLeast(0)) { names.size }
+    val scope = rememberCoroutineScope()
+    val reduced = LocalStyle.current.reduceMotion
+    LaunchedEffect(selected) {
+        if (selected >= 0 && selected != pager.currentPage) pager.scrollToPage(selected)
+    }
+    LaunchedEffect(pager.isScrollInProgress) { if (pager.isScrollInProgress) stop() }
+    Text("Swipe to explore installed voices", style = MaterialTheme.typography.labelMedium)
+    HorizontalPager(state = pager, contentPadding = PaddingValues(horizontal = 36.dp), pageSpacing = 10.dp) { page ->
+        Surface(Modifier.fillMaxWidth().graphicsLayer {
+            val delta = (pager.currentPage - page + pager.currentPageOffsetFraction).absoluteValue.coerceAtMost(1f)
+            if (!reduced) { scaleX = 1f - delta * .08f; scaleY = scaleX }
+        }.clickable {
+            if (pager.currentPage == page) preview(page)
+            else scope.launch { if (reduced) pager.scrollToPage(page) else pager.animateScrollToPage(page) }
+        }, shape = MaterialTheme.shapes.extraLarge, color = if (selected == page)
+            MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh) {
+            Column(Modifier.padding(16.dp).heightIn(min = 120.dp), verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(names[page].substringBefore(" · "), style = MaterialTheme.typography.titleMedium)
+                Text(names[page].substringAfter(" · "), style = MaterialTheme.typography.bodySmall, maxLines = 3,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(if (selected == page) "Selected · Tap to listen" else "Tap to listen",
+                    style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween) {
+        Text("${pager.currentPage + 1} / ${names.size}")
+        TextButton(onClick = stop) { Text("Stop") }
+        TextButton(enabled = selected != pager.currentPage, onClick = { select(pager.currentPage) }) { Text("Use voice") }
     }
 }
