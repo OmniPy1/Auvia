@@ -2,7 +2,7 @@ package dev.auvia
 
 import java.util.UUID
 
-internal data class MemoryFact(val id: String, val text: String, val enabled: Boolean = true) {
+data class MemoryFact(val id: String, val text: String, val enabled: Boolean = true) {
     init {
         require(id.matches(Regex("[0-9a-fA-F-]{8,40}")))
         require(text.length in 1..280 && text == text.trim() && text.none { it.isISOControl() })
