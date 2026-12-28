@@ -1,5 +1,24 @@
 # Verification record · 2026-12-27
 
+## 0.9.0 private Android candidate
+
+[Android source e5c5c6d](https://github.com/OmniPy1/Auvia/commit/e5c5c6d9e50d51ae3a62e0e547dd2506d9197beb) · [Successful run 52200004682](https://github.com/OmniPy1/Auvia/actions/runs/52200004682) · [Setup](../MODEL-GUIDE.md)
+
+**VERIFIED IMPLEMENTATION** for the exercised paths only. No production release approval.
+
+| Check | Evidence |
+| --- | --- |
+| Tests | 14 core and 92 app JVM cases, 21 Android 15 x86_64 emulator cases. Zero failures and zero skips. Release assembly, lint task, package and non-debuggable checks succeeded. |
+| Speech | Candidate test requires pack mode. Downloaded the pinned voice pack, generated a short English sentence with each of ten styles, checked finite bounded non-silent samples, ran F1 via Android playback, paused, resumed, waited for completion and removed test files. No human listening score or hardware microphone trial. |
+| Interaction | Single waveform, separate attachment tabs, draft retention, opt-in voice pack, theme and dock tests. Visual inspection of the final CI home and settings captures showed one composer waveform and four complete settings labels at 320 px. Screen recording produced 13 video frames. System animations were disabled in CI. No frame pacing inference. |
+| Installation | dev.auvia.candidate9 · 111635953 bytes · APK signature scheme v2 · disposable signer. SHA-256 of signing certificate 19fe3a551edefc4e90460ebd38d2f9ffe7027375d90fd41f62623e6e53190df9. |
+| Integrity | Verified both Actions archive digests and SHA256SUMS for the APK and inventory. APK SHA-256 `dd834cfa8129d0ae2ae82923f685e83c5c3156d38a776900d9f71950afe03740`. APK archive CRC passed. All 12 packaged arm64-v8a and x86_64 native libraries have 16 KiB page-aligned load segments and aligned uncompressed offsets. |
+| Distribution | CycloneDX reports 163 components and 126 artifact hashes. 162 external modules lacked direct cached license names. Full license, vulnerability and distribution review remain open. |
+
+The initial capture assertion sampled the center of a dimmed screen. The replacement checks actual control bounds and waits for rendered content. The first measured-tab test failed to compile. The final test measures width from edges. Earlier evaluation artifacts from separate signers are superseded.
+
+**RESEARCH REQUIRED** · OnePlus 15 and tablet testing, actual microphone and Bluetooth routes, hands-free turn timing, perceived speech quality, large chat models alongside the neural engine, battery use, large file and live provider tests, real-device gesture timing and owner-signed update recovery. See [the remaining queue](DELIVERY.md).
+
 ## 0.8.0 private Android candidate
 
 [Source c9e11e6](https://github.com/OmniPy1/Auvia/commit/c9e11e683cf4b2904a657565a6ca9f65f9775f8b) · [Android verification 52167320563](https://github.com/OmniPy1/Auvia/actions/runs/52167320563) · [Setup](../MODEL-GUIDE.md)

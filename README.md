@@ -8,9 +8,11 @@ Intelligence without boundaries.
 
 Auvia is a native Android project for choosing models, managing personal knowledge, creating across media and supervising delegated tasks. A user should always know which account will act, what data will leave the device and how to stop the work.
 
-**Private Android candidate 0.8.0 · Development in progress**
+**Private Android candidate 0.9.0 · Development in progress**
 
 For offline chat, tap the model in the composer and choose **Download or import**. See [setup, limits and model sources](MODEL-GUIDE.md). Before building, run `bash scripts/prepare-models.sh --test` and follow the [build instructions](PREVIEW.md).
+
+For neural speech, open **Settings → Personal → Voice → Voices → Get voices**. Review the terms before downloading the English Supertonic 2 pack. Tap the single waveform in Chat to speak. [Voice setup and controls](MODEL-GUIDE.md#give-a-model-a-voice) includes the conditions for hands-free use.
 
 Screenshots and screen recording are enabled throughout Auvia. The [installation guide](PREVIEW.md) explains how to keep earlier data and how to try draft workflows.
 

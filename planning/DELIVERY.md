@@ -4,6 +4,16 @@
 
 The order below is **PROPOSED**. The underlying requirements remain approved. This queue groups related user journeys so each can be tested in one focused change. A partial capability never closes its entire row. Keep the [72 original gates](ACCEPTANCE-CRITERIA.md) and the expanded directive together.
 
+## 0.9 daily-use gates
+
+| Check | Pass condition | Status |
+| --- | --- | --- |
+| Spoken chat | Start with a ready local model, decline and grant the mic, cancel a turn, opt in to hands-free, interrupt playback and leave the app. Confirm no restart after leaving or a focus loss. | RESEARCH REQUIRED on the OnePlus 15 |
+| Neural speech | Compare the same paragraph against installed Android voices, including names, long pauses and questions. Verify heat and memory when the text model stays resident. | RESEARCH REQUIRED on actual hardware |
+| Visual continuity | Repeat both recording paths with animation enabled, large type and reduced motion. Check the last tab, back gesture, sheet dismissal and the draft under a keyboard. | RESEARCH REQUIRED beyond emulator |
+| Upgrade | Confirm a protected, recoverable owner signer, then test an in-place upgrade including the database. Earlier candidate apps use separate package names and keys. | BLOCKED for a durable release |
+| Full directive | Keep the capability and dependency gaps below open until implemented with evidence. | NOT IMPLEMENTED in full |
+
 ## Personal installation first
 
 The owner intends to use Auvia privately. No store listing, public registration, public distribution or public marketplace operation is planned for this milestone. Keep the repository and build artifacts private. No cloud server is required for local notes or recipes. Cloud jobs and cross-device sync are separate opt-in objectives. Keep the broader roadmap for later.

@@ -1,5 +1,11 @@
 # Change history
 
+## 2026-12-27 · 0.9.0 private candidate
+
+Replaced dual voice buttons with a single waveform. Added on-device Supertonic 2 speech, ten optional English speaker styles, pause and resume, longer-pause recognition hints and an opt-in hands-free session for ready local models. Split chat attachments and tools, grouped voice and model choices into tabs, consolidated response actions and switched to shared bottom sheets. Replaced rectangular press feedback on custom rows. Kept screenshot support and remote review.
+
+The package installs alongside 0.8.0. Follow the [backup and installation steps](PREVIEW.md) before switching.
+
 ## 2026-12-27 · 0.8.0 private candidate
 
 Restored the missing chat, notes, activity and tool screens after the [failed build](https://github.com/OmniPy1/Auvia/actions/runs/52133905196). Restored workspace and key lookup compatibility and removed the silent fallback to an empty workspace on decryption errors. Removed app-imposed screenshot and recording restrictions from the activity and six dialogs. Password and token inputs remain masked.

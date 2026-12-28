@@ -1,4 +1,4 @@
-# Models, voices and files · private candidate 0.8.0
+# Models, voices and files · private candidate 0.9.0
 
 Start at **Studio → AI tools → Models**. Use the model name beside the plus button in the composer to switch or reopen model settings. Auvia starts in on-device mode. Each remote send asks for review. Never enter a key in a message, a file for analysis, an issue or a screenshot.
 
@@ -33,7 +33,7 @@ The isolated CPU service receives a read-only descriptor and a text prompt. It l
 
 | Connection | Key for generation | Setup and cost | What you can send |
 | --- | --- | --- | --- |
-| Local GGUF | None | Import from storage or download once. No server, subscription or inference fee. | Text, including reviewed excerpts. Speech uses the shared Android voice service. |
+| Local GGUF | None | Import from storage or download once. No server, subscription or inference fee. | Text, including reviewed excerpts. Speech uses Android or the optional neural pack. |
 | Gemini Nano | None | Tap Gemini Nano in the picker or Check availability in Models. One tap requests the system download when offered. No hosted inference fee. | Text, including reviewed notes and file excerpts. Android decides availability. |
 | OpenRouter | OpenRouter API key, even on free entries | Public catalog can be browsed without a key. A personal key enables account discovery and inference. Choose Free, Paid or All. | Text only through this adapter. Models appear under publisher IDs. A direct subscription with another company does not supply a key for this route. |
 | Open WebUI | API key for your own server | Enter the trusted HTTPS origin and the session key. List server models. The server controls charges, permissions and onward requests. | Text and approved whole files using search over the server’s index. |
@@ -46,7 +46,7 @@ The server fields take an HTTPS origin only, without a path, password or query. 
 
 ## Find a model
 
-1. For hosted models turn off **On-device generation only**, select **OpenRouter**, then **Refresh catalog**. Choose a cost filter and search by model or publisher. Scroll through **Show more**. A listed model is a candidate. Auvia cannot know your available credits or capacity from the public list.
+1. For hosted models open **Models → Online**, select **OpenRouter**, then **Refresh catalog**. Choose a cost filter and search by model or publisher. Scroll through **Show more**. A listed model is a candidate. Auvia cannot know your available credits or capacity from the public list.
 2. To check account eligibility, create a narrowly limited inference key in [OpenRouter](https://openrouter.ai/settings/keys). Save it inside Models, then use **Check my account’s models** to fetch the list filtered by provider preferences, privacy settings and guardrails. This sends the key only to OpenRouter. Recheck after account changes. Key removal on the phone and revocation at the provider are separate.
 3. Tap a row for the description, context capacity and provider parameters when published. **Apply instructions** saves a model-specific style locally. The style is included in future requests to that model, even in temporary chats. Review it before sending. Removing the text clears it. Only settings with actual controls are adjustable. The model’s advertised context can exceed Auvia’s current text limit of 12,000 characters.
 4. A row with zero listed input, output and request charges appears in Free. Other known rates appear in Paid. Remote approval shows rates, the destination and the exact prompt. OpenRouter requests include the displayed prompt and completion rate limits, a request-price ceiling, no provider fallback and up to 2,048 output tokens. These controls do not establish an account spending cap. Set a cap on the provider key. Quotas, other services, data costs and changes to availability can still apply.
@@ -68,11 +68,28 @@ The [public catalog](https://openrouter.ai/api/v1/models) returned 496 distinct 
 
 ## Give a model a voice
 
-Select a model and use **Voice and playback for this model**, or **Studio → Personal → Voice**. Swipe the speaker cards and tap the centered card to hear it. Tap **Use voice** to apply. Choose **Find installed voices** to refresh. Auto gives priority to the device language and region, then the quality and latency ratings supplied by the speech engine. Compare the same sentence across speakers with **Preview voice**. Try punctuation, numbers and names. Use **Install voice data in Android** if offered by the default engine.
+### Hear the neural voices
 
-Enable **Customize for this model** to give this model its own speaker, speed and pitch. Other models inherit the shared voice. A local voice selection follows the weight digest. A remote selection follows the model ID, protocol and server. For a dynamic alias it follows the alias. Automatic reading, visualization and dictation settings stay global. Enable **Read replies aloud** only if nearby people may hear the conversation. A missing voice requires re-selection. No microphone is needed to play a sample.
+1. Open **Settings → Personal → Voice → Voices**. Choose **Get voices** for the English Supertonic 2 pack. Review [OpenRAIL-M and Attachment A](https://huggingface.co/Supertone/supertonic-2/blob/75e6727618a02f323c720cba9478152d4bc16ca4/LICENSE) before agreeing. Allow about 267 MB of data and at least 325 MB of free space. Keep the app open. This is a separate download from the chat model.
+2. The first selection is F1 if preferences have not changed. Swipe through F1–F5 and M1–M5. Tap the centered card for a sample, then **Use voice**. To compare your own sentence choose **Custom sample**. Neural speed runs from 70% to 160%. Try the same name, date, question and two-sentence answer with each speaker. Pick by listening.
+3. **Customize for this model** saves separate choices by local model digest, or by remote model ID, protocol and server. Dynamic aliases follow the alias. **Remove voice pack** deletes its files and returns affected choices to Android. Other Android choices stay intact. The Android option supports pitch, offline voices advertised by the installed engine and a refresh via **Find installed voices**.
+4. Enable **Read replies aloud** in Conversation if typed prompts should also get speech for regular chat. Manual **Read aloud** is on each response. Nearby people may hear playback. The sample player needs no microphone permission.
 
-Android supplies the installed offline voices. Naturalness varies. Auvia does not claim a bespoke neural voice for each language model, or two-way continuous listening. The local voice test still needs a listening comparison on the intended phone.
+The optional pack runs locally through ONNX Runtime. No Hugging Face login or API key is required for its public files. The download reveals a network address and model request to the host. Speech synthesis does not upload your text. Using an online chat model still sends the approved prompt to its provider. Auvia uses the pack’s speaker styles and makes no claim to reproduce proprietary assistant voices.
+
+### Talk to Auvia
+
+- With a ready offline model, an empty regular draft and no attachment, tap the waveform. Grant microphone permission. Speak, then pause or choose **Finish and ask**. The recognized text becomes a local prompt and Auvia attempts a spoken response. Use **Discard** before recognition finishes to cancel.
+- For this session only, enable **Hands-free** while listening to reopen the microphone after each successful spoken answer. The microphone is off while Auvia generates and speaks. Use **Interrupt and talk** to cut in, or **End session** to stop. Neural playback also supports **Pause** and **Resume**. Audio focus loss, absent recognition, an error or leaving the foreground can end the loop. There is no background listening or simultaneous full-duplex speech.
+- Other cases, including remote, temporary and non-empty drafts, insert text for review. A remote request still requires approval. When no local model is ready, select **Download or import** in Chat first.
+- On-device dictation requires Android 12 or newer and a compatible recognizer and language pack. **Longer pauses** requests more silence before ending a turn. [Android recognizers](https://developer.android.com/reference/android/speech/RecognizerIntent#EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS) can ignore the hint. A keyboard remains available.
+- A voice change is independent of the chat model. For unexpected silence check media volume, the output route, installed data, battery and app focus. If the pack fails, choose Android speech explicitly.
+
+### Neural model sources reviewed December 27, 2026
+
+[Publisher model card](https://huggingface.co/Supertone/supertonic-2) · [Pinned configuration](https://huggingface.co/Supertone/supertonic-2/blob/75e6727618a02f323c720cba9478152d4bc16ca4/onnx/tts.json) · [ONNX Runtime for Android](https://central.sonatype.com/artifact/com.microsoft.onnxruntime/onnxruntime-android/1.24.3)
+
+Auvia fetches the pinned license, Unicode map, speaker styles and four graphs. The installer validates the data shapes and four graph digests before activating the staged directory in private storage. During inference it normalizes English text, splits by sentence and length, predicts durations and generates mono 44.1 kHz floating-point audio. The playback queue bounds lookahead. Native memory pressure, thermal behavior and perceived naturalness need checks with the chosen chat model on the actual phone.
 
 ## Choose what leaves the phone
 

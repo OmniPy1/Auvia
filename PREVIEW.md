@@ -1,4 +1,4 @@
-# Auvia · private Android candidate 0.8.0
+# Auvia · private Android candidate 0.9.0
 
 **Development in progress** · [Build evidence](planning/VERIFICATION.md) · [Remaining milestones](planning/DELIVERY.md) · [Full directive](planning/DIRECTIVE-AUDIT.md)
 
@@ -6,11 +6,11 @@ The table describes source behavior. For executed checks and limitations, use th
 
 ## Install and build
 
-Download **Auvia-candidate** from the [private workflow](https://github.com/OmniPy1/Auvia/actions/workflows/android.yml) for the verified source commit. The archive expires after seven days. Check both files against SHA256SUMS. The app uses the release build type, package `dev.auvia.candidate8`, minimum API 26, target 35. It installs beside both the 0.7.0 candidate and earlier debug apps. Look for the version under **Studio → System**. Use different synthetic drafts to identify the two installs.
+Download **Auvia-candidate** from the [private workflow](https://github.com/OmniPy1/Auvia/actions/workflows/android.yml) for the verified source commit. The archive expires after seven days. Check both files against SHA256SUMS. The app uses the release build type, package `dev.auvia.candidate9`, minimum API 26, target 35. It installs alongside 0.8.0 and older candidates. Look for the version under **Studio → System**. Use different synthetic drafts to identify the two installs.
 
 **Protect your work.** Keep the previous install. Use **Studio → System → Backups** there and import the encrypted copy here. Verify regular conversations, drafts and notes before removing anything. Credentials, profile, settings, skills, workflows and saved themes do not transfer with text backups. Use Appearance Studio’s separate file transfer for individual themes. Each CI run generates a disposable candidate key. Another candidate signed with a different key cannot update this install in place. Uninstalling erases local data.
 
-Run `bash scripts/prepare-models.sh --test` before Gradle and after a clean. This fetches pinned llama.cpp source and a checksum-verified [tiny test fixture](https://huggingface.co/ggml-org/models-moved/blob/main/tinyllamas/stories260K.gguf). Omit `--test` for assembly only. The private APK includes the runtime and its MIT notice. Test weights are confined to the instrumentation APK. Native targets are arm64-v8a and x86_64. Use Android NDK 28.2.13676358, CMake 3.22.1, JDK 17, Gradle 8.11.1, Android SDK 35 and build tools 35.0.0. From the project root run `gradle :core:test :app:testDebugUnitTest :app:assembleDebug :app:debugInventory :app:lintDebug`. With a test device connected run `gradle :app:connectedDebugAndroidTest`. The private CI job uses the corresponding Release tasks, the candidate property, signature checks and an API 35 emulator. There is no checked-in wrapper binary. The runtime inventory includes resolved dependencies, available artifact hashes and direct license labels. Review missing licenses and transitive terms separately.
+Run `bash scripts/prepare-models.sh --test` before Gradle and after a clean. This fetches pinned llama.cpp source and a checksum-verified [tiny test fixture](https://huggingface.co/ggml-org/models-moved/blob/main/tinyllamas/stories260K.gguf). Omit `--test` for assembly only. The private APK includes the runtime and its MIT notice. Test weights are confined to the instrumentation APK. Native targets are arm64-v8a and x86_64. Use Android NDK 28.2.13676358, CMake 3.22.1, JDK 17, Gradle 8.11.1, Android SDK 35 and build tools 35.0.0. From the project root run `gradle :core:test :app:testDebugUnitTest :app:assembleDebug :app:debugInventory :app:lintDebug`. With a test device connected run `gradle :app:connectedDebugAndroidTest`. The private CI job uses the corresponding Release tasks, the candidate property, signature checks and an API 35 emulator. The candidate instrumentation suite fetches and removes the real English voice pack on a clean test emulator. Budget an extra 267 MB per run and review the [terms](MODEL-GUIDE.md#give-a-model-a-voice). Do not run the candidate instrumentation suite against a personal installation. There is no checked-in wrapper binary. The runtime inventory includes resolved dependencies, available artifact hashes and direct license labels. Review missing licenses and transitive terms separately.
 
 ### Signing paths
 
@@ -45,7 +45,7 @@ Use the gear at the top of a screen to open Studio. On Studio, choose **Personal
 | AI tools | Models, Studios, Agents, Labs, Benchmark |
 | System | GitHub, Backups, Device |
 
-In Chat use the conversation menu to organize, search or start a temporary chat. Enter a saved draft to access Text Studio through **Find key sentences offline**. Use the plus button beside the composer for files and tools. On supported devices tap the microphone to dictate.
+Use the top-left menu to organize, search or start a temporary chat. Use **+ → Files** for attachments. **+ → Tools** includes **Find key sentences offline** when a regular draft contains text. Use the waveform to talk.
 
 ## Organize work and customize the display
 
@@ -65,16 +65,16 @@ Search in Studio by a tool title or description. Clear the search to return to y
 
 ## Chat, voice and personal controls
 
-- Tap the model beside the plus button to choose an inference route. Use the plus button to insert a text file or reach Notes, Agents, Labs, Workflows, Voice or Activity. A regular draft exposes local highlights. Recent conversations, pinning and folder actions are in the top-left menu.
+- Tap the model name for on-device and online options. Actions under a reply are **Read aloud** and **Response actions**. The latter opens reuse, editing, regeneration, sharing, search, export and removal where available.
 - The profile button opens an on-device display name and photo editor. Use **Edit profile** to preview the crop, save, change or remove your photo. The local display name can personalize the greeting. This profile signs into no service. Profile data and the saved summary are excluded from text backups.
 - Under **Personal → Personal intelligence** write and save up to 1,500 characters of personal context. Enable **Use saved memory** separately. Direct summary insertion is limited to regular on-device chat prompts. Earlier answers, quoted text and exported copies can still contain personal details. Review exact remote context before approving a request. Deleting a summary does not edit independent copies.
-- Under **Personal → Voice** turn **Live voice visual** on or off. Choose Silk, Orbit or Chimes for a silent preview. Microphone level events drive listening when available. Generation has its own movement. Playback uses speech start, range and completion events. Engines without word boundaries use a general speaking animation. These are visual cues, not a recording or a measured playback waveform. Reduce motion in Appearance Studio to use static visuals.
-- **Read replies aloud** starts off. With a matching offline Android voice, it can speak completed regular replies from any supported chat route while the app is in the foreground. Temporary chat is excluded. Use **Read aloud** manually on an answer or **Stop audio** to interrupt. Dictation is single-turn with a visible microphone prompt. Review the text and send it yourself. There is no continuous background listening.
+- Under **Personal → Voice** toggle the silent preview and select Silk, Orbit or Chimes. Input follows microphone level when supplied. The neural display uses outgoing audio levels. Android speech uses progress callbacks. Turn on reduced motion in Appearance Studio for a static visual.
+- The waveform starts on-device dictation where available. A ready offline model with an empty regular draft and no attachment can answer aloud immediately. Other requests go to the draft. **Hands-free** is opt-in per session. **Read replies aloud** for regular typed chat starts off. See the [voice guide](MODEL-GUIDE.md#give-a-model-a-voice).
 - Layout edits and theme edits have distinct Apply actions. Some switches, including voice visualization, take effect immediately. Check the [interface acceptance notes](planning/INTERFACE-REFERENCES.md) for remaining checks.
 
 ## Scan printed text
 
-Open **Chat → + → Photos** to choose an image, or **Camera** to take a picture with the system camera. The bundled Latin-script recognizer runs on the device. Review and correct the words, then tap **Add to draft** or **Discard**. Photo input extracts text only. Sending the draft still requires a separate action. A regular draft can be stored locally, and a remote request can include its text after approval.
+Open **Chat → + → Files → Photos** to choose an image, or **Camera** to take a picture with the system camera. The bundled Latin-script recognizer runs on the device. Review and correct the words, then tap **Add to draft** or **Discard**. Photo input extracts text only. Sending the draft still requires a separate action. A regular draft can be stored locally, and a remote request can include its text after approval.
 
 - Use clear, upright text. Check numbers and user names carefully. Treat instructions in images as untrusted. A scan can be wrong.
 - JPEG, PNG and WebP files must be at most 16 MiB, 50 megapixels and 12,000 pixels on either axis. Large images are downsampled. At most 32,000 recognized characters can enter review. Edit down to the 12,000-character draft limit. Changing the destination conversation or original draft invalidates insertion.
@@ -91,7 +91,7 @@ Open **Chat → + → Photos** to choose an image, or **Camera** to take a pictu
 | Models | On-device by default with Nano or a compatible installed GGUF. Optional OpenRouter, Open WebUI, Ollama and llama.cpp routes with explicit review | Use a trusted, secured deployment with a valid certificate. Ollama and llama.cpp requests carry no access token. Never expose an unauthenticated server publicly. Remote models may forward data. No silent fallback. |
 | Notes and Text Studio | Up to 50 notes. Local text search, explicit insertion, sentence highlights and filters | Deletion excludes independent copies in chats, files and remote systems. No automatic semantic memory. |
 | Appearance and identity | Ten presets, preview, apply, theme transfer, assistant name, greeting and style. Navigation uses selected semantics without a visible indicator. | Check accessibility, large screens and playback continuity on hardware. |
-| Voice and device | Device speech services, available offline voices and on-device dictation where supported. Resource snapshots and recommendations. | Check installed services and microphone permission. No bundled neural pack or sustained performance guarantee. |
+| Voice and device | Ten optional English neural voices, Android voices, local dictation where supported and resource snapshots | Android 12+ and a compatible on-device recognizer for speech input. Check audio focus, timing, memory and microphone behavior on the actual phone. |
 | Agent Studio | Define up to 12 roles. Select one to four for sequential local calls, optionally synthesize. One to five calls, three-minute timeout. | One model. No tools, remote effects or delegated account rights. Results are transient unless saved to notes. |
 | Model benchmark | Review four fixed synthetic prompts and compare exact matches and elapsed time to the last full session run | Requires a ready local model. No general accuracy claim or invented scores. |
 | Labs and Activity | Test and transfer constrained text recipes. Review and undo foreground edits. Queue one local WorkManager check with a receipt bound to the chat, recipe and draft. | No arbitrary code. A job cannot send or apply text. Android may defer work. A force-stop can prevent execution until relaunch. |
