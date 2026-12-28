@@ -67,7 +67,8 @@ class DockUiTest {
                 val node = ui.onNodeWithText(label).assertIsDisplayed()
                 val rect = node.fetchSemanticsNode().boundsInRoot
                 assertTrue("Clipped " + label, rect.left >= search.left - 1 && rect.right <= search.right + 1)
-                assertTrue(node.getUnclippedBoundsInRoot().width.value >= 47f)
+                val full = node.getUnclippedBoundsInRoot()
+                assertTrue("Narrow touch target " + label, full.right.value - full.left.value >= 47f)
             }
             ui.onNodeWithText("AI tools").performScrollTo().performClick()
             ui.onNodeWithTag("open-MODELS").performClick()
