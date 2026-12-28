@@ -2,6 +2,8 @@ package dev.auvia
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Rect
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.WindowManager
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -21,13 +23,31 @@ class CaptureTest {
         }
         // Check the actual control bounds. The middle of the display can be empty
         // behind the scrim when a short sheet opens at the bottom.
-        val node = ui.onNodeWithContentDescription(control).assertIsDisplayed()
-        ui.waitUntil(5000) { controlVisible(node) }
+        ui.onNodeWithContentDescription(control).assertIsDisplayed()
+        // UiAutomation captures the physical display. A sheet has its own window
+        // origin, and the IME and inset animations can move it between frames.
+        ui.waitUntil(15000) { controlVisible(control) }
     }
 
-    private fun controlVisible(node: SemanticsNodeInteraction): Boolean {
-        val bounds = node.fetchSemanticsNode().boundsInWindow
-        val shot = requireNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+    private fun screenBounds(node: AccessibilityNodeInfo, label: String): Rect? {
+        if (node.isVisibleToUser && node.contentDescription?.toString() == label) {
+            return Rect().also { node.getBoundsInScreen(it) }
+        }
+        for (index in 0 until node.childCount) {
+            val child = node.getChild(index) ?: continue
+            screenBounds(child, label)?.let { return it }
+        }
+        return null
+    }
+
+    private fun controlVisible(control: String): Boolean {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val bounds = automation.rootInActiveWindow?.let { screenBounds(it, control) } ?: run {
+            // Compose semantics can be ready before the accessibility tree.
+            val b = ui.onNodeWithContentDescription(control).fetchSemanticsNode().boundsInWindow
+            Rect(b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt())
+        }
+        val shot = automation.takeScreenshot() ?: return false
         val frame = requireNotNull(shot.copy(Bitmap.Config.ARGB_8888, false))
         shot.recycle()
         try {
