@@ -1,15 +1,15 @@
-# Current status — feature/stable-migration
+# Current status — feature/stable-migration (handoff)
 
 **Completed in this session (safe, non-breaking):**
-- planning/MIGRATION.md — candidate to stable path
+- planning/MIGRATION.md — candidate to stable path (signing key excluded per request)
 - planning/FEATURE-MATRIX.md — full directive mapping
 - planning/CONNECTOR-DESIGN.md
 - planning/NEXT-SLICES.md
 - app/src/main/kotlin/dev/auvia/Connectors.kt — static directory + existing GitHubControls
 - CHANGELOG updates
-- CI workflow triggered (Android verification on this branch, run in progress)
+- CI workflow triggered on this branch (Android verification, run 52332379298, still in progress)
 
-**Already working in 0.11.0 (verified prior CI):**
+**Already working in 0.11.0 (prior verified CI):**
 - Core chat, streaming, history, projects, notes
 - On-device GGUF + Nano, OpenRouter, servers
 - Neural voice (Supertonic), single waveform, hands-free local
@@ -18,16 +18,16 @@
 - Encrypted chat/note backup
 - GitHub read-only connector
 
-**CI status:** Android verification workflow queued/running on feature/stable-migration (run 52332379298).
+**Remaining for full completion (hand off to ChatGPT or continue later):**
+- Wire ConnectorsDirectory into the Studio UI
+- Backup v2 (projects, themes, workflows, model manifests)
+- Import warnings
+- Full OAuth flow code once client IDs are available
+- Live search/citation implementation once providers are connected
+- Voice barge-in and continuous interruption (device testing required)
+- Semantic memory, versioned workspace, multimodal generation
+- Agent swarms with tools, extension marketplace
+- Full Claude-style animation polish and animated first-run setup
+- Physical OnePlus 15 verification of the CI APK
 
-**Still open (requires owner key, OAuth clients, providers, or device testing):**
-- Permanent signing key + in-place update
-- Full OAuth for Drive/Gmail/Calendar
-- Live in-chat search with real citations
-- Voice barge-in / continuous interruption
-- Semantic memory, versioned workspace, multimodal generation, agent swarms with tools, extension marketplace
-- Full animation polish and initial setup screen
-- Wiring ConnectorsDirectory into Studio UI
-- Backup v2 expansion
-
-Continuing with next safe increments on this branch. All existing features preserved.
+Branch is clean, existing features preserved, and ready for further work. CI APK will be available when the run finishes.
