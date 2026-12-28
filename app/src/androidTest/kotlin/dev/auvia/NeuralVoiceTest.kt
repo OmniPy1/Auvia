@@ -6,13 +6,20 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.Rule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.lifecycle.ViewModelProvider
 import kotlin.math.abs
 
 class NeuralVoiceTest {
+    @get:Rule val ui = createAndroidComposeRule<MainActivity>()
     /** Network-enabled smoke test only on the disposable, explicitly opted-in CI emulator. */
     @Test fun runtimeAndOptionalRealVoice() {
         assertTrue(OrtEnvironment.getEnvironment().version.isNotBlank())
-        if (InstrumentationRegistry.getArguments().getString("auviaVoicePack") != "1") return
+        if (InstrumentationRegistry.getArguments().getString("auviaVoicePack") != "1") {
+            check(!InstrumentationRegistry.getInstrumentation().targetContext.packageName.endsWith(".candidate9"))
+            return
+        }
         val app = InstrumentationRegistry.getInstrumentation().targetContext
         check(app.packageName == "dev.auvia.candidate9" && !NeuralVoice.installed(app))
         runBlocking {
@@ -23,7 +30,7 @@ class NeuralVoiceTest {
                     percent = it
                 }
                 check(percent == 100 && NeuralVoice.installed(app))
-                for (style in listOf("F1", "M1")) {
+                for (style in NeuralVoice.ids) {
                     var samples = 0
                     NeuralVoice.speak(app, "Good morning, how are you?", style, 100) { pcm ->
                         assertTrue(pcm.all { it.isFinite() && abs(it) <= 1f })
@@ -33,6 +40,26 @@ class NeuralVoiceTest {
                     assertTrue(samples in 11025..441000)
                     println("Neural voice $style emitted $samples samples")
                 }
+                lateinit var voice: VoiceController
+                ui.activityRule.scenario.onActivity {
+                    voice = ViewModelProvider(it)[AuviaModel::class.java].voice
+                    voice.installPack()
+                }
+                ui.waitUntil(10000) { voice.packReady }
+                val plays = ui.runOnIdle {
+                    voice.read("Take a deep breath. Let's make a plan together.", VoicePrefs(voiceName = "supertonic:F1"))
+                    voice.completedPlaybacks
+                }
+                ui.waitUntil(60000) { voice.canPause || !voice.running }
+                ui.runOnIdle {
+                    assertTrue(voice.status, voice.speaking)
+                    voice.togglePause()
+                    assertTrue(voice.paused)
+                    voice.togglePause()
+                    assertTrue(voice.speaking)
+                }
+                ui.waitUntil(60000) { !voice.running }
+                ui.runOnIdle { assertTrue(voice.status, voice.completedPlaybacks == plays + 1) }
             } finally {
                 NeuralVoice.remove(app)
             }

@@ -76,6 +76,8 @@ class VoiceController(private val app: Application) {
 
     internal fun cancelPack() { installJob?.cancel() }
 
+    internal var completedPlaybacks by mutableIntStateOf(0)
+        private set
     internal var listening by mutableStateOf(false)
         private set
     internal var speaking by mutableStateOf(false)
@@ -259,7 +261,10 @@ class VoiceController(private val app: Application) {
                     if (session == generation) player = null
                     track.release()
                 }
-                if (session == generation) stop()
+                if (session == generation) {
+                    stop()
+                    completedPlaybacks++
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -332,6 +337,7 @@ class VoiceController(private val app: Application) {
             if (session != generation) return
             if (index == parts.size) {
                 stop()
+                if (index > 0) completedPlaybacks++
                 return
             }
             speaking = false

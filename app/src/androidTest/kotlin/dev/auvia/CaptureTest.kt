@@ -14,33 +14,40 @@ import org.junit.Test
 class CaptureTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
 
-    private fun checkFrame() {
+    private fun checkFrame(control: String) {
         ui.waitForIdle()
         ui.runOnIdle {
             assertEquals(0, ui.activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE)
         }
-        // Inspect only a synthetic emulator frame in memory. Exclude the system bars.
+        // Check the actual control bounds. The middle of the display can be empty
+        // behind the scrim when a short sheet opens at the bottom.
+        val node = ui.onNodeWithContentDescription(control).assertIsDisplayed()
+        ui.waitUntil(5000) { controlVisible(node) }
+    }
+
+    private fun controlVisible(node: SemanticsNodeInteraction): Boolean {
+        val bounds = node.fetchSemanticsNode().boundsInWindow
         val shot = requireNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
         val frame = requireNotNull(shot.copy(Bitmap.Config.ARGB_8888, false))
         shot.recycle()
         try {
             var visible = 0
-            for (x in frame.width / 5 until frame.width * 4 / 5 step 3) {
-                for (y in frame.height / 5 until frame.height * 4 / 5 step 3) {
+            for (x in bounds.left.toInt().coerceAtLeast(0) until bounds.right.toInt().coerceAtMost(frame.width)) {
+                for (y in bounds.top.toInt().coerceAtLeast(0) until bounds.bottom.toInt().coerceAtMost(frame.height)) {
                     val pixel = frame.getPixel(x, y)
                     if (Color.red(pixel) + Color.green(pixel) + Color.blue(pixel) > 300) visible++
                 }
             }
-            assertTrue("Expected visible Auvia content", visible > 25)
+            return visible > 25
         } finally { frame.recycle() }
     }
 
     @Test fun chatAndProfileCanBeCaptured() {
-        ui.waitUntil(15000) { ui.onAllNodesWithContentDescription("Open profile").fetchSemanticsNodes().isNotEmpty() }
-        checkFrame()
+        ui.waitUntil(15000) { ui.onAllNodesWithContentDescription("Add or use a tool").fetchSemanticsNodes().isNotEmpty() }
+        checkFrame("Add or use a tool")
         ui.onNodeWithContentDescription("Open profile").performClick()
         ui.onNodeWithContentDescription("Close profile").assertExists()
-        checkFrame()
+        checkFrame("Close profile")
         ui.onNodeWithContentDescription("Close profile").performClick()
     }
 

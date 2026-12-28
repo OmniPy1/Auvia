@@ -85,7 +85,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     }
     internal val scans = ScanSession(application)
     internal val profile = LocalProfile(application, viewModelScope)
-    internal var foreground = false
+    internal var foreground by mutableStateOf(false)
     val github = GitHubAccounts(application, viewModelScope)
     val benchmark = BenchmarkSession()
     fun startBenchmark() {

@@ -51,11 +51,14 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
     val context = LocalContext.current
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     var unavailable by remember { mutableStateOf(false) }
+    var followUp by remember(vm.chat.id) { mutableStateOf(false) }
+    var baseline by remember(vm.chat.id) { mutableIntStateOf(0) }
     val canStart = !vm.busy && !vm.importing && !vm.listing && vm.loaded
     val direct = vm.localOnly && vm.draft.isBlank() && vm.attachment == null && !vm.temporary &&
         vm.localStatus == "Ready"
     fun listen() {
         if (vm.busy || vm.importing || vm.listing || voice.capturing) return
+        baseline = voice.completedPlaybacks
         val thread = vm.chat.id
         val before = vm.draft
         val model = vm.localName
@@ -80,7 +83,26 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
     DisposableEffect(voice) {
         onDispose { if (voice.capturing) voice.stop() }
     }
-    FilledIconButton(enabled = canStart, colors = IconButtonDefaults.filledIconButtonColors(
+    // Resume only after successful playback in this visible, explicitly opted-in session.
+    // Failure, manual stop, a lifecycle transition or a changed draft ends the loop.
+    LaunchedEffect(followUp, vm.foreground, vm.busy, voice.running, voice.completedPlaybacks, direct) {
+        if (!followUp) return@LaunchedEffect
+        if (!vm.foreground) {
+            followUp = false
+            if (voice.capturing) voice.stop()
+        } else if (!vm.busy && !voice.running) {
+            if (voice.completedPlaybacks != baseline && direct && canStart) {
+                kotlinx.coroutines.delay(300)
+                if (vm.foreground && vm.draft.isBlank() && !voice.running && followUp) listen()
+                else followUp = false
+            } else followUp = false
+        }
+    }
+    fun endSession() {
+        followUp = false
+        if (vm.busy) vm.stop() else voice.stop()
+    }
+    if (!vm.busy) FilledIconButton(enabled = canStart, colors = IconButtonDefaults.filledIconButtonColors(
         containerColor = MaterialTheme.colorScheme.onSurface,
         contentColor = MaterialTheme.colorScheme.surface), onClick = {
         focus.clearFocus()
@@ -97,23 +119,47 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
         title = { Text("Voice input unavailable") },
         text = { Text("This device needs Android 12 or later and an on-device speech recognizer. You can still type or use your keyboard’s voice input.") },
         confirmButton = { TextButton(onClick = { unavailable = false }) { Text("Got it") } })
-    if (voice.capturing) {
-        ActionSheet(onDismissRequest = voice::stop, title = { Text(voice.status) }, scrollBody = true,
+    if (voice.capturing || followUp) {
+        ActionSheet(onDismissRequest = { endSession() }, title = {
+            Text(when {
+                vm.busy -> "Thinking…"
+                voice.status.isNotBlank() -> voice.status
+                else -> "Voice conversation"
+            })
+        }, scrollBody = true,
             text = {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    if (voice.ending) ThinkingWave(vm.state.voice)
-                    else VoiceGraphic(vm.state.voice, VoicePhase.LISTEN, level = voice.level, height = 118.dp)
+                    when {
+                        vm.busy || voice.ending -> ThinkingWave(vm.state.voice)
+                        voice.capturing -> VoiceGraphic(vm.state.voice, VoicePhase.LISTEN, level = voice.level, height = 118.dp)
+                        voice.speaking -> VoiceGraphic(vm.effectiveVoice(), VoicePhase.SPEAK, level = voice.level,
+                            beat = voice.speechBeat, height = 118.dp)
+                    }
                     if (voice.partial.isNotBlank()) Text(voice.partial, style = readingStyle())
-                    Text(if (direct) "Auvia will answer aloud on this device when you finish."
-                        else "Review the text in your draft before sending.",
-                        style = MaterialTheme.typography.bodyMedium)
+                    if (voice.capturing && direct) {
+                        if (!followUp) Text("Auvia will answer aloud when you finish.")
+                        VoiceOption("Hands-free", "Listen again after each local reply until you end this session.", followUp) {
+                            followUp = it
+                        }
+                    } else if (voice.capturing) Text("Review your draft before sending.")
+                    else if (followUp) {
+                        Text("Microphone off · Listening resumes after the reply.")
+                        if (voice.canPause) TextButton(onClick = voice::togglePause) {
+                            Text(if (voice.paused) "Resume" else "Pause")
+                        }
+                    }
                 }
             }, confirmButton = {
-                Button(onClick = voice::finishCapture, enabled = voice.listening && !voice.ending) {
+                if (voice.capturing) Button(onClick = voice::finishCapture, enabled = voice.listening && !voice.ending) {
                     Text(if (direct) "Finish and ask" else "Finish")
                 }
-            }, dismissButton = { TextButton(onClick = voice::stop) { Text("Discard") } })
+                else if (followUp && voice.running && direct) Button(onClick = { voice.stop(); listen() }) {
+                    Text("Interrupt and talk")
+                }
+            }, dismissButton = { TextButton(onClick = { endSession() }) {
+                Text(if (followUp) "End session" else "Discard")
+            } })
     }
 }
 
