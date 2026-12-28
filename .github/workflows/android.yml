@@ -4,8 +4,15 @@ on:
     branches: [main]
     paths: ['app/**', 'scripts/prepare-models.sh', '.github/check-capture.sh', 'gradle/**', 'core/**', '*.kts', 'gradle.properties', '.github/workflows/android.yml']
   workflow_dispatch:
+    inputs:
+      stable:
+        description: Sign dev.auvia with the configured owner key after checks
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: android-${{ github.ref }}
   cancel-in-progress: true
@@ -47,7 +54,7 @@ jobs:
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/apksigner" verify --verbose --print-certs Auvia-candidate.apk
           "$tools/aapt" dump badging Auvia-candidate.apk > "$RUNNER_TEMP/manifest.txt"
-          grep -q "package: name='dev.auvia.candidate11'" "$RUNNER_TEMP/manifest.txt"
+          grep -q "package: name='dev.auvia.candidate12'" "$RUNNER_TEMP/manifest.txt"
           if grep -q application-debuggable "$RUNNER_TEMP/manifest.txt"; then exit 1; fi
           sha256sum Auvia-candidate.apk Auvia-candidate.cdx.json > SHA256SUMS
       - name: Lint
@@ -106,3 +113,56 @@ jobs:
             SHA256SUMS
           if-no-files-found: error
           retention-days: 7
+      - name: Assemble owner package without signing credentials
+        if: github.event_name == 'workflow_dispatch' && inputs.stable && github.ref == 'refs/heads/main'
+        env:
+          ORG_GRADLE_PROJECT_auviaCandidate: 'false'
+        run: |
+          gradle --no-daemon --console=plain :app:assembleRelease
+          cp app/build/outputs/apk/release/app-release-unsigned.apk owner-unsigned.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging owner-unsigned.apk > "$RUNNER_TEMP/owner.txt"
+          grep -q "package: name='dev.auvia' " "$RUNNER_TEMP/owner.txt"
+          if grep -q application-debuggable "$RUNNER_TEMP/owner.txt"; then exit 1; fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.event_name == 'workflow_dispatch' && inputs.stable && github.ref == 'refs/heads/main'
+        with:
+          name: owner-unsigned
+          path: owner-unsigned.apk
+          retention-days: 1
+  owner:
+    needs: candidate
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' && inputs.stable && github.ref == 'refs/heads/main' && github.event.repository.private
+    environment: auvia-owner
+    steps:
+      - name: Retrieve checked build from this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name owner-unsigned
+      - name: Sign and verify against the pinned certificate
+        env:
+          STORE: ${{ secrets.AUVIA_OWNER_P12 }}
+          PASSWORD: ${{ secrets.AUVIA_OWNER_PASSWORD }}
+          EXPECTED: ${{ vars.AUVIA_OWNER_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$EXPECTED" =~ ^[a-f0-9]{64}$ ]] && test -n "$STORE" && test -n "$PASSWORD" || exit 1
+          store="$RUNNER_TEMP/owner.p12"
+          trap 'rm -f "$store"' EXIT
+          printf %s "$STORE" | base64 --decode > "$store"
+          unset STORE
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$signer" sign --ks "$store" --ks-key-alias auvia --ks-pass env:PASSWORD --out Auvia.apk owner-unsigned.apk
+          "$signer" verify --print-certs Auvia.apk > certificate.txt
+          grep -Fx "Signer #1 certificate SHA-256 digest: $EXPECTED" certificate.txt
+          sha256sum Auvia.apk > SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Auvia-owner
+          path: |
+            Auvia.apk
+            SHA256SUMS
+            certificate.txt
+          if-no-files-found: error
+          retention-days: 14

@@ -12,7 +12,7 @@ def variant = candidate ? 'release' : 'debug'
 def outputFile = layout.buildDirectory.file("reports/auvia/${variant}.cdx.json")
 def pomCache = new File(gradle.gradleUserHomeDir, 'caches/modules-2/files-2.1')
 def appVersion = android.defaultConfig.versionName.toString()
-def appName = android.defaultConfig.applicationId + (candidate ? '.candidate11' : '.debug')
+def appName = android.defaultConfig.applicationId + (candidate ? '.candidate12' : '.debug')
 
 def sha256 = { File input ->
     def digest = MessageDigest.getInstance('SHA-256')
