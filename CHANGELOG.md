@@ -1,5 +1,9 @@
 # Change history
 
+## 2026-12-27 · 0.10.0 private candidate
+
+Online setup now starts with an OpenRouter key. Added key verification, automatic account discovery, publisher filters and price refresh on restored selections. Ordinary spoken prompts now start local generation or online review. Added a separate Open-Meteo forecast path for typed and spoken questions, optional coarse location, city fallback and an explicit browser handoff for common web searches. See [setup and privacy](MODEL-GUIDE.md#live-lookups).
+
 ## 2026-12-27 · 0.9.0 private candidate
 
 Replaced dual voice buttons with a single waveform. Added on-device Supertonic 2 speech, ten optional English speaker styles, pause and resume, longer-pause recognition hints and an opt-in hands-free session for ready local models. Split chat attachments and tools, grouped voice and model choices into tabs, consolidated response actions and switched to shared bottom sheets. Replaced rectangular press feedback on custom rows. Kept screenshot support and remote review.

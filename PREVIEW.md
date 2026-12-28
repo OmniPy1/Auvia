@@ -1,4 +1,4 @@
-# Auvia · private Android candidate 0.9.0
+# Auvia · private Android candidate 0.10.0
 
 **Development in progress** · [Build evidence](planning/VERIFICATION.md) · [Remaining milestones](planning/DELIVERY.md) · [Full directive](planning/DIRECTIVE-AUDIT.md)
 
@@ -6,7 +6,7 @@ The table describes source behavior. For executed checks and limitations, use th
 
 ## Install and build
 
-Download **Auvia-candidate** from the [private workflow](https://github.com/OmniPy1/Auvia/actions/workflows/android.yml) for the verified source commit. The archive expires after seven days. Check both files against SHA256SUMS. The app uses the release build type, package `dev.auvia.candidate9`, minimum API 26, target 35. It installs alongside 0.8.0 and older candidates. Look for the version under **Studio → System**. Use different synthetic drafts to identify the two installs.
+Download **Auvia-candidate** from the [private workflow](https://github.com/OmniPy1/Auvia/actions/workflows/android.yml) for the verified source commit. The archive expires after seven days. Check both files against SHA256SUMS. The app uses the release build type, package `dev.auvia.candidate10`, minimum API 26, target 35. It installs alongside 0.9.0 and older candidates. Look for the version under **Studio → System**. Use different synthetic drafts to identify the two installs.
 
 **Protect your work.** Keep the previous install. Use **Studio → System → Backups** there and import the encrypted copy here. Verify regular conversations, drafts and notes before removing anything. Credentials, profile, settings, skills, workflows and saved themes do not transfer with text backups. Use Appearance Studio’s separate file transfer for individual themes. Each CI run generates a disposable candidate key. Another candidate signed with a different key cannot update this install in place. Uninstalling erases local data.
 
@@ -42,7 +42,7 @@ Use the gear at the top of a screen to open Studio. On Studio, choose **Personal
 | --- | --- |
 | Personal | Appearance Studio, Navigation & layout, Personal intelligence, Assistant, Voice |
 | Workspace | Projects, Command center, Chat, Notes, Activity |
-| AI tools | Models, Studios, Agents, Labs, Benchmark |
+| AI tools | Models, Studios, Agents, Labs, Workflows, Benchmark |
 | System | GitHub, Backups, Device |
 
 Use the top-left menu to organize, search or start a temporary chat. Use **+ → Files** for attachments. **+ → Tools** includes **Find key sentences offline** when a regular draft contains text. Use the waveform to talk.
@@ -69,7 +69,7 @@ Search in Studio by a tool title or description. Clear the search to return to y
 - The profile button opens an on-device display name and photo editor. Use **Edit profile** to preview the crop, save, change or remove your photo. The local display name can personalize the greeting. This profile signs into no service. Profile data and the saved summary are excluded from text backups.
 - Under **Personal → Personal intelligence** write and save up to 1,500 characters of personal context. Enable **Use saved memory** separately. Direct summary insertion is limited to regular on-device chat prompts. Earlier answers, quoted text and exported copies can still contain personal details. Review exact remote context before approving a request. Deleting a summary does not edit independent copies.
 - Under **Personal → Voice** toggle the silent preview and select Silk, Orbit or Chimes. Input follows microphone level when supplied. The neural display uses outgoing audio levels. Android speech uses progress callbacks. Turn on reduced motion in Appearance Studio for a static visual.
-- The waveform starts on-device dictation where available. A ready offline model with an empty regular draft and no attachment can answer aloud immediately. Other requests go to the draft. **Hands-free** is opt-in per session. **Read replies aloud** for regular typed chat starts off. See the [voice guide](MODEL-GUIDE.md#give-a-model-a-voice).
+- The waveform starts on-device dictation where available. A ready offline model with an empty regular draft and no attachment can answer aloud immediately. A clean online voice turn opens review automatically. Existing drafts, temporary chats and attachments keep speech for manual review. Weather works with any model selection after permission to look up a place. **Hands-free** is opt-in per session. **Read replies aloud** for regular typed chat starts off. See the [voice guide](MODEL-GUIDE.md#give-a-model-a-voice).
 - Layout edits and theme edits have distinct Apply actions. Some switches, including voice visualization, take effect immediately. Check the [interface acceptance notes](planning/INTERFACE-REFERENCES.md) for remaining checks.
 
 ## Scan printed text
@@ -88,6 +88,7 @@ Open **Chat → + → Files → Photos** to choose an image, or **Camera** to ta
 | --- | --- | --- |
 | Chat | Threads, pinning, folders, search, edit by branching, regeneration, text import, Markdown export, streaming and stop | History uses up to eight complete prior exchanges within a 12,000-character prompt budget. A cancelled remote request may have reached the server. |
 | Storage | Version 6 workspace in Keystore-protected encrypted DataStore. Reads versions 1–6. Draft saves are delayed while typing. Temporary chat stays in memory. | One local workspace. Unflushed changes can be lost. No guaranteed recovery of in-flight inference. Temporary mode cannot control a remote service's retention. |
+| Live lookup | City or optional coarse location for today and tomorrow via Open-Meteo. Recognized web questions can open a browser after review | Requires network. No background tracking or general browsing by the local model |
 | Models | On-device by default with Nano or a compatible installed GGUF. Optional OpenRouter, Open WebUI, Ollama and llama.cpp routes with explicit review | Use a trusted, secured deployment with a valid certificate. Ollama and llama.cpp requests carry no access token. Never expose an unauthenticated server publicly. Remote models may forward data. No silent fallback. |
 | Notes and Text Studio | Up to 50 notes. Local text search, explicit insertion, sentence highlights and filters | Deletion excludes independent copies in chats, files and remote systems. No automatic semantic memory. |
 | Appearance and identity | Ten presets, preview, apply, theme transfer, assistant name, greeting and style. Navigation uses selected semantics without a visible indicator. | Check accessibility, large screens and playback continuity on hardware. |

@@ -4,6 +4,17 @@
 
 The order below is **PROPOSED**. The underlying requirements remain approved. This queue groups related user journeys so each can be tested in one focused change. A partial capability never closes its entire row. Keep the [72 original gates](ACCEPTANCE-CRITERIA.md) and the expanded directive together.
 
+## 0.10 daily-use checks
+
+See the [product review](PRODUCT-REVIEW.md) for the proposed order of work. Start on an actual phone with a fresh install. Verify permissions, expiry and drafts under each case.
+
+| Check | Required evidence |
+| --- | --- |
+| Key-only online chat | Paste a restricted OpenRouter inference key in Models. Check account discovery, choose a free model, inspect the prompt and approve a single synthetic message. Restart and recheck the stored selection and cost. Remove and revoke the key. |
+| Speech | Use a regular blank chat, speak and wait for final text. Try a longer pause, interrupted audio, denied microphone, a draft already in progress, an attachment and a temporary chat. Confirm no silent external send. |
+| Weather | Ask for weather without a city. Deny location and enter a city. Then allow approximate access and check an actual nearby forecast, including timestamp. Repeat offline and with a named place. Confirm no extra GPS request or chat content in the lookup. |
+| Browser handoff | Preview a synthetic news query, cancel, then choose to open it in the browser. Confirm the draft remains and no web answer was added by Auvia. |
+
 ## 0.9 daily-use gates
 
 | Check | Pass condition | Status |

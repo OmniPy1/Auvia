@@ -8,7 +8,11 @@ Intelligence without boundaries.
 
 Auvia is a native Android project for choosing models, managing personal knowledge, creating across media and supervising delegated tasks. A user should always know which account will act, what data will leave the device and how to stop the work.
 
-**Private Android candidate 0.9.0 · Development in progress**
+**Private Android candidate 0.10.0 · Development in progress**
+
+[Product review and 16 prioritized updates](planning/PRODUCT-REVIEW.md) · [Verification record](planning/VERIFICATION.md)
+
+For online chat, tap the model name → **Online models**. Connect one OpenRouter inference key and choose a model. You don't need a server address. For a live forecast, ask “What's the weather?” and choose a city or approximate location. See [live lookups](MODEL-GUIDE.md#live-lookups).
 
 For offline chat, tap the model in the composer and choose **Download or import**. See [setup, limits and model sources](MODEL-GUIDE.md). Before building, run `bash scripts/prepare-models.sh --test` and follow the [build instructions](PREVIEW.md).
 

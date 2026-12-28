@@ -1,5 +1,17 @@
 # Verification record · 2026-12-27
 
+## 0.10.0 private Android candidate
+
+[Verified revision 1966f12](https://github.com/OmniPy1/Auvia/commit/1966f128b6ada0ec96e7ecc7580d6820a0252989) · [Successful run 52206356990](https://github.com/OmniPy1/Auvia/actions/runs/52206356990) · [Review and gaps](PRODUCT-REVIEW.md)
+
+**VERIFIED IMPLEMENTATION** only for tested paths. No production release approval.
+
+- GitHub Actions ran 14 core and 103 app JVM tests and 22 Android 15 emulator tests with no failures or skips. Release assembly, the lint task, signature and non-debuggable checks and the screen capture check passed. The [first run](https://github.com/OmniPy1/Auvia/actions/runs/52204401237) failed a legacy test which assumed a keyless default. The rerun explicitly selects Ollama for that test and retains the original privacy assertions.
+- The emulator injected a final transcript at the model boundary, confirmed the weather choice before model generation, cancelled without losing text, checked a named location without a permission option and opened Online without endpoint fields. This did not exercise actual microphone recognition, a location fix or a personal API key.
+- A separate JVM check of the public OpenRouter response parsed 393 priced chat candidates, 15 with zero listed text and request rates and two publisher-language matches. Live Open-Meteo city and forecast JSON for a public city matched the parser. No authenticated or paid inference, arbitrary web answer, physical device or live GPS verification.
+- Candidate package `dev.auvia.candidate10` · 111,668,781 bytes. APK SHA-256 `95cb05d3ed2b2c459d7dc58399b39cd5f2aba16ab26c6fbf0204977ee251c2de`. Independently checked the GitHub archive digest, both manifest checksums, APK ZIP integrity, required entries and inventory version. Single-run signing means no guaranteed in-place update.
+- The runtime inventory contains 163 components with 162 missing direct cached license names. Review inherited licenses, model distribution terms and native code before redistribution. Device and account checks remain open in [delivery](DELIVERY.md).
+
 ## 0.9.0 private Android candidate
 
 [Android source e5c5c6d](https://github.com/OmniPy1/Auvia/commit/e5c5c6d9e50d51ae3a62e0e547dd2506d9197beb) · [Successful run 52200004682](https://github.com/OmniPy1/Auvia/actions/runs/52200004682) · [Setup](../MODEL-GUIDE.md)
