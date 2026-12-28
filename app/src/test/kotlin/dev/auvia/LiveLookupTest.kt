@@ -13,7 +13,7 @@ class LiveLookupTest {
         assertTrue(newsBrief("Hey what's the news"))
         assertEquals(TurnPath.NEWS, previewPath("Hey what's the news", true, Route.OLLAMA).path)
         assertEquals(TurnPath.NEWS, previewPath("latest news", true, Route.OLLAMA).path)
-        assertEquals(TurnPath.SCORE, previewPath("current score", false, Route.ROUTER).path)
+        assertEquals(TurnPath.SCORE, previewPath("current score", false, Route.OPENAI).path)
         assertEquals(TurnPath.SCORE, previewPath("Hey what's the score", true, Route.OLLAMA).path)
     }
 

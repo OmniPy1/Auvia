@@ -212,7 +212,12 @@ private fun WorkspaceScreen(vm: AuviaModel, requested: Place?, action: String, c
                                     if (vm.loaded) TextButton(onClick = { vm.update(state) }) { Text("Retry save") }
                                 }
                                 if (vm.notice.isNotBlank()) {
-                                    TextButton(onClick = { vm.notice = "" }) { Text(vm.notice + "   Dismiss") }
+                                    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically) {
+                                        Text(vm.notice, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.primary)
+                                        IconButton(onClick = { vm.notice = "" }) { Icon(Icons.Rounded.Close, "Dismiss") }
+                                    }
                                 }
                                 VoiceStatus(vm)
                             }
@@ -327,19 +332,16 @@ private fun WorkspaceScreen(vm: AuviaModel, requested: Place?, action: String, c
                                     Text("All bytes including hidden data will be sent to the server for indexing. It may forward data and retain copies even on failure. Remove uploads in Open WebUI. The model can receive excerpts. Charges may apply.")
                                 }
                             }
-                            if (request.route == Route.ROUTER) {
-                                val offer = vm.offers.find { it.id == request.model }
-                                Text(offer?.rates.orEmpty(), color = accent)
-                                Text("Uses your saved OpenRouter key. The prompt goes to OpenRouter and its selected provider. Listed rates cap routing for text, up to 2,048 output tokens. Additional fees and provider retention may apply. Check your key’s spending limit.")
+                            if (request.route.direct) {
+                                Text("Send once to " + request.route.label + " using its saved key. Usage charges may apply.")
                             }
-                            if (request.route == Route.ROUTER) Text("Review the exact message, including any history and instructions.")
-                            else Text("The server receives the exact text below, including any selected history and assistant instructions. Its cost, retention and onward processing are unknown. Only use a trusted server.")
+                            Text("Review the exact message below, including any history and instructions. The destination may retain it.")
                             Text(routeAdvice(vm.localOnly, vm.state.freeOnly, looksPrivate(request.prompt), vm.localStatus == "Ready"),
                                 color = MaterialTheme.colorScheme.primary)
                             HorizontalDivider(Modifier.padding(vertical = 12.dp))
                             Text(request.prompt)
                         }
-                    }, confirmButton = { Button(onClick = vm::confirm) { Text(if (request.attachmentId != null) "Upload and send once" else if (request.route == Route.ROUTER && vm.offers.find { it.id == request.model }?.free != true) "Approve paid request" else "Send once") } },
+                    }, confirmButton = { Button(onClick = vm::confirm) { Text(if (request.attachmentId != null) "Upload and send once" else "Send once") } },
                     dismissButton = { TextButton(onClick = vm::dismiss) { Text("Cancel") } })
             }
             if (vm.loaded && !vm.introduced) FirstRun(vm)
@@ -420,7 +422,7 @@ private fun ConversationFeed(vm: AuviaModel, list: LazyListState, search: Boolea
         verticalArrangement = Arrangement.spacedBy(vm.state.dock.gap.dp, Alignment.Bottom),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
         item(key = "stream") {
-            val landed = vm.chat.turns.lastOrNull()?.let { it.question == vm.liveAsk && it.answer.isNotBlank() } == true
+            val landed = !vm.busy && vm.liveAsk.isBlank() && vm.partial.isBlank()
             val asking = vm.liveAsk.isNotBlank() && !landed
             if (vm.benchmark.running) Text(vm.benchmark.status)
             else if (vm.teamBusy) Text(vm.teamStatus)
@@ -609,7 +611,15 @@ private fun ToolScreen(vm: AuviaModel, list: LazyListState, page: Place, go: (Pl
             if (page == Place.VOICE) VoiceControls(vm) else AuviaPanel {
                 when (page) {
                     Place.MODELS -> ModelControls(vm, { go(Place.VOICE) }) { go(Place.CHAT) }
-                    Place.PROVIDERS -> ProvidersScreen(vm) { go(Place.CHAT) }
+                    Place.PROVIDERS -> {
+                        if (vm.localOnly) {
+                            Text("On-device chat is active. Switch to Online to configure a provider. This sends nothing.")
+                            Button(enabled = !vm.busy && !vm.keyBusy && !vm.listing, onClick = { vm.setLocal(false) }) {
+                                Text("Online models")
+                            }
+                        } else OnlineControls(vm)
+                        Button(onClick = { go(Place.CHAT) }) { Text("Back to chat") }
+                    }
                     Place.MEMORY -> PersonalContext(vm, go)
                     Place.IDENTITY -> IdentityControls(vm)
                     Place.AGENTS -> AgentStudio(vm)
@@ -632,14 +642,6 @@ private fun ModelControls(vm: AuviaModel, voice: () -> Unit, chat: () -> Unit) {
         enabled = !vm.busy && !vm.listing && !vm.keyBusy && !vm.deviceModels.installing) {
         if (vm.localOnly != (it == 0)) vm.setLocal(it == 0)
     }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text("Free listings only", style = MaterialTheme.typography.titleMedium)
-            Text("Paid models stay blocked until you turn this off.", style = MaterialTheme.typography.bodySmall)
-        }
-        Switch(vm.state.freeOnly, { vm.update(vm.state.copy(freeOnly = it)) },
-            enabled = !vm.busy && !vm.listing && !vm.keyBusy)
-    }
     if (vm.localOnly) {
         Text("Offline · No server, sign-in or API key", color = MaterialTheme.colorScheme.primary)
         LocalCatalog(vm, chat)
@@ -657,13 +659,8 @@ private fun ModelControls(vm: AuviaModel, voice: () -> Unit, chat: () -> Unit) {
             Text("AICore may download a large model. Use Wi-Fi and check free space first.")
             Button(enabled = !vm.busy, onClick = { vm.checkDevice(true) }) { Text("Download model") }
         }
-    } else if (vm.state.provider != Route.ROUTER) {
-        Text("Online chat uses an API key kept on this phone. Auvia does not ask you to run a server.")
-        Button(enabled = !vm.busy && !vm.listing && !vm.keyBusy, onClick = { vm.switchProtocol(Route.ROUTER) }) {
-            Text("Use an API key")
-        }
     } else {
-        RouterMarket(vm, chat, voice)
+        OnlineControls(vm)
     }
     ModelGuide(vm, voice)
     Button(onClick = chat) { Text("Back to chat") }

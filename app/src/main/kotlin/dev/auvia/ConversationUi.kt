@@ -107,6 +107,7 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
     val scans = scanActions(vm)
     val anyFile = anyFilePicker(vm)
     val choosePdf = pdfPicker(vm)
+    val upload = webFilePicker(vm)
     LaunchedEffect(vm.captureRequest) {
         val request = vm.captureRequest
         if (request.isBlank()) return@LaunchedEffect
@@ -219,7 +220,7 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
         SheetHeader({ menu = false }, "Close attachments") { Text("Add to chat") }
         SectionTabs(listOf("Files", "Tools"), tab) { tab = it }
         key(tab) {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).enterPage(tab)) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 20.dp).enterPage(tab)) {
                 if (tab == 0) {
                     Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("Photos" to Icons.Rounded.PhotoLibrary, "Camera" to Icons.Rounded.PhotoCamera,
@@ -238,16 +239,17 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Icon(icon, null, tint = colors.primary)
-                                    Text(title, style = MaterialTheme.typography.labelLarge)
+                                    Text(title, textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = MaterialTheme.typography.labelLarge)
                                 }
                             }
                         }
                     }
                     SheetAction("Any file", Icons.Rounded.AttachFile) { menu = false; anyFile() }
                     SheetAction("Scan PDF page", Icons.Rounded.PictureAsPdf) { menu = false; choosePdf() }
-                    Text("Files stay on this phone until you insert an excerpt. Auvia does not upload a whole file to a server.",
+                    if (vm.canAttach) SheetAction("Upload whole file", Icons.Rounded.CloudUpload) { menu = false; upload() }
+                    Text("Review text locally before adding it. Photo descriptions and uploads require separate approval.",
                         Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                    Text("Scan Latin text on device. Use trusted PDFs only. ML Kit sends diagnostics and usage to Google.",
+                    Text("Latin text scanning runs here. ML Kit may send usage and diagnostics to Google.",
                         Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 } else {
                     SheetAction("Insert a note", Icons.Rounded.Description) { menu = false; go(Place.NOTES) }

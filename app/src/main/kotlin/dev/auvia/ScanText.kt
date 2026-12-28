@@ -167,8 +167,12 @@ internal fun scanActions(vm: AuviaModel): ScanActions {
                     if (combined == null && text.isNotBlank()) Text("Use the original draft and fit within 12,000 characters total.")
                     val photo = session.photo
                     if (photo != null) {
-                        Text("Describe sends a reduced JPEG of this photo and one instruction to the selected online model. The chat is not included.")
-                        Button(enabled = !vm.busy && !vm.importing, onClick = {
+                        Text("Describe sends a reduced JPEG and one instruction to the selected model. No chat is included. Charges may apply.")
+                        val ready = !vm.localOnly && vm.state.provider.direct && vm.state.provider != Route.ANTHROPIC &&
+                            vm.hasKey && vm.model.isNotBlank() && !vm.state.freeOnly
+                        Text(if (ready) vm.model + " · " + vm.serverHost + vm.state.provider.chatPath
+                            else "Choose a compatible vision model and allow charges in Online models.")
+                        Button(enabled = ready && !vm.busy && !vm.importing, onClick = {
                             vm.describePhoto(photo) { described ->
                                 val current = session.review.orEmpty()
                                 if (session.review != null) {

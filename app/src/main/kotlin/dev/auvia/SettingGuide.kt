@@ -92,13 +92,13 @@ internal val settingCatalog = listOf(
     ),
     SettingGuide(
         "Create an image",
-        "A reviewed image request stays on this phone after you approve it.",
+        "Review a prompt before sending it to OpenAI for a paid image.",
         Place.CHAT, Section.WORK, "image picture png generate"
     ),
     SettingGuide(
-        "Free listings only",
-        "Paid models stay blocked until you turn this off in Models.",
-        Place.MODELS, Section.AI, "free listings paid openrouter"
+        "Block unverified charges",
+        "Block direct model requests when prices are unknown.",
+        Place.MODELS, Section.AI, "free listings paid direct providers"
     ),
     SettingGuide(
         "Google, Drive, Gmail and Calendar",
@@ -110,7 +110,7 @@ internal val settingCatalog = listOf(
 internal fun placeSearchText(place: Place): String {
     val extra = when (place) {
         Place.LAYOUT -> "navigation Navigation & layout haptics labels full screen dock"
-        Place.MODELS -> "free listings only openrouter key on device gemini"
+        Place.MODELS -> "free listings only direct providers key on device gemini"
         Place.VOICE -> "read replies aloud live captions pitch silk orbit pulse chimes"
         Place.CONNECTORS -> "google drive gmail calendar github"
         Place.BACKUPS -> "passphrase export encrypted restore"

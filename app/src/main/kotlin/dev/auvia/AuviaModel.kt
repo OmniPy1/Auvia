@@ -38,16 +38,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
             } else deviceModels.status = "Installed. Select it under Models."
         }
     }
-    private val vault = SealedRecord(application,"router_key_v1","auvia.router.v1")
-    private val providerVaults = DIRECT_PROVIDERS.associate { it.id to SealedRecord(application, "prov_${it.id}_v1", "auvia.prov.${it.id}.v1") }
-    internal var providerKeys by mutableStateOf<Map<String,String>>(emptyMap())
-        private set
-    internal var providerModels by mutableStateOf<Map<String,List<String>>>(emptyMap())
-        private set
-    internal var customEndpoints by mutableStateOf<List<CustomEndpoint>>(emptyList())
-        private set
-    internal var mcpServers by mutableStateOf<List<McpServer>>(emptyList())
-        private set
+    private val providerKeys = ProviderKeys(application)
     internal val google = GoogleSession(application, viewModelScope)
     internal var attachment by mutableStateOf<WholeFile?>(null)
     private var sessionKey by mutableStateOf("")
@@ -68,18 +59,69 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         sessionKey = key
         keyHost = serverHost
     }
-    internal var offers by mutableStateOf(emptyList<Offer>())
-        private set
     internal var hasKey by mutableStateOf(false)
         private set
+    internal var keyBusy by mutableStateOf(false)
+        private set
+
+    private fun refreshKey() {
+        val route = state.provider
+        val host = serverHost
+        hasKey = false
+        if (!route.direct || !route.accepts(host)) return
+        keyBusy = true
+        viewModelScope.launch {
+            try {
+                val saved = providerKeys.read(route, host)
+                hasKey = route == state.provider && host == serverHost && saved != null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                notice = "Could not unlock this provider key. Unlock the phone or replace the key."
+            } finally { keyBusy = false }
+        }
+    }
+
+    internal fun saveKey(value: String) {
+        val route = state.provider
+        val host = serverHost
+        if (busy || keyBusy || listing || localOnly || !route.direct) return
+        if (!route.accepts(host) || (value.isNotEmpty() && !validProviderKey(value))) {
+            notice = "Check the HTTPS address and enter the API key issued by this provider."
+            return
+        }
+        keyBusy = true
+        dismiss()
+        viewModelScope.launch {
+            try {
+                providerKeys.save(route, host, value)
+                hasKey = value.isNotEmpty()
+                models = emptyList()
+                descriptions = emptyMap()
+                if (route == Route.CUSTOM) {
+                    val changed = state.customHost != host
+                    if (changed) model = ""
+                    update(state.copy(origin = host, customHost = host, model = model,
+                        directModels = if (changed) state.directModels - route.name else state.directModels))
+                }
+                notice = if (hasKey) "Key saved on this phone. No request sent." else "Key removed from this phone."
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                notice = "Could not change this key. Check your device lock."
+            } finally { keyBusy = false }
+        }
+    }
+    internal val imageReady get() = !localOnly && state.provider == Route.OPENAI && hasKey &&
+        !keyBusy && !state.freeOnly && !busy && !listing
     internal var picture by mutableStateOf<PictureJob?>(null)
     internal var pictureBusy by mutableStateOf(false)
         private set
     internal var captureRequest by mutableStateOf("")
     internal fun reviewPicture(model: String, prompt: String) {
         if (pictureBusy) return
-        if (!hasKey) {
-            notice = "Add an OpenRouter key in Models first."
+        if (!imageReady) {
+            notice = "Select OpenAI, save a key and allow paid requests in Models."
             return
         }
         val ready = runCatching { imageRequest(model.trim(), prompt.trim()) }
@@ -91,20 +133,22 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     }
     internal fun makePicture() {
         val job = picture ?: return
-        if (pictureBusy || job.path.isNotBlank()) return
+        if (!foreground || !imageReady || pictureBusy || job.path.isNotBlank()) return
+        val original = chat.id
+        val privateImage = temporary
         pictureBusy = true
         viewModelScope.launch {
             try {
                 val bytes = withContext(Dispatchers.IO) {
-                    fetchImage(requireNotNull(vault.read()), job.model, job.prompt)
+                    fetchImage(requireNotNull(providerKeys.read(Route.OPENAI, Route.OPENAI.fixedOrigin)), job.model, job.prompt)
                 }
                 val name = java.util.UUID.randomUUID().toString() + ".png"
                 val dir = java.io.File(getApplication<android.app.Application>().filesDir, "pictures")
                 dir.mkdirs()
                 val file = java.io.File(dir, name)
                 file.writeBytes(bytes)
-                if (!temporary) replace(chat.copy(turns = chat.turns + Turn(job.prompt.take(12000), "Saved on this phone: " + name, "On this phone")))
-                picture = job.copy(path = file.absolutePath, status = "Saved in this chat and on this phone. OpenRouter charged your key.")
+                if (!privateImage && original == chat.id) replace(chat.copy(turns = chat.turns + Turn(job.prompt.take(12000), "Saved on this phone: " + name, "On this phone")))
+                picture = job.copy(path = file.absolutePath, status = "Saved on this phone. Check OpenAI for any charges.")
             } catch (cancel: kotlinx.coroutines.CancellationException) {
                 throw cancel
             } catch (_: Exception) {
@@ -112,109 +156,6 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
             } finally {
                 pictureBusy = false
             }
-        }
-    }
-    internal var keyBusy by mutableStateOf(true)
-        private set
-    internal fun saveProviderKey(id: String, value: String) {
-        val provider = providerOf(id) ?: return
-        if (busy || keyBusy || listing) return
-        if (value.isNotEmpty() && !validProviderKey(value)) {
-            notice = "Key looks invalid."
-            return
-        }
-        keyBusy = true
-        dismiss()
-        viewModelScope.launch {
-            try {
-                providerVaults[id]?.write(value)
-                providerKeys = providerKeys + (id to value)
-                if (value.isEmpty()) providerModels = providerModels - id
-                notice = if (value.isEmpty()) "${provider.label} key removed." else ""
-            } catch (_: Exception) {
-                notice = "Could not save the key. Check device lock."
-            } finally { keyBusy = false }
-        viewModelScope.launch {
-            val loaded = mutableMapOf<String,String>()
-            providerVaults.forEach { (id, vault) ->
-                runCatching { vault.read() }.getOrNull()?.takeIf { it.isNotBlank() }?.let { loaded[id] = it }
-            }
-            providerKeys = loaded
-        }
-        }
-    }
-
-    internal fun discoverProvider(provider: DirectProvider) {
-        if (busy || listing || keyBusy) return
-        val key = providerKeys[provider.id].takeIf { !it.isNullOrBlank() } ?: return
-        listing = true
-        viewModelScope.launch {
-            try {
-                val (names, _) = engines.providerModels(provider, key)
-                providerModels = providerModels + (provider.id to names)
-                notice = ""
-            } catch (e: HttpFailure) {
-                notice = "${provider.label} returned HTTP ${e.code}."
-            } catch (_: Exception) {
-                notice = "Could not list models from ${provider.label}."
-            } finally { listing = false }
-        }
-    }
-
-    internal fun saveCustomEndpoint(url: String, key: String) {
-        if (busy || keyBusy || listing) return
-        if (!validEndpointUrl(url) || !validProviderKey(key)) { notice = "Invalid URL or key."; return }
-        customEndpoints = customEndpoints + CustomEndpoint(url, key, "Custom ${customEndpoints.size + 1}")
-        notice = "Endpoint saved on this device."
-    }
-
-    internal fun saveMcpServer(url: String, token: String) {
-        if (busy || keyBusy || listing) return
-        if (!validEndpointUrl(url)) { notice = "Invalid MCP URL."; return }
-        mcpServers = mcpServers + McpServer(url, token, "MCP ${mcpServers.size + 1}")
-        notice = "MCP server saved on this device."
-    }
-
-    internal fun selectProviderModel(provider: DirectProvider, modelId: String) {
-        if (busy || listing) return
-        update(state.copy(provider = Route.DIRECT, origin = provider.host, model = modelId, localOnly = false))
-        notice = ""
-    }
-
-    internal fun saveKey(value: String) {
-        if (busy || keyBusy || listing || localOnly || state.provider != Route.ROUTER) return
-        if (value.isNotEmpty() && !validRouterKey(value)) {
-            notice = "Use an OpenRouter inference key, not a key from another provider."
-            return
-        }
-        keyBusy = true
-        dismiss()
-        viewModelScope.launch {
-            try {
-                if (value.isNotEmpty()) engines.verifyKey(value)
-                vault.write(value)
-                hasKey = value.isNotEmpty()
-                offers = emptyList()
-                accountCatalog = false
-                notice = if (hasKey) "" else "Key removed from this device."
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: HttpFailure) {
-                notice = if (error.code == 401 || error.code == 403) "Key rejected. Check your OpenRouter key."
-                    else "OpenRouter returned HTTP " + error.code + ". Key not saved."
-                return@launch
-            } catch (_: Exception) {
-                notice = "Could not verify or change the key. Check your connection and device lock."
-                return@launch
-            } finally { keyBusy = false }
-        viewModelScope.launch {
-            val loaded = mutableMapOf<String,String>()
-            providerVaults.forEach { (id, vault) ->
-                runCatching { vault.read() }.getOrNull()?.takeIf { it.isNotBlank() }?.let { loaded[id] = it }
-            }
-            providerKeys = loaded
-        }
-            if (hasKey && !localOnly && state.provider == Route.ROUTER) discoverForAccount()
         }
     }
     internal val scans = ScanSession(application)
@@ -273,6 +214,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         set(value) { if (!busy && value.length <= 12000) replace(chat.copy(draft = value), true) }
     val localOnly get() = state.localOnly
     var origin by mutableStateOf("")
+        private set
     var model by mutableStateOf("")
     internal var descriptions by mutableStateOf(emptyMap<String,String>())
         private set
@@ -307,32 +249,26 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     }
 
     init {
-        viewModelScope.launch(Dispatchers.IO) { runCatching { scans.removeAbandoned() } }
-        viewModelScope.launch {
-            try { hasKey = !vault.read().isNullOrEmpty() }
-            catch (_: Exception) { notice = "Could not read the OpenRouter key. Save a replacement before use." }
-            finally { keyBusy = false }
-        viewModelScope.launch {
-            val loaded = mutableMapOf<String,String>()
-            providerVaults.forEach { (id, vault) ->
-                runCatching { vault.read() }.getOrNull()?.takeIf { it.isNotBlank() }?.let { loaded[id] = it }
-            }
-            providerKeys = loaded
-        }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { scans.removeAbandoned() }
+            runCatching { getApplication<Application>().deleteFile("auvia-last.txt") }
         }
         viewModelScope.launch {
             try {
-                state = store.load().let {
-                    if (it.provider != Route.ROUTER && it.origin.isBlank() && it.model.isBlank())
-                        it.copy(provider = Route.ROUTER, origin = ROUTER_HOST) else it
-                }
+                state = store.load()
                 runCatching { deviceModels.scan() }
-                origin = if (state.provider == Route.ROUTER) ROUTER_HOST else state.origin
+                origin = state.provider.fixedOrigin.ifEmpty { state.origin }
                 model = state.model
                 introduced = ledger.introduced()
                 approvedSends = ledger.sends()
                 storage = ""
                 loaded = true
+                refreshKey()
+                // Retire the old encrypted field only after a successful workspace load.
+                launch {
+                    runCatching { SealedRecord(getApplication(), "router_key_v1", "auvia.router.v1").write("") }
+                        .onFailure { notice = "Could not erase the retired provider credential. It cannot be used." }
+                }
                 writeBrief(getApplication(), state)
                 restoreAlarms(getApplication())
             } catch (_: Exception) {
@@ -388,87 +324,91 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setLocal(on: Boolean) {
-        if (busy || listing) return
+        if (!loaded || busy || listing || keyBusy) return
         dismiss()
         if (on) attachment = null
         update(state.copy(localOnly = on))
-        // Keep a configured private connection intact. Empty legacy setups go straight to the key flow.
-        if (!on && state.provider != Route.ROUTER && origin.isBlank() && model.isBlank()) {
-            switchProtocol(Route.ROUTER)
+        if (!on && state.provider == Route.OLLAMA && origin.isBlank() && model.isBlank()) {
+            switchProtocol(Route.OPENAI)
         }
     }
 
-    internal fun selectOffer(id: String) {
-        if (busy || listing || keyBusy || localOnly || state.provider != Route.ROUTER) return
-        if (offers.none { it.id == id && it.allowed(state.freeOnly) }) return
-        dismiss()
-        model = id
-        if (!temporary) update(state.copy(model = id, origin = ROUTER_HOST))
-    }
-
     fun switchProtocol(route: Route) {
-        if (route == Route.DEVICE || route == state.provider || busy || listing || localOnly || (keyBusy && state.provider == Route.ROUTER)) return
-        changeOrigin(if (route == Route.ROUTER) ROUTER_HOST else "")
-        update(state.copy(provider = route, model = "", origin = origin))
+        if (route == Route.DEVICE || route == state.provider || busy || listing || localOnly || keyBusy) return
+        val host = if (route == Route.CUSTOM) state.customHost else route.fixedOrigin
+        resetConnection(host)
+        model = state.directModels[route.name].orEmpty()
+        update(state.copy(provider = route, model = model, origin = origin))
+        refreshKey()
     }
 
     fun changeOrigin(text: String) {
+        if (busy || listing || keyBusy || state.provider.fixedOrigin.isNotEmpty()) return
+        resetConnection(text)
+        if (state.provider == Route.CUSTOM && serverHost == state.customHost) refreshKey()
+    }
+
+    private fun resetConnection(text: String) {
         attachment = null
         sessionKey = ""
         keyHost = ""
-        offers = emptyList()
+        hasKey = false
         origin = text
         model = ""
         descriptions = emptyMap()
         models = emptyList()
+        notice = ""
         dismiss()
     }
 
-    internal var accountCatalog by mutableStateOf(false)
-        private set
-    fun discover() = discoverModels(false)
-    fun discoverForAccount() {
-        if (!keyBusy && hasKey && state.provider == Route.ROUTER) discoverModels(true)
+    internal fun chooseModel(name: String) {
+        if (busy || listing || keyBusy || localOnly || importing) return
+        dismiss()
+        model = name.take(128)
+        val route = state.provider
+        if (route.direct && !temporary && (route != Route.CUSTOM || state.customHost == serverHost)) {
+            val choices = if (model.isBlank()) state.directModels - route.name
+                else state.directModels + (route.name to model)
+            update(state.copy(model = model, origin = serverHost, directModels = choices))
+        }
     }
-    private fun discoverModels(forAccount: Boolean, review: Request? = null, spoken: Boolean = false) {
-        if (busy || listing || localOnly || (keyBusy && state.provider == Route.ROUTER)) return
-        if (state.provider == Route.WEBUI && !webReady) { notice = "Enter the Open WebUI session key."; return }
-        val host = origin.trim().trimEnd('/')
-        if (!validOrigin(host)) { notice = "Enter an HTTPS origin without a path or credentials."; return }
+
+    internal fun discover(approvedRoute: Route, approvedHost: String) {
+        val route = state.provider
+        val host = serverHost
+        if (busy || listing || localOnly || keyBusy || !foreground || approvedRoute != route || approvedHost != host) return
+        if (route == Route.WEBUI && !webReady) { notice = "Enter the Open WebUI session key."; return }
+        if (route.direct && !hasKey) { notice = "Save this provider’s API key first."; return }
+        if (!route.accepts(host)) { notice = "Enter a trusted HTTPS origin without a path or credentials."; return }
         dismiss()
         listing = true
         descriptions = emptyMap()
         models = emptyList()
-        offers = emptyList()
+        notice = ""
         viewModelScope.launch {
             try {
-                if (state.provider == Route.ROUTER) {
-                    offers = engines.market(if (forAccount) requireNotNull(vault.read()) else null)
-                    accountCatalog = forAccount
-                    notice = if (offers.isEmpty()) "No compatible priced text models found." else ""
-                    if (review != null) {
-                        when {
-                            review != request() || localOnly || !foreground -> notice = "Review the request again."
-                            offers.none { it.id == review.model } -> notice = "This model is unavailable. Pick another in Online models."
-                            state.freeOnly && offers.none { it.id == review.model && it.free } ->
-                                notice = "Free-only mode blocked this model. Choose a free listing."
-                            else -> { speakPending = spoken; pending = review }
-                        }
-                    }
-                    return@launch
+                val token = when {
+                    route.direct -> requireNotNull(providerKeys.read(route, host))
+                    webReady -> sessionKey
+                    else -> null
                 }
-                val (found, metadata) = engines.models(host, state.provider, if (webReady) sessionKey else null)
-                if (host == origin.trim().trimEnd('/')) {
+                if (!foreground || host != serverHost || route != state.provider || localOnly) return@launch
+                val (found, metadata) = engines.models(host, route, token)
+                if (host == serverHost && route == state.provider) {
                     descriptions = metadata
                     models = found
-                    notice = if (found.isEmpty()) "No compatible server models found." else ""
+                    notice = if (found.isEmpty()) "No models listed. Enter a text model ID manually." else ""
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (error: HttpFailure) {
+                notice = when (error.code) {
+                    401, 403 -> "Access denied. Check the key and account permissions."
+                    429 -> "Rate limit reached. No automatic retry."
+                    else -> "Model list returned HTTP " + error.code + ". You can enter a model ID manually."
+                }
             } catch (_: Exception) {
-                notice = if (forAccount) "Could not load account models. Check OpenRouter access and your key."
-                    else if (state.provider == Route.ROUTER) "Can’t load OpenRouter’s public catalog. Check your connection and retry."
-                    else "Couldn’t list models. Check the server address, certificate and access to " + state.provider.catalogPath
+                notice = "Couldn’t load models. Check the connection or enter a model ID manually."
             } finally { listing = false }
         }
     }
@@ -633,36 +573,6 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         if (!currentLookup(item)) return
         dismiss()
         prepare(item.spoken, skipLookup = true)
-    }
-
-    internal fun searchWeb(item: Lookup, reviewed: Offer) {
-        if (!currentLookup(item) || item.weather != null || item.score != null || localOnly || state.provider != Route.ROUTER ||
-            keyBusy || !hasKey || listing || reviewed.id != model || reviewed !in offers ||
-            !reviewed.allowed(state.freeOnly, search = true)) return
-        val starting = chat
-        dismiss()
-        stopVoice()
-        val id = ++epoch
-        busy = true
-        notice = ""
-        partial = ""
-        record("Approved web search")
-        work = viewModelScope.launch {
-            try {
-                val result = engines.search(item.question, reviewed, requireNotNull(vault.read()))
-                ensureActive()
-                if (id == epoch && chat.id == starting.id && sameAsk(draft, item.question)) {
-                    val label = WEB_LABEL + reviewed.id + " · " + java.time.Instant.now() + " · " + result.charge
-                    val turn = Turn(starting.draft, result.render(), label)
-                    replace(starting.copy(turns = starting.turns + turn, draft = ""))
-                    record("Web search · " + result.charge)
-                    if (foreground && !temporary && (item.spoken || state.voice.readReplies) && !voice.running) read(result.answer)
-                }
-            } catch (cancel: CancellationException) { throw cancel }
-            catch (_: Exception) {
-                if (id == epoch) notice = "No complete search with sources. Your draft is intact. Charges may apply. Try the browser option."
-            } finally { if (id == epoch) busy = false }
-        }
     }
 
     internal fun getForecast(item: Lookup, place: WeatherPlace) {
@@ -880,12 +790,8 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                 return
             }
         }
-        if (!localOnly && state.provider != Route.ROUTER) {
-            notice = "Online chat uses an API key on this phone. Open Models and choose Use an API key."
-            return
-        }
-        if (!localOnly && state.provider == Route.ROUTER && (!hasKey || model.isBlank() || keyBusy)) {
-            notice = "Open Online models to connect your key and choose an AI."
+        if (!localOnly && state.provider.direct && (!hasKey || model.isBlank() || keyBusy)) {
+            notice = "Open Online models to save your provider key and choose a model."
             return
         }
         val req = request()
@@ -897,13 +803,8 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
             notice = "Open Models and enter your Open WebUI key for this session."
             return
         }
-        if (req.route == Route.ROUTER && offers.none { it.id == req.model }) {
-            // A cold start has no price data. Refresh before review, never submit here.
-            discoverModels(true, req, spokenTurn)
-            return
-        }
-        if (req.route == Route.ROUTER && state.freeOnly && offers.none { it.id == req.model && it.free }) {
-            notice = "Free-only mode blocked this model. Choose a free listing."
+        if (req.route.direct && state.freeOnly) {
+            notice = "Direct pricing is unverified. Turn off Block unverified charges in Online models to continue."
             return
         }
         if (localOnly) dispatch(null, spokenTurn) else { speakPending = spokenTurn; pending = req }
@@ -932,16 +833,19 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     }
 
     internal fun describePhoto(jpeg: ByteArray, onText: (String) -> Unit) {
-        if (busy || importing || localOnly || state.provider != Route.ROUTER || !hasKey || model.isBlank() || state.freeOnly) {
+        if (!foreground || busy || keyBusy || listing || importing || localOnly || !state.provider.direct || state.provider == Route.ANTHROPIC || !hasKey || model.isBlank() || state.freeOnly) {
             notice = "Photo description needs an online model and your key, with free-only mode off."
             return
         }
         val chosen = model
+        val route = state.provider
+        val host = serverHost
         importing = true
         viewModelScope.launch {
             try {
-                val key = withContext(Dispatchers.IO) { vault.read() } ?: error("missing key")
-                val text = engines.look(jpeg, chosen, key)
+                val key = requireNotNull(providerKeys.read(route, host))
+                check(foreground && chosen == model && route == state.provider && host == serverHost && !localOnly && !state.freeOnly)
+                val text = engines.look(jpeg, chosen, key, route, host)
                 onText(text)
             } catch (e: CancellationException) {
                 throw e
@@ -955,7 +859,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         val approved = pending ?: return
         val speak = speakPending
         dismiss()
-        if (!busy && approved == request()) dispatch(approved, speak)
+        if (foreground && !busy && !listing && !keyBusy && approved == request()) dispatch(approved, speak)
         else notice = "Request changed. Review it again."
     }
 
@@ -969,11 +873,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
             return
         }
         if (req.route == Route.WEBUI && !webReady) return
-        val offer = if (req.route == Route.ROUTER) offers.find { it.id == req.model } ?: return else null
-        if (offer != null && !offer.allowed(state.freeOnly)) {
-            notice = "Free-only mode blocked this model."
-            return
-        }
+        if (req.route.direct && (!hasKey || keyBusy || state.freeOnly)) return
         val id = ++epoch
         val starting = chat
         attachment = null
@@ -995,13 +895,18 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         }
         work = viewModelScope.launch {
             try {
-                val token = when (req.route) {
-                    Route.WEBUI -> sessionKey
-                    Route.ROUTER -> vault.read()
-                    Route.DIRECT -> providerKeys[DIRECT_PROVIDERS.find { it.host == req.origin }?.id].takeIf { !it.isNullOrBlank() }
+                val token = when {
+                    req.route == Route.WEBUI -> sessionKey
+                    req.route.direct -> requireNotNull(providerKeys.read(req.route, req.origin))
                     else -> null
                 }
-                val output = engines.infer(req, localOnly, approval, offer, token, selected) { text ->
+                if (req.route != Route.DEVICE && (!foreground || req.route != state.provider ||
+                        serverHost != req.origin || localOnly || (req.route.direct && state.freeOnly))) {
+                    restoreAsk(starting)
+                    notice = "Connection changed. Review the message again."
+                    return@launch
+                }
+                val output = engines.infer(req, localOnly, approval, token, selected) { text ->
                     if (epoch == id) partial = text
                 }
                 ensureActive()
@@ -1012,9 +917,6 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                     partial = ""
                     liveAsk = ""
                     record("Response received")
-                    if (!temporary) runCatching {
-                        java.io.File(getApplication<android.app.Application>().filesDir, "auvia-last.txt").writeText(output.take(500))
-                    }
                     if (localOnly) offerMemory(starting.draft)
                     if (foreground && (spokenReply || (speakOnCompletion && state.voice.readReplies)) && !voice.running) read(output)
                 }
@@ -1031,7 +933,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                     notice = when (e.code) {
                         413 -> "File or request too large for the server. Use a smaller excerpt."
                         401, 403 -> if (req.route == Route.WEBUI) "Access denied. Check the Open WebUI key and server permissions."
-                            else if (req.route == Route.ROUTER) "Access denied. Check your OpenRouter key and model permissions."
+                            else if (req.route.direct) "Access denied. Check your provider key and model permissions."
                             else "Server requires access. This connection sends no API key. Use an authorized private endpoint."
                         402 -> "Provider reports insufficient credits. Check billing or choose a free model."
                         429 -> "Rate limit reached. No automatic retry."
@@ -1043,7 +945,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                     restoreAsk(starting)
                     notice = if (req.route == Route.DEVICE)
                         "No local reply. Tap the model name and choose Download or import to try another offline model. Draft kept."
-                    else if (req.route == Route.ROUTER) "OpenRouter didn’t finish. Check your connection or try a different AI. Your message may have reached the provider."
+                    else if (req.route.direct) "Provider response incomplete. Check your connection or try a different AI. Your message may have reached the provider."
                     else "No complete answer. Check your server and model. The server may have received your request."
                     record("No complete response")
                 }

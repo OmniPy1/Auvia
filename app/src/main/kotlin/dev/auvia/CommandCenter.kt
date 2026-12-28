@@ -28,9 +28,9 @@ internal fun CommandCenter(vm: AuviaModel, list: LazyListState, go: (Place) -> U
     val stats = remember(state.chats) { sessionStats(state.chats) }
     val selected = when {
         vm.localOnly -> vm.localName + " · " + vm.localStatus
-        state.provider != Route.ROUTER -> "API key required"
-        vm.model.isBlank() -> "OpenRouter · setup incomplete"
-        else -> "OpenRouter · " + vm.model
+        state.provider.direct && !vm.hasKey -> state.provider.label + " · API key required"
+        vm.model.isBlank() -> state.provider.label + " · choose a model"
+        else -> state.provider.label + " · " + vm.model
     }
     val now = when {
         vm.benchmark.running -> vm.benchmark.status

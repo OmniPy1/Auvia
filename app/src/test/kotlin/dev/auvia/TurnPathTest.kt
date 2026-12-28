@@ -9,9 +9,9 @@ class TurnPathTest {
         assertEquals(TurnPath.CLOCK, previewPath("what time is it", true, Route.OLLAMA).path)
         assertEquals(TurnPath.WEATHER, previewPath("weather in Austin", true, Route.OLLAMA).path)
         assertEquals(TurnPath.WIKI, previewPath("wikipedia Ada Lovelace", true, Route.OLLAMA).path)
-        assertEquals(TurnPath.NEWS, previewPath("latest news", false, Route.ROUTER).path)
-        assertEquals(TurnPath.SCORE, previewPath("current score", false, Route.ROUTER).path)
-        assertEquals(TurnPath.MODEL, previewPath("Rewrite this note", true, Route.ROUTER).path)
+        assertEquals(TurnPath.NEWS, previewPath("latest news", false, Route.OPENAI).path)
+        assertEquals(TurnPath.SCORE, previewPath("current score", false, Route.OPENAI).path)
+        assertEquals(TurnPath.MODEL, previewPath("Rewrite this note", true, Route.OPENAI).path)
         assertEquals(TurnPath.WEATHER, previewPath("search the weather in Austin", true, Route.OLLAMA).path)
         assertEquals(TurnPath.REMINDER, previewPath("remind me in 15 minutes to stretch", true, Route.OLLAMA).path)
         assertEquals(TurnPath.MEMORY, previewPath("remember that I take tea at four", true, Route.OLLAMA).path)
@@ -19,8 +19,8 @@ class TurnPathTest {
         assertEquals(TurnPath.WIKI, previewPath("look up Ada Lovelace on Wikipedia", true, Route.OLLAMA).path)
         assertEquals("Ada Lovelace", wikiTopic("look up Ada Lovelace on Wikipedia"))
         assertNull(wikiTopic(toolInput("look up Ada Lovelace on Wikipedia")))
-        assertEquals("On-device model", previewPath("", true, Route.ROUTER).title)
-        assertEquals(Route.ROUTER.label, previewPath("Rewrite this note", false, Route.ROUTER).title)
+        assertEquals("On-device model", previewPath("", true, Route.OPENAI).title)
+        assertEquals(Route.OPENAI.label, previewPath("Rewrite this note", false, Route.OPENAI).title)
     }
 
     @Test fun aLongQuestionIsNotTreatedAsAClockLookup() {

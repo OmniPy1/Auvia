@@ -6,41 +6,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WebAnswerTest {
-    private val free = Offer("test/alpha","Alpha", BigDecimal.ZERO,BigDecimal.ZERO,BigDecimal.ZERO,
-        10000,false,"", listOf("tools"))
-    private val raw = """{"usage":{"cost":0.012,"server_tool_use_details":{"web_search_requests":1}},
-        "choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"A finding.",
-        "annotations":[{"type":"url_citation","url_citation":{"url":"https://example.org/a"}},
-        {"type":"url_citation","url_citation":{"url":"https://example.org/a"}},
-        {"type":"url_citation","url_citation":{"url":"http://localhost/a"}}]}}]}"""
-
-    @Test fun freeOnlyBlocksMeteredToolsAndPaidText() {
-        assertTrue(free.allowed(true))
-        assertFalse(free.allowed(true,true))
-        assertFalse(free.copy(fee = BigDecimal.ONE).allowed(true))
-        assertFalse(free.copy(controls = emptyList()).allowed(false,true))
-        val body = JSONObject(searchBody("latest news",free))
-        assertEquals(2,body.getJSONArray("messages").length())
-        assertEquals(1,body.getInt("max_tool_calls"))
-        assertFalse(body.getJSONObject("provider").getBoolean("allow_fallbacks"))
-        assertTrue(runCatching { searchBody("x".repeat(513), free) }.isFailure)
-    }
-
-    @Test fun evidenceRequiresSearchAndUsableCitations() {
-        val result = parseWebAnswer(raw)
-        assertEquals(listOf("https://example.org/a"),result.urls)
-        assertEquals("Reported USD 0.012",result.charge)
-        val turn = Turn("Question", result.render(), WEB_LABEL + "Alpha")
-        assertEquals(result.urls,turn.sourceLinks())
-        assertTrue(turn.copy(via = "Local").sourceLinks().isEmpty())
-        for (invalid in listOf(raw.replace("stop","length"), raw.replace("https:","http:"),
-            raw.replace("web_search_requests","missing"),raw.replace("example.org","someone@example.org"))) {
-            assertTrue(runCatching { parseWebAnswer(invalid) }.isFailure)
-        }
+    @Test fun historicalSourcesRemainReadable() {
+        val row = Turn("Question", "Answer" + SOURCES + "https://example.org/a", WEB_LABEL + "Alpha")
+        assertEquals(listOf("https://example.org/a"), row.sourceLinks())
+        assertTrue(row.copy(via = "Local").sourceLinks().isEmpty())
+        assertTrue(row.copy(answer = "Answer" + SOURCES + "http://localhost/a").sourceLinks().isEmpty())
     }
 
     @Test fun folderInstructionsStayInLocalOrdinaryChat() {
-        val saved = Workspace(projectBriefs = mapOf("Example" to "Concise"), freeOnly = true, favorites = listOf(free.id))
+        val saved = Workspace(projectBriefs = mapOf("Example" to "Concise"), freeOnly = true, favorites = listOf("test/alpha"))
         val w = Workspace.decode(saved.encode())
         assertEquals(saved,w)
         assertTrue(w.projectContext("Example",false).contains("Concise"))

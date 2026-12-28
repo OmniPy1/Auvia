@@ -43,10 +43,8 @@ internal fun imageRequest(model: String, prompt: String): String {
         .put("model", model)
         .put("prompt", prompt)
         .put("n", 1)
-        .put("resolution", "1K")
-        .put("aspect_ratio", "1:1")
+        .put("size", "1024x1024")
         .put("output_format", "png")
-        .put("response_format", "b64_json")
         .toString()
 }
 
@@ -66,15 +64,22 @@ internal fun imagePng(raw: String): ByteArray {
 
 private val pictureClient = OkHttpClient.Builder()
     .callTimeout(90, TimeUnit.SECONDS)
+    .retryOnConnectionFailure(false)
+    .addNetworkInterceptor { chain ->
+        val used = requireNotNull(chain.request().tag(java.util.concurrent.atomic.AtomicBoolean::class.java))
+        check(used.compareAndSet(false, true))
+        chain.proceed(chain.request())
+    }
     .followRedirects(false)
     .followSslRedirects(false)
     .build()
 
 internal fun fetchImage(token: String, model: String, prompt: String): ByteArray {
-    require(validRouterKey(token))
+    require(validProviderKey(token))
     val payload = imageRequest(model, prompt)
     val request = Request.Builder()
-        .url("https://openrouter.ai/api/v1/images")
+        .url("https://api.openai.com/v1/images/generations")
+        .tag(java.util.concurrent.atomic.AtomicBoolean::class.java, java.util.concurrent.atomic.AtomicBoolean())
         .header("Authorization", "Bearer $token")
         .header("Accept", "application/json")
         .header("User-Agent", "Auvia/" + BuildConfig.VERSION_NAME + " (private Android)")
@@ -92,7 +97,7 @@ internal data class PictureJob(val model: String, val prompt: String, val path: 
 @Composable
 internal fun PictureSheet(vm: AuviaModel, close: () -> Unit) {
     val context = LocalContext.current
-    var model by rememberSaveable { mutableStateOf("") }
+    var model by rememberSaveable { mutableStateOf("gpt-image-1.5") }
     var prompt by rememberSaveable { mutableStateOf(vm.pictureSeed.ifBlank { vm.draft.take(1000) }) }
     LaunchedEffect(vm.pictureSeed) {
         if (vm.pictureSeed.isNotBlank()) prompt = vm.pictureSeed
@@ -101,15 +106,15 @@ internal fun PictureSheet(vm: AuviaModel, close: () -> Unit) {
     AuviaSheet(close, allowClose = !vm.pictureBusy) {
         SheetHeader(close, enabled = !vm.pictureBusy) { Text("Create an image") }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 4.dp)) {
-            Text("Uses your OpenRouter key. One square PNG. The model sets the price. Auvia does not promise a free image.")
+            Text("OpenAI receives your prompt and API key at api.openai.com/v1/images/generations. One square PNG. Charges may apply.")
             OutlinedTextField(model, { model = it.take(128) }, Modifier.fillMaxWidth(), singleLine = true,
-                shape = fieldShape(), label = { Text("Image model id") }, placeholder = { Text("meta/muse-image-2") },
-                enabled = !vm.pictureBusy)
+                shape = fieldShape(), label = { Text("Image model id") }, placeholder = { Text("gpt-image-1.5") },
+                enabled = !vm.pictureBusy && job == null)
             OutlinedTextField(prompt, { prompt = it.take(1000) }, Modifier.fillMaxWidth(), minLines = 2, maxLines = 6,
-                shape = fieldShape(), label = { Text("Prompt") }, enabled = !vm.pictureBusy)
+                shape = fieldShape(), label = { Text("Prompt") }, enabled = !vm.pictureBusy && job == null)
             if (job == null) {
-                Button(enabled = !vm.pictureBusy && vm.hasKey, onClick = { vm.reviewPicture(model, prompt) }) { Text("Review") }
-                if (!vm.hasKey) Text("Add an OpenRouter key in Models first.")
+                Button(enabled = !vm.pictureBusy && vm.imageReady, onClick = { vm.reviewPicture(model, prompt) }) { Text("Review") }
+                if (!vm.imageReady) Text("Select OpenAI, save a key and allow charges in Models.")
             } else {
                 Text(job.model, color = MaterialTheme.colorScheme.primary)
                 Text(job.prompt)

@@ -163,6 +163,7 @@ internal fun AuviaSheet(onDismissRequest: () -> Unit, allowClose: Boolean = true
     ModalBottomSheet(onDismissRequest = onDismissRequest, sheetState = state,
         shape = RoundedCornerShape(topStart = corner, topEnd = corner),
         containerColor = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 0.dp,
+        scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = .62f),
         dragHandle = null) {
         CompositionLocalProvider(LocalCloseSheet provides hide) {
             Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 20.dp, vertical = 12.dp),

@@ -44,7 +44,7 @@ internal fun previewPath(question: String, localOnly: Boolean, provider: Route):
     }
     if (question.isNotBlank() && question.length <= 512 && isWebLookup(question)) {
         return PathPreview(TurnPath.WEB, "Web lookup",
-            "Not sent yet. Approve a paid search or open a browser. No result is invented.")
+            "Review your question before opening it in a browser.")
     }
     if (localOnly) return PathPreview(TurnPath.MODEL, "On-device model",
         "Uses the model selected on this phone. No network.")

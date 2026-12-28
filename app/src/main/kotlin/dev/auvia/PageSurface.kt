@@ -95,11 +95,11 @@ internal fun PageSurface(page: Place, dock: DockPrefs, hover: Shortcut?, enabled
         val background = if (page == Place.CHAT) colors.surfaceContainerLow else colors.surface
         Box(Modifier.fillMaxSize().padding(horizontal = dock.margin.dp).drawWithContent {
             drawContent()
-            if (shade > 0f) drawRect(background, alpha = .91f * shade)
+            if (shade > 0f) drawRect(background, alpha = shade)
         }) { body() }
         (hover ?: last)?.let { tab ->
             if (shade > 0f) Icon(tab.mark.vector, null, Modifier.align(Alignment.Center)
-                .size(56.dp).graphicsLayer { alpha = shade * .16f }, tint = colors.onSurface)
+                .size(56.dp).graphicsLayer { alpha = shade * .58f }, tint = colors.onSurface)
         }
     }
 }

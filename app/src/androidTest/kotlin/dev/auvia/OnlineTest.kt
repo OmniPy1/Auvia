@@ -13,6 +13,7 @@ class OnlineTest {
         ui.waitUntil(15000) { ui.onAllNodesWithContentDescription("Choose model").fetchSemanticsNodes().isNotEmpty() }
         val vm = ui.runOnIdle { ViewModelProvider(ui.activity)[AuviaModel::class.java] }
         ui.runOnIdle {
+            vm.finishIntro()
             vm.open(privateChat = true)
             vm.useDevice("")
             vm.draft = "What's the weather?"
@@ -32,10 +33,14 @@ class OnlineTest {
         ui.runOnIdle { vm.open() }
         ui.onNodeWithContentDescription("Choose model").performClick()
         ui.onNodeWithText("Online models").performScrollTo().performClick()
-        ui.onNodeWithText("OpenRouter API key").assertExists()
-        ui.onNodeWithText("Connect and load models").assertExists()
+        ui.onNodeWithContentDescription("Choose provider").performScrollTo().performClick()
+        ui.onNodeWithText("Groq").performScrollTo().performClick()
+        ui.onNodeWithText("Groq API key").assertExists()
+        ui.onNodeWithText("Save key on phone").assertExists()
+        ui.onNodeWithText("Load models").assertIsNotEnabled()
+        ui.onNodeWithText("OpenRouter API key").assertDoesNotExist()
         ui.onNodeWithText("HTTPS origin").assertDoesNotExist()
-        ui.onNodeWithText("Installed model name").assertDoesNotExist()
+        ui.waitUntil(15000) { !vm.keyBusy }
         ui.runOnIdle { vm.useDevice("") }
     }
 }

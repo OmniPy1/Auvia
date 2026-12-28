@@ -2,15 +2,36 @@ package dev.auvia
 
 import java.net.URI
 
-const val ROUTER_HOST = "https://openrouter.ai"
-
-enum class Route(val label: String, val chatPath: String, val catalogPath: String) {
+enum class Route(
+    val label: String,
+    val chatPath: String = "/v1/chat/completions",
+    val catalogPath: String = "/v1/models",
+    val fixedOrigin: String = ""
+) {
     DEVICE("Gemini Nano", "", ""),
     OLLAMA("Ollama", "/api/chat", "/api/tags"),
-    LLAMA("llama.cpp", "/v1/chat/completions", "/v1/models"),
+    LLAMA("llama.cpp"),
     WEBUI("Open WebUI", "/api/chat/completions", "/api/models"),
-    ROUTER("OpenRouter", "/api/v1/chat/completions", "/api/v1/models"),
-    DIRECT("Direct", "/v1/chat/completions", "/v1/models")
+    OPENAI("OpenAI", fixedOrigin = "https://api.openai.com"),
+    ANTHROPIC("Anthropic", "/v1/messages", fixedOrigin = "https://api.anthropic.com"),
+    GEMINI("Google Gemini", "/v1beta/openai/chat/completions", "/v1beta/openai/models",
+        "https://generativelanguage.googleapis.com"),
+    XAI("xAI Grok", fixedOrigin = "https://api.x.ai"),
+    GROQ("Groq", "/openai/v1/chat/completions", "/openai/v1/models", "https://api.groq.com"),
+    MISTRAL("Mistral", fixedOrigin = "https://api.mistral.ai"),
+    DEEPSEEK("DeepSeek", "/chat/completions", "/models", "https://api.deepseek.com"),
+    TOGETHER("Together", fixedOrigin = "https://api.together.ai"),
+    CUSTOM("Custom OpenAI-compatible");
+
+    val direct get() = fixedOrigin.isNotEmpty() || this == CUSTOM
+
+    fun accepts(origin: String): Boolean {
+        if (this == DEVICE || !validOrigin(origin)) return false
+        if (fixedOrigin.isNotEmpty()) return origin == fixedOrigin
+        // Deny the retired destination even via manual HTTPS settings.
+        val host = URI(origin).host.trimEnd('.').lowercase()
+        return host != "openrouter.ai" && !host.endsWith(".openrouter.ai")
+    }
 }
 
 data class Request(val route: Route, val origin: String, val model: String, val prompt: String, val attachmentId: String? = null) {
@@ -18,12 +39,7 @@ data class Request(val route: Route, val origin: String, val model: String, val 
         if (prompt.isBlank() || prompt.length > 12000) return false
         if (attachmentId != null && route != Route.WEBUI) return false
         if (route == Route.DEVICE) return true
-        if (route == Route.ROUTER && origin != ROUTER_HOST) return false
-        if (route == Route.DIRECT && origin !in setOf(
-            "https://api.openai.com", "https://api.anthropic.com", "https://generativelanguage.googleapis.com",
-            "https://api.x.ai", "https://api.groq.com", "https://api.mistral.ai",
-            "https://api.deepseek.com", "https://api.together.xyz")) return false
-        return !localOnly && approved == this && validOrigin(origin) &&
+        return !localOnly && approved == this && route.accepts(origin) &&
             model.matches(Regex("[a-zA-Z0-9._:/~-]{1,128}"))
     }
 }

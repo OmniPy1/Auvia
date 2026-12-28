@@ -75,3 +75,38 @@ internal class DeviceLedger(private val context: Context) {
         context.localStore.edit { it[sendsKey] = count.coerceIn(0, 1_000_000) }
     }
 }
+
+
+/** Separate Keystore aliases. The sealed payload also binds a custom key to its exact HTTPS origin. */
+internal class ProviderKeys(private val context: Context) {
+    private fun record(route: Route): SealedRecord {
+        require(route.direct)
+        // Keep the 0.13.20 field and Android Keystore alias for each built-in provider.
+        val id = route.name.lowercase()
+        return SealedRecord(context, "prov_" + id + "_v1", "auvia.prov." + id + ".v1")
+    }
+
+    suspend fun read(route: Route, host: String): String? {
+        if (!route.direct || !route.accepts(host)) return null
+        val payload = record(route).read() ?: return null
+        // Old fixed-provider entries contain only the token. A changed destination requires re-entry.
+        if (route.fixedOrigin.isNotEmpty() && route != Route.TOGETHER && validProviderKey(payload)) return payload
+        return providerToken(payload, host)
+    }
+
+    suspend fun save(route: Route, host: String, value: String) {
+        require(route.accepts(host))
+        if (value.isEmpty()) {
+            record(route).write("")
+            return
+        }
+        require(validProviderKey(value))
+        record(route).write(host + "\n" + value)
+    }
+}
+
+internal fun validProviderKey(value: String) = value.length in 8..4096 &&
+    value.all { it.code in 33..126 } && !value.startsWith("sk-or-", ignoreCase = true)
+
+internal fun providerToken(payload: String, host: String): String? =
+    payload.substringAfter('\n', "").takeIf { payload.substringBefore('\n') == host && validProviderKey(it) }

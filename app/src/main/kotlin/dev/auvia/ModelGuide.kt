@@ -58,19 +58,10 @@ internal fun ModelGuide(vm: AuviaModel, voice: () -> Unit) {
     if (id.isBlank()) return
     HorizontalDivider()
     Text(if (vm.localOnly) vm.localName else vm.model,style = MaterialTheme.typography.titleMedium)
-    val row = vm.offers.firstOrNull { it.id == vm.model }
     when {
         vm.localOnly && vm.state.weightId.isNotEmpty() -> Text("Offline text chat · CPU · up to 4,096 tokens. Answers use up to 512 tokens, or 256 when memory is tight, and more CPU threads when the phone has room. Chat stays on this device.")
         vm.localOnly -> Text("On-device text generation for short questions, summaries and rewrites. Auvia checks readiness and can request the Android download where offered.")
-        vm.state.provider == Route.ROUTER -> {
-            if (row == null) Text("Refresh the catalog to verify the current listing and access rates.")
-            else {
-                Text(row.about.ifBlank { "Text chat. No description supplied." })
-                if (row.controls.isNotEmpty()) Text("Provider parameters · " + row.controls.joinToString(", "))
-                Text("Auvia sends reviewed text with a 2,048-token output limit. Other generation settings use provider defaults.")
-                if (row.id == "openrouter/free") Text("The router selects a free model per request. The underlying model and provider may vary.")
-            }
-        }
+        vm.state.provider.direct -> Text(vm.descriptions[vm.model] ?: "Direct text chat. Model access and charges depend on your provider account.")
         else -> {
             Text("This saved server connection is not used.")
             Text("Choose Use an API key. Auvia does not send the chat to a private server.")

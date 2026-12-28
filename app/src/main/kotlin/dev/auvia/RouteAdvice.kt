@@ -14,6 +14,6 @@ internal fun routeAdvice(localOnly: Boolean, freeOnly: Boolean, personal: Boolea
     localOnly && localReady -> "On-device is selected and ready. This message stays on the phone."
     localOnly -> "On-device is selected. Check the local model before sending. Nothing goes to a server from this hint."
     personal -> "This looks personal. On-device keeps it off the network. Online still needs a separate approval."
-    freeOnly -> "Free-only is on. Paid models and paid web answers stay blocked until you turn it off."
+    freeOnly -> "Free-only protection blocks direct requests with unverified prices."
     else -> "Online needs a separate approval. This hint does not send the message or pick a price."
 }

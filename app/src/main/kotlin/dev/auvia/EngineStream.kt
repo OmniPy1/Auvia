@@ -134,3 +134,40 @@ internal suspend fun readCompletions(source: BufferedSource, append: suspend (St
     }
     require(stop && done)
 }
+
+/** Anthropic Messages. Never expose thinking, tool payloads or truncated output as an answer. */
+internal suspend fun readMessages(source: BufferedSource, append: suspend (String) -> Unit) {
+    var budget = MAX_STREAM
+    var started = false
+    var complete = false
+    var stopped = false
+    while (!source.exhausted()) {
+        currentCoroutineContext().ensureActive()
+        val line = source.readUtf8LineStrict(minOf(MAX_LINE, budget))
+        budget -= line.toByteArray().size + 2L
+        require(budget >= 0)
+        if (line.isBlank() || line.startsWith(':') || line.startsWith("event:")) continue
+        require(!stopped && line.startsWith("data:"))
+        val frame = JSONObject(line.substring(5).trim())
+        when (frame.getString("type")) {
+            "ping" -> Unit
+            "message_start" -> {
+                require(!started && frame.getJSONObject("message").getString("role") == "assistant")
+                started = true
+            }
+            "content_block_start", "content_block_stop" -> require(started && !complete)
+            "content_block_delta" -> {
+                require(started && !complete)
+                val delta = frame.getJSONObject("delta")
+                if (delta.getString("type") == "text_delta") append(delta.getString("text"))
+            }
+            "message_delta" -> {
+                require(started && !complete && frame.getJSONObject("delta").getString("stop_reason") == "end_turn")
+                complete = true
+            }
+            "message_stop" -> { require(complete); stopped = true }
+            else -> error("Unexpected message event")
+        }
+    }
+    require(stopped)
+}

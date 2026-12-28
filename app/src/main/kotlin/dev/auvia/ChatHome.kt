@@ -4,7 +4,12 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.unit.DpOffset
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
@@ -27,12 +32,11 @@ import androidx.compose.ui.unit.dp
 internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modifier, showName: Boolean = false) {
     var open by remember { mutableStateOf(false) }
     val ready = !vm.busy && vm.loaded && !vm.listing && !vm.importing
-    val current = if (vm.localOnly) vm.localName else vm.offers.find { it.id == vm.model }?.name
-        ?: vm.model.ifBlank { vm.state.provider.label }
+    val current = if (vm.localOnly) vm.localName else vm.model.ifBlank { vm.state.provider.label }
     val displayName = showName || (if (vm.localOnly) vm.state.weightId.isNotBlank() else vm.model.isNotBlank())
     val fill = MaterialTheme.colorScheme.onSurface.copy(alpha = .075f)
     if (displayName) {
-        Row(modifier.widthIn(min = 48.dp, max = 106.dp).heightIn(min = 48.dp)
+        Row(modifier.widthIn(min = 48.dp, max = 152.dp).heightIn(min = 48.dp)
             .semantics { stateDescription = current; contentDescription = "Choose model" }
             .softTap(enabled = ready) { open = true }, verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.background(fill, CircleShape).padding(horizontal = 10.dp, vertical = 9.dp),
@@ -73,30 +77,16 @@ internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modi
             }
             Spacer(Modifier.height(12.dp))
             Text("Online", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            ModelChoice("Online models", if (vm.hasKey) "OpenRouter · Choose an AI" else "One OpenRouter key · Free and paid",
-                false, ready && !vm.keyBusy && !vm.deviceModels.installing) {
+            ModelChoice("Online models", "Direct providers · Bring your own key",
+                !vm.localOnly, ready && !vm.keyBusy && !vm.deviceModels.installing) {
                 open = false
                 vm.setLocal(false)
-                if (vm.state.provider != Route.ROUTER) vm.switchProtocol(Route.ROUTER)
                 configure()
             }
-            if (vm.state.provider == Route.ROUTER) {
-                vm.offers.filter { it.allowed(vm.state.freeOnly) && (it.id == vm.model || it.id in vm.state.favorites) }
-                    .sortedByDescending { it.id == vm.model }.take(12).forEach { offer ->
-                        ModelChoice(offer.name, if (offer.free) "Free text" else "Paid",
-                            !vm.localOnly && vm.model == offer.id, ready && !vm.keyBusy && vm.hasKey) {
-                            open = false
-                            vm.setLocal(false)
-                            vm.selectOffer(offer.id)
-                        }
-                    }
-            } else {
-                (listOf(vm.model) + vm.models).filter(String::isNotBlank).distinct().take(12).forEach { name ->
-                    ModelChoice(name, vm.state.provider.label, !vm.localOnly && vm.model == name, ready) {
-                        open = false
-                        vm.setLocal(false)
-                        vm.model = name
-                    }
+            if (vm.model.isNotBlank() && (!vm.state.provider.direct || vm.hasKey)) {
+                ModelChoice(vm.model, vm.state.provider.label, !vm.localOnly, ready && !vm.keyBusy) {
+                    open = false
+                    vm.setLocal(false)
                 }
             }
             TextButton(enabled = ready, onClick = { open = false; configure() }) { Text("Model settings") }
@@ -156,30 +146,42 @@ internal fun Welcome(vm: AuviaModel, go: (Place) -> Unit) {
             val t = bloom.value
             alpha = t
             translationY = (1f - t) * 8.dp.toPx()
-        }, fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+        }, fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif,
             style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
         Spacer(Modifier.height(28.dp))
-        var ideas by remember { mutableStateOf(false) }
         if (vm.draft.isBlank()) {
-            Box {
-                Row(Modifier.heightIn(min = 48.dp).softTap { ideas = true }
-                    .padding(vertical = 4.dp).background(colors.onSurface.copy(alpha = .075f), CircleShape)
-                    .padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Give me ideas", style = MaterialTheme.typography.labelLarge)
-                }
-                DropdownMenu(expanded = ideas, onDismissRequest = { ideas = false },
-                    offset = DpOffset(0.dp, 8.dp),
-                    shape = RoundedCornerShape(percent = 50),
-                    containerColor = colors.surfaceContainerHigh,
-                    tonalElevation = 0.dp, shadowElevation = 8.dp,
-                    border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .45f))) {
-                    listOf("Plan my week" to "Help me plan this week. My priorities are ",
-                        "Refine a draft" to "Make this draft clear and warm while preserving my meaning.\n",
-                        "Explore an idea" to "Give me three approaches to this problem and explain the tradeoffs.\n"
-                    ).forEach { (title, seed) ->
-                        DropdownMenuItem(text = { Text(title) }, onClick = { ideas = false; vm.draft = seed })
+            var ideas by rememberSaveable(vm.chat.id) { mutableStateOf(false) }
+            BackHandler(ideas) { ideas = false }
+            Row(Modifier.heightIn(min = 48.dp)
+                .semantics { stateDescription = if (ideas) "Expanded" else "Collapsed" }
+                .softTap { ideas = !ideas }.padding(vertical = 4.dp)
+                .background(colors.onSurface.copy(alpha = .075f), CircleShape)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(18.dp))
+                Text("Give me ideas", style = MaterialTheme.typography.labelLarge)
+                Icon(if (ideas) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, Modifier.size(18.dp))
+            }
+            AnimatedVisibility(ideas, enter = expandVertically(tween(ms), expandFrom = Alignment.Top),
+                exit = shrinkVertically(tween(ms), shrinkTowards = Alignment.Top)) {
+                Column(Modifier.widthIn(max = 292.dp).fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        Triple("Plan my week", Icons.Rounded.DateRange, "Help me plan this week. My priorities are "),
+                        Triple("Refine a draft", Icons.Rounded.Edit, "Make this draft clear and warm while preserving my meaning.\n"),
+                        Triple("Explore an idea", Icons.Rounded.Lightbulb, "Give me three approaches to this problem and explain the tradeoffs.\n")
+                    ).forEach { (title, icon, seed) ->
+                        Surface(onClick = { ideas = false; if (vm.draft.isBlank()) vm.draft = seed },
+                            modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp),
+                            color = colors.surfaceContainerHigh) {
+                            Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Icon(icon, null, Modifier.size(20.dp), tint = colors.primary)
+                                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                                Icon(Icons.Rounded.NorthWest, null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
+                            }
+                        }
                     }
                 }
             }

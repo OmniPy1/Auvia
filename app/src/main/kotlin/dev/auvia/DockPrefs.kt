@@ -11,7 +11,7 @@ enum class Place(val title: String, val summary: String, val mark: Mark) {
     NOTES("Notes", "Search, edit and reuse private notes", Mark.BOOKMARK),
     ACTIVITY("Activity", "Background checks, results and history", Mark.PULSE),
     STUDIO("Studio", "Every tool and setting", Mark.TUNE),
-    MODELS("Models", "Offline GGUF, Gemini Nano, or an OpenRouter API key", Mark.MODEL),
+    MODELS("Models", "Offline GGUF, Gemini Nano, or a direct provider key", Mark.MODEL),
     PROVIDERS("Providers", "Direct API keys for OpenAI, Anthropic, Gemini, Grok and others", Mark.MODEL),
     IDENTITY("Assistant", "Names, greetings and response styles", Mark.PERSON),
     VOICE("Voice", "Speech, pronunciation speed and dictation", Mark.MIC),

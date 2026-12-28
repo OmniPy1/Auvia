@@ -26,6 +26,8 @@ data class Workspace(
     val summary: String = "",
     val useSummary: Boolean = false,
     val provider: Route = Route.OLLAMA,
+    val directModels: Map<String, String> = emptyMap(),
+    val customHost: String = "",
     val freeOnly: Boolean = false,
     val favorites: List<String> = emptyList(),
     val projectBriefs: Map<String,String> = emptyMap(),
@@ -36,6 +38,7 @@ data class Workspace(
 ) {
     val persona get() = personas.firstOrNull { it.name == chosen }
     fun encode(): String = JSONObject().put("version", 10).put("styles",JSONObject(styles)).put("provider",provider.name).put("dock", dock.encode())
+        .put("directModels", JSONObject(directModels)).put("customHost",customHost)
         .put("freeOnly",freeOnly).put("favorites",JSONArray(favorites)).put("briefs",JSONObject(projectBriefs))
         .put("summary",summary).put("useSummary",useSummary)
         .put("facts", JSONArray().apply { facts.forEach { put(JSONArray(listOf(it.id, it.text, it.enabled, it.project, it.pinned, it.persona))) } })
@@ -86,21 +89,32 @@ data class Workspace(
                     item.getString("title"), item.getString("folder"), item.getBoolean("pinned"), item.getString("draft"))
             }
             require(decoded.map { it.id }.distinct().size == decoded.size)
+            val previous = json.optString("provider")
+            val direct = if (previous == "DIRECT") Route.entries.firstOrNull {
+                it.fixedOrigin.isNotEmpty() && it.fixedOrigin == json.optString("origin")
+            } else null
+            val retired = version >= 6 && (previous == "ROUTER" || (previous == "DIRECT" && direct == null))
+            val saved = json.optJSONObject("directModels")
             return common.copy(chats = decoded, active = json.getString("active"),
                 voice = VoicePrefs.decode(json.getJSONObject("voice")),
                 appearance = Appearance.decode(json.getJSONObject("appearance")),
                 personas = List(people.length()) { i ->
                     val p = people.getJSONArray(i)
                     Persona(p.getString(0), p.getString(1), p.getString(2))
-                }, chosen = json.getString("chosen"), localOnly = json.getBoolean("localOnly"),
+                }, chosen = json.getString("chosen"), localOnly = retired || json.getBoolean("localOnly"),
                 weightId = json.optString("weightId", "").also { require(it.isEmpty() || it.matches(modelId)) },
-                origin = json.getString("origin"), model = json.getString("model"),
+                origin = if (retired) "" else json.getString("origin"),
+                model = if (retired) "" else json.getString("model"),
+                directModels = Route.entries.filter { it.direct }.mapNotNull { route ->
+                    saved?.optString(route.name)?.takeIf { it.length in 1..128 }?.let { route.name to it }
+                }.toMap(),
+                customHost = json.optString("customHost").takeIf { it.length <= 256 && Route.CUSTOM.accepts(it) }.orEmpty(),
                 agents = List(agents.length()) { i ->
                     val a = agents.getJSONArray(i)
                     Specialist(a.getString(0), a.getString(1))
                 }, callLimit = json.optInt("callLimit",3).also { require(it in 1..5) },
                 synthesize = json.optBoolean("synthesize", true),
-                provider = if (version < 6) Route.OLLAMA else Route.valueOf(json.getString("provider")).also {
+                provider = if (retired || version < 6) Route.OLLAMA else direct ?: Route.valueOf(json.getString("provider")).also {
                     require(it != Route.DEVICE)
                 },
                 freeOnly = version >= 7 && json.getBoolean("freeOnly"),

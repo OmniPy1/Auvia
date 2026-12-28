@@ -8,6 +8,23 @@ import org.junit.Test
 class ChatHomeTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
 
+    @Test fun threeSeparateSuggestionsOnlyInsertDrafts() {
+        val vm = ui.runOnIdle { androidx.lifecycle.ViewModelProvider(ui.activity)[AuviaModel::class.java] }
+        ui.waitUntil(15000) { vm.loaded }
+        ui.runOnIdle { vm.finishIntro(); vm.open(privateChat = true) }
+        ui.onNodeWithText("Give me ideas").performScrollTo().performClick()
+        val items = listOf("Plan my week", "Refine a draft", "Explore an idea").map {
+            ui.onNodeWithText(it).assertHasClickAction().fetchSemanticsNode().boundsInRoot
+        }
+        check(items.zipWithNext().all { (a,b) -> a.bottom < b.top })
+        ui.onNodeWithText("Refine a draft").performScrollTo().performClick()
+        ui.runOnIdle {
+            check(vm.draft.startsWith("Make this draft"))
+            check(!vm.busy && vm.pending == null)
+            vm.open()
+        }
+    }
+
     @Test fun voicePreviewFollowsSwitchAndChatStaysAccessible() {
         ui.waitUntil(15000) { ui.onAllNodesWithContentDescription("Message Auvia").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithContentDescription("Open profile").performClick()

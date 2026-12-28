@@ -24,7 +24,7 @@ internal fun WorkspaceHeader(vm: AuviaModel, page: Place, compact: Boolean, back
     val chat = page == Place.CHAT
     val ready = vm.loaded && !vm.busy && !vm.importing
     val colors = MaterialTheme.colorScheme
-    val fill = colors.surfaceContainerHighest
+    val fill = colors.surfaceContainerHigh
     val current = vm.chat
     val active = chat && current.turns.isNotEmpty()
     var menu by remember(page, current.id) { mutableStateOf(false) }
@@ -51,7 +51,7 @@ internal fun WorkspaceHeader(vm: AuviaModel, page: Place, compact: Boolean, back
         if (title.isEmpty()) Spacer(Modifier.weight(1f))
         else Text(title, Modifier.weight(1f).padding(horizontal = 12.dp), maxLines = 1,
             overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Row(Modifier.clip(RoundedCornerShape(50)), horizontalArrangement = Arrangement.spacedBy(2.dp),
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             if (chat) Box(Modifier.background(fill, CircleShape)) {
                 if (active) button(Icons.Rounded.MoreVert, "Conversation menu") { menu = true }

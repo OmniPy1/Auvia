@@ -115,18 +115,10 @@ class BubbleService : Service() {
             return
         }
         val input = EditText(this).apply { hint = "Ask Auvia" }
-        val last = runCatching {
-            java.io.File(filesDir, "auvia-last.txt").takeIf { it.isFile }?.readText()?.trim().orEmpty()
-        }.getOrDefault("")
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(24, 24, 24, 24)
             setBackgroundColor(0xFF1C1614.toInt())
-            if (last.isNotBlank()) addView(TextView(context).apply {
-                text = last.take(500)
-                setTextColor(0xFFF3E6DC.toInt())
-                setPadding(0, 0, 0, 16)
-            })
             addView(input)
             addView(Button(context).apply {
                 text = "Ask"

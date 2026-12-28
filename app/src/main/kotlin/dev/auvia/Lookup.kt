@@ -132,24 +132,7 @@ internal fun LookupSheet(vm: AuviaModel, item: Lookup) {
                         HorizontalDivider()
                     }
                     Text(item.question)
-                    val offer = vm.offers.find { it.id == vm.model }
-                    if (!vm.localOnly && vm.hasKey && vm.state.provider == Route.ROUTER) {
-                        when {
-                            vm.state.freeOnly -> Text("Web answers are disabled by the free-only setting.")
-                            offer == null -> Text("Refresh your models in Online before using a paid web answer.")
-                            !offer.supportsSearch() -> Text("Choose a model marked Web tools for an in-chat search.")
-                            else -> {
-                                Text(offer.name, style = MaterialTheme.typography.titleMedium)
-                                Text(offer.rates)
-                                Text("Only this question goes to OpenRouter and its provider. A derived search can go to Perplexity. One paid search requested plus model charges, even for free text models. Check your key limit.")
-                                Button(enabled = !vm.listing && !vm.keyBusy, onClick = { vm.searchWeb(item, offer) }) {
-                                    Text("Approve paid web answer")
-                                }
-                                HorizontalDivider()
-                            }
-                        }
-                    }
-                    Text("Open the question in Google instead. Results open outside Auvia.")
+                    Text("Send this question to Google in your browser. Results open outside Auvia.")
                     OutlinedButton(onClick = { browser() }) { Text("Search with Google") }
                 } else if (score != null) {
                     Text("TheSportsDB receives only the team name. No chat or key is sent. If nothing is published, Auvia says so instead of inventing a score.")

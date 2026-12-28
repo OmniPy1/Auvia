@@ -15,8 +15,8 @@ class PictureTest {
             .put("b64_json", Base64.getEncoder().encodeToString(png)))).toString()
         assertTrue(imagePng(raw).contentEquals(png))
         assertThrows(Exception::class.java) { imagePng("""{"data":[{"url":"https://example.test/a.png"}]}""") }
-        val body = imageRequest("meta/muse-image-2", "A square icon")
-        assertTrue(body.contains("\"response_format\":\"b64_json\""))
+        val body = imageRequest("gpt-image-1.5", "A square icon")
+        assertTrue(body.contains("\"output_format\":\"png\""))
         assertFalse(body.contains("sk-or-"))
         assertThrows(Exception::class.java) { imageRequest("https://example.test", "A square icon") }
     }

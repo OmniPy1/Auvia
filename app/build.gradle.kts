@@ -18,8 +18,8 @@ android {
         if (candidateBuild) testInstrumentationRunnerArguments["auviaVoicePack"] = "1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 35
-        versionCode = 34
-        versionName = "0.13.20"
+        versionCode = 35
+        versionName = "0.13.21"
     }
     if (candidateBuild) {
         signingConfigs.create("privateCandidate") {

@@ -548,7 +548,7 @@ private fun StayStep(vm: AuviaModel) {
     ) {
         StepTitle(
             "Nothing leaves\nuntil you ask",
-            "Notes and on-device models need no account. An OpenRouter key is optional and stays in the device keystore."
+            "Notes and on-device models need no account. Each online provider uses its own key, encrypted on this phone."
         )
         ChoiceCard(
             "On this phone",
@@ -561,8 +561,8 @@ private fun StayStep(vm: AuviaModel) {
             !vm.localOnly
         ) { if (vm.localOnly) vm.setLocal(false) }
         ToggleCard(
-            "Free models only",
-            "Paid OpenRouter models stay blocked until you turn this off.",
+            "Block unverified charges",
+            "Direct provider pricing is unverified. Keep this on to block those requests.",
             vm.state.freeOnly
         ) { vm.update(vm.state.copy(freeOnly = it)) }
     }
