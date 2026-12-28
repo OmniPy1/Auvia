@@ -25,3 +25,7 @@ internal data class SpokenReply(
         chat.id == thread && chat.draft.isBlank() && weightId == selected &&
         chat.turns.size == previousTurns + 1 && chat.turns.lastOrNull()?.question == question
 }
+
+// Model readiness is irrelevant to phone-clock answers and the separate lookup review.
+internal fun independentQuestion(text: String) = text.length in 1..512 &&
+    (clockAnswer(text) != null || weatherQuery(text) != null || isWebLookup(text))

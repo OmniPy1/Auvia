@@ -9,9 +9,9 @@ class DockGestureTest {
         assertFalse(prefs.labels)
         assertEquals(4, prefs.tabs.size)
         assertTrue(prefs.capsule)
-        val custom = prefs.copy(capsule = false, labels = true)
+        val custom = prefs.copy(capsule = false, labels = true, fullChat = true, haptics = false, start = Place.ACTIVITY)
         assertEquals(custom, DockPrefs.decode(custom.encode()))
-        val previous = custom.encode().apply { remove("capsule") }
+        val previous = custom.encode().apply { remove("capsule"); remove("haptics"); remove("fullChat"); remove("start") }
         assertEquals(prefs.copy(labels = true), DockPrefs.decode(previous))
     }
 

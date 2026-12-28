@@ -539,6 +539,15 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
             return
         }
         if (!skipLookup && attachment == null && draft.isNotBlank() && draft.length <= 512) {
+            clockAnswer(draft)?.let { turn ->
+                dismiss()
+                partial = ""
+                notice = ""
+                replace(chat.copy(turns = chat.turns + turn, draft = ""))
+                record("Device clock")
+                if (foreground && !temporary && (spokenTurn || state.voice.readReplies) && !voice.running) read(turn.answer)
+                return
+            }
             val weather = weatherQuery(draft)
             if (weather != null || isWebLookup(draft)) {
                 dismiss()

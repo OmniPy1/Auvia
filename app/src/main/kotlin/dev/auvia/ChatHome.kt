@@ -4,6 +4,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.Icons
@@ -21,15 +22,27 @@ import androidx.compose.ui.unit.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modifier) {
+internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modifier, showName: Boolean = false) {
     var open by remember { mutableStateOf(false) }
     val ready = !vm.busy && vm.loaded && !vm.listing && !vm.importing
     val current = if (vm.localOnly) vm.localName else vm.offers.find { it.id == vm.model }?.name
         ?: vm.model.ifBlank { vm.state.provider.label }
-    Box(modifier.size(48.dp).semantics { stateDescription = current }
+    val displayName = showName || (if (vm.localOnly) vm.state.weightId.isNotBlank() else vm.model.isNotBlank())
+    val fill = MaterialTheme.colorScheme.onSurface.copy(alpha = .075f)
+    if (displayName) {
+        Row(modifier.widthIn(min = 48.dp, max = 106.dp).heightIn(min = 48.dp)
+            .semantics { stateDescription = current; contentDescription = "Choose model" }
+            .softTap(enabled = ready) { open = true }, verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.background(fill, CircleShape).padding(horizontal = 10.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(current, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelMedium)
+                Icon(Icons.Rounded.UnfoldMore, null, Modifier.size(16.dp))
+            }
+        }
+    } else Box(modifier.size(48.dp).semantics { stateDescription = current }
         .softTap(enabled = ready) { open = true }, contentAlignment = Alignment.Center) {
-        Box(Modifier.size(40.dp).background(MaterialTheme.colorScheme.onSurface.copy(alpha = .075f), CircleShape),
-            contentAlignment = Alignment.Center) {
+        Box(Modifier.size(40.dp).background(fill, CircleShape), contentAlignment = Alignment.Center) {
             Icon(if (vm.localOnly) Icons.Rounded.Layers else Icons.Rounded.CloudQueue,
                 "Choose model", tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (ready) .84f else .44f))
         }
@@ -65,11 +78,23 @@ internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modi
                 if (vm.state.provider != Route.ROUTER) vm.switchProtocol(Route.ROUTER)
                 configure()
             }
-            (listOf(vm.model) + vm.models).filter(String::isNotBlank).distinct().take(12).forEach { name ->
-                ModelChoice(name, vm.state.provider.label, !vm.localOnly && vm.model == name, ready) {
-                    open = false
-                    vm.setLocal(false)
-                    vm.model = name
+            if (vm.state.provider == Route.ROUTER) {
+                vm.offers.filter { it.allowed(vm.state.freeOnly) && (it.id == vm.model || it.id in vm.state.favorites) }
+                    .sortedByDescending { it.id == vm.model }.take(12).forEach { offer ->
+                        ModelChoice(offer.name, if (offer.free) "Free text" else "Paid",
+                            !vm.localOnly && vm.model == offer.id, ready && !vm.keyBusy && vm.hasKey) {
+                            open = false
+                            vm.setLocal(false)
+                            vm.selectOffer(offer.id)
+                        }
+                    }
+            } else {
+                (listOf(vm.model) + vm.models).filter(String::isNotBlank).distinct().take(12).forEach { name ->
+                    ModelChoice(name, vm.state.provider.label, !vm.localOnly && vm.model == name, ready) {
+                        open = false
+                        vm.setLocal(false)
+                        vm.model = name
+                    }
                 }
             }
             TextButton(enabled = ready, onClick = { open = false; configure() }) { Text("Model settings") }

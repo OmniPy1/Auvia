@@ -117,7 +117,11 @@ internal fun NavigationEditor(vm: AuviaModel, list: LazyListState) {
     val saved = vm.state.dock
     var raw by rememberSaveable { mutableStateOf(saved.encode().toString()) }
     val prefs = remember(raw) { DockPrefs.decode(JSONObject(raw)) }
-    fun change(value: DockPrefs) { raw = value.encode().toString() }
+    fun change(value: DockPrefs) {
+        val next = if (value.start == Place.CHAT || value.tabs.any { it.place == value.start }) value
+            else value.copy(start = Place.CHAT)
+        raw = next.encode().toString()
+    }
     var picker by remember { mutableIntStateOf(-1) }
     val unused = Place.entries.filter { p -> prefs.tabs.none { it.place == p } }
     var fields by rememberSaveable { mutableStateOf(false) }
@@ -217,6 +221,40 @@ internal fun NavigationEditor(vm: AuviaModel, list: LazyListState) {
                                     modifier = Modifier.testTag("dock-capsule").semantics { contentDescription = "Highlight the active icon" })
                             }
                             Adjust("Icon size", prefs.iconSize, 20..32, " dp") { change(prefs.copy(iconSize = it)) }
+                        }
+                    }
+                    item {
+                        AuviaPanel {
+                            var choosing by remember { mutableStateOf(false) }
+                            Box {
+                                Row(Modifier.fillMaxWidth().softTap { choosing = true }.heightIn(min = 48.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Default tab", Modifier.weight(1f))
+                                    Text(prefs.start.title, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Icon(Icons.Rounded.UnfoldMore, null)
+                                }
+                                DropdownMenu(choosing, { choosing = false }, Modifier.heightIn(max = 320.dp)) {
+                                    (listOf(Place.CHAT) + prefs.tabs.map { it.place }).distinct().forEach { place ->
+                                        DropdownMenuItem(text = { Text(place.title) },
+                                            leadingIcon = { Icon(place.mark.vector, null) },
+                                            onClick = { change(prefs.copy(start = place)); choosing = false })
+                                    }
+                                }
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Haptic feedback on tabs", Modifier.weight(1f))
+                                Switch(prefs.haptics, { change(prefs.copy(haptics = it)) },
+                                    Modifier.semantics { contentDescription = "Haptic feedback on tabs" })
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Full screen in chat")
+                                    Text("Hide the tab bar. Swipe right for conversations or tap the gear.",
+                                        style = MaterialTheme.typography.bodySmall)
+                                }
+                                Switch(prefs.fullChat, { change(prefs.copy(fullChat = it)) },
+                                    Modifier.semantics { contentDescription = "Full screen in chat" })
+                            }
                         }
                     }
                 } else item {

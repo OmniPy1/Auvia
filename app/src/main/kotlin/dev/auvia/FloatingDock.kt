@@ -132,6 +132,7 @@ private fun DockItem(tab: Shortcut, selected: Boolean, highlight: Boolean, dragg
     val colors = MaterialTheme.colorScheme
     val style = LocalStyle.current
     val ms = style.transitionMs
+    val view = androidx.compose.ui.platform.LocalView.current
     val interaction = remember(tab.place) { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val pressed by interaction.collectIsPressedAsState()
@@ -152,7 +153,10 @@ private fun DockItem(tab: Shortcut, selected: Boolean, highlight: Boolean, dragg
         easing = LinearOutSlowInEasing), label = "Navigation scale")
     val action = if (select == null) Modifier else Modifier.testTag(prefix + tab.place.name)
         .selectable(selected = selected, role = Role.Tab, interactionSource = interaction,
-            indication = null, onClick = { select(tab.place) })
+            indication = null, onClick = {
+                if (prefs.haptics && !selected) view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                select(tab.place)
+            })
     val back = if (individual && prefs.capsule && selected)
         Modifier.background(colors.onSurface.copy(alpha = if (style.highContrast) .19f else .085f),
             RoundedCornerShape(50)) else Modifier
@@ -232,6 +236,8 @@ private fun DockRow(page: Place, prefs: DockPrefs, labels: Boolean, prefix: Stri
     val fill = colors.onSurface.copy(alpha = (if (style.highContrast) .18f else .08f) * style.alpha)
     val navigate by rememberUpdatedState(select)
     val showPreview by rememberUpdatedState(onHover)
+    val vibrate by rememberUpdatedState(prefs.haptics)
+    val view = androidx.compose.ui.platform.LocalView.current
     var drag by remember(tabs, rtl) { mutableStateOf<Float?>(null) }
     val scrub = if (select == null) Modifier else Modifier.pointerInput(tabs, rtl) {
         val tracker = VelocityTracker()
@@ -268,6 +274,7 @@ private fun DockRow(page: Place, prefs: DockPrefs, labels: Boolean, prefix: Stri
                         dockPosition(pos.x, size.width, tabs.size, rtl) else null
                     val next = drag?.let { tabs[it.roundToInt()] }
                     if (last != next) {
+                        if (next != null && vibrate) view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
                         last = next
                         showPreview(next)
                     }

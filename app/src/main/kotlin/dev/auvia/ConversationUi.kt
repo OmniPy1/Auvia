@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -117,13 +118,14 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
     val focus = LocalFocusManager.current
     val dock = vm.state.dock
     val ms = LocalStyle.current.transitionMs
-    val expandedLayout = expanded || vm.draft.isNotBlank() || vm.attachment != null
+    var typing by remember { mutableStateOf(false) }
+    val expandedLayout = typing || expanded || vm.draft.isNotBlank() || vm.attachment != null
     Surface(Modifier.fillMaxWidth().animateContentSize(tween(ms)),
         color = colors.surfaceContainerHigh,
         shape = if (dock.fieldRadius < 0) RoundedCornerShape(if (expandedLayout) 24.dp else 30.dp) else fieldShape(),
         border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = if (LocalStyle.current.highContrast) 1f else .56f))) {
         Column(Modifier.padding(horizontal = 5.dp, vertical = 6.dp)) {
-            ComposerLayout(expanded || vm.draft.length > 18 || '\n' in vm.draft) {
+            ComposerLayout(typing || expanded || vm.draft.length > 18 || '\n' in vm.draft) {
                 Box(Modifier.size(48.dp).softTap(enabled = canEdit) { focus.clearFocus(); menu = true },
                     contentAlignment = Alignment.Center) {
                     Box(Modifier.size(40.dp).background(colors.onSurface.copy(alpha = .075f), CircleShape),
@@ -135,7 +137,7 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
                 Box(propagateMinConstraints = true) {
                     BasicTextField(value = vm.draft, onValueChange = { if (it.length <= 12000) vm.draft = it },
                         modifier = Modifier.padding(horizontal = 6.dp).heightIn(min = 48.dp)
-                            .semantics { contentDescription = "Message Auvia" },
+                            .onFocusChanged { typing = it.isFocused }.semantics { contentDescription = "Message Auvia" },
                         readOnly = !canEdit, minLines = if (expanded) 4 else 1, maxLines = if (expanded) 12 else 4,
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
                         cursorBrush = SolidColor(colors.primary), decorationBox = { inner ->
@@ -147,7 +149,7 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
                         })
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    ChatModelMenu(vm, { focus.clearFocus(); go(Place.MODELS) }, Modifier)
+                    ChatModelMenu(vm, { focus.clearFocus(); go(Place.MODELS) }, Modifier.weight(1f, fill = false), showName = typing || expanded)
                     TalkButton(vm, sent)
                     if (vm.busy) IconButton(onClick = vm::stop) {
                         Icon(Icons.Rounded.Stop, "Stop generating")

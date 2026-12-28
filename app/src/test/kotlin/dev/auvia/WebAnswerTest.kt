@@ -58,3 +58,22 @@ class WebAnswerTest {
         assertEquals(0,pageStep(130f,-500f,400f))
     }
 }
+
+class LocalClockTest {
+    @Test fun deviceQueriesCanProceedWithoutAModel() {
+        assertTrue(independentQuestion("What time is it?"))
+        assertTrue(independentQuestion("What's the weather?"))
+        assertTrue(independentQuestion("Search the web for Mars missions"))
+        assertFalse(independentQuestion("Write a haiku"))
+        assertFalse(independentQuestion("Search " + "x".repeat(510)))
+    }
+    @Test fun usesPhoneTimeZoneOnlyForStandaloneRequests() {
+        val fixed = java.time.ZonedDateTime.parse("2026-02-03T12:34:00-06:00[America/Chicago]")
+        val turn = requireNotNull(clockAnswer("What time is it right now?",fixed,java.util.Locale.UK))
+        assertEquals("12:34",turn.answer)
+        assertTrue(turn.via.contains("America/Chicago"))
+        assertTrue(clockAnswer("What day is today?",fixed, java.util.Locale.US)!!.answer.contains("February"))
+        assertNull(clockAnswer("What time is it in Tokyo?",fixed))
+        assertNull(clockAnswer("What time does the store close?",fixed))
+    }
+}

@@ -55,6 +55,13 @@ class MainActivity : ComponentActivity() {
 private fun WorkspaceScreen(vm: AuviaModel) {
     val state = vm.state
     var page by rememberSaveable { mutableStateOf(Place.CHAT) }
+    var initialized by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(vm.loaded) {
+        if (vm.loaded && !initialized) {
+            page = vm.state.dock.start
+            initialized = true
+        }
+    }
     var fromStudio by rememberSaveable { mutableStateOf(false) }
     var travel by remember { mutableIntStateOf(0) }
     var searching by rememberSaveable(vm.chat.id) { mutableStateOf(false) }
@@ -87,12 +94,13 @@ private fun WorkspaceScreen(vm: AuviaModel) {
         val accent = MaterialTheme.colorScheme.primary
         Surface(Modifier.fillMaxSize()) {
             BoxWithConstraints(Modifier.safeDrawingPadding().imePadding()) {
+                val showDock = vm.loaded && !(state.dock.fullChat && page == Place.CHAT)
                 val wide = maxWidth >= 680.dp
                 val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
                 val compact = maxHeight < 410.dp || maxWidth < 360.dp ||
                     LocalDensity.current.fontScale * state.appearance.typePercent > 125f
                 Row(Modifier.fillMaxSize()) {
-                    if (wide && vm.loaded) Box(Modifier.align(Alignment.CenterVertically)) {
+                    if (wide && showDock) Box(Modifier.align(Alignment.CenterVertically)) {
                         FloatingDock(true, page, state.dock, onHover = { hover = it }) { open(it) }
                     }
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -123,25 +131,31 @@ private fun WorkspaceScreen(vm: AuviaModel) {
                             if (vm.loaded) PageSurface(page, state.dock, hover, !keyboard && !library && !vm.voice.running,
                                 open = { open(it) }, drawer = { drawer(false) }) {
                                 panels.SaveableStateProvider(page.name) {
-                                Column(Modifier.fillMaxSize().enterPage(page, travel = travel)) {
-                                val list = rememberLazyListState()
-                                when (page) {
-                                    Place.CHAT -> Chat(vm, chatList, searching, { searching = it }) { open(it) }
-                                    Place.PROJECTS -> ProjectHub(vm) { returnToDraft() }
-                                    Place.WORKFLOWS -> WorkflowStudio(vm)
-                                    Place.TOOLS -> Workbenches(vm) { returnToDraft() }
-                                    Place.CENTER -> CommandCenter(vm, list) { open(it) }
-                                    Place.NOTES -> Notes(vm, list) { returnToDraft() }
-                                    Place.ACTIVITY -> ActivityLog(vm, list)
-                                    Place.STUDIO -> StudioHome(vm, list) { open(it, true) }
-                                    Place.LAYOUT -> NavigationEditor(vm, list)
-                                    else -> ToolScreen(vm, list, page) { open(it) }
-                                }
+                                    Column(Modifier.fillMaxSize().enterPage(page, travel = travel)) {
+                                        val list = rememberLazyListState()
+                                        when (page) {
+                                            Place.CHAT -> Chat(vm, chatList, searching, { searching = it }) { open(it) }
+                                            Place.PROJECTS -> ProjectHub(vm) { returnToDraft() }
+                                            Place.WORKFLOWS -> WorkflowStudio(vm)
+                                            Place.TOOLS -> Workbenches(vm) { returnToDraft() }
+                                            Place.CENTER -> CommandCenter(vm, list) { open(it) }
+                                            Place.NOTES -> Notes(vm, list) { returnToDraft() }
+                                            Place.ACTIVITY -> ActivityLog(vm, list)
+                                            Place.STUDIO -> StudioHome(vm, list) { open(it, true) }
+                                            Place.LAYOUT -> NavigationEditor(vm, list)
+                                            else -> ToolScreen(vm, list, page) { open(it) }
+                                        }
+                                    }
                                 }
                             }
                         }
+                        if (!wide && !keyboard && showDock) {
+                            val fill = if (page == Place.CHAT) MaterialTheme.colorScheme.surfaceContainerLow
+                                else MaterialTheme.colorScheme.surface
+                            Box(Modifier.fillMaxWidth().background(fill), contentAlignment = Alignment.Center) {
+                                FloatingDock(false, page, state.dock, onHover = { hover = it }) { open(it) }
+                            }
                         }
-                        if (!wide && !keyboard && vm.loaded) FloatingDock(false, page, state.dock, onHover = { hover = it }) { open(it) }
                     }
                 }
             }
@@ -215,6 +229,10 @@ private fun ConversationFeed(vm: AuviaModel, list: LazyListState, search: Boolea
     val turns = chat.turns
     var options by rememberSaveable(chat.id) { mutableStateOf<Int?>(null) }
 
+    var note by rememberSaveable(chat.id) { mutableStateOf<Int?>(null) }
+    if (!vm.temporary) note?.let { index ->
+        turns.getOrNull(index)?.let { AnswerNote(vm, it) { note = null } }
+    }
     options?.let { index ->
         turns.getOrNull(index)?.let { turn ->
             AuviaSheet({ options = null }) {
@@ -224,6 +242,10 @@ private fun ConversationFeed(vm: AuviaModel, list: LazyListState, search: Boolea
                         options = null; vm.draft = turn.question; top()
                     }
                     if (!vm.temporary) {
+                        SheetAction("Edit a copy in Notes", Icons.Rounded.EditNote, !vm.busy && !vm.importing) {
+                            options = null
+                            note = index
+                        }
                         SheetAction("Edit in branch", Icons.Rounded.Edit, !vm.busy && !vm.importing) {
                             options = null; vm.fork(index, false); top()
                         }

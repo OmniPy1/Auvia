@@ -119,8 +119,9 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
             vm.draft = next
             val unchanged = offline == vm.localOnly && if (offline) model == vm.state.weightId
                 else route == vm.state.provider && model == vm.model && host == vm.serverHost
-            if (!clean || !unchanged || vm.temporary || vm.attachment != null || vm.keyBusy ||
-                (offline && (!askLocal || !localReady()))) {
+            val separateTool = independentQuestion(next)
+            if (!clean || !unchanged || vm.temporary || vm.attachment != null ||
+                (!separateTool && (vm.keyBusy || (offline && (!askLocal || !localReady()))))) {
                 closeSheet()
                 vm.notice = "Speech added to your draft. Review and tap send."
                 return@dictate
@@ -263,8 +264,9 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
                         muted -> Text("Tap the microphone to start a new phrase.")
                         voice.capturing && direct -> Text("Auvia will answer aloud. Live lookups need approval.")
                         voice.capturing -> Text(when {
-                            vm.draft.isNotBlank() || vm.temporary || vm.attachment != null || vm.localOnly ->
+                            vm.draft.isNotBlank() || vm.temporary || vm.attachment != null ->
                                 "Speech will go into your draft for review."
+                            vm.localOnly -> "Time and lookups work here. Other requests go into your draft until a model is ready."
                             else -> "Review before sending online. Auvia will read the answer aloud."
                         })
                         else -> Text("Microphone off", style = MaterialTheme.typography.labelMedium)

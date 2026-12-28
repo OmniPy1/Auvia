@@ -8,6 +8,28 @@ import org.junit.Test
 class ConversationDrawerTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
 
+    @Test fun horizontalPageGestureAndReturn() {
+        ui.waitUntil(15000) { ui.onAllNodesWithTag("page-CHAT").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithTag("page-CHAT").performTouchInput {
+            swipe(androidx.compose.ui.geometry.Offset(width * .8f, height * .28f),
+                androidx.compose.ui.geometry.Offset(width * .2f, height * .28f), durationMillis = 380)
+        }
+        ui.onNodeWithTag("dock-NOTES").assertIsSelected()
+        ui.onNodeWithTag("dock-CHAT").performClick()
+        ui.onNodeWithContentDescription("Message Auvia").assertExists()
+    }
+
+    @Test fun settingsSearchFiltersAndClears() {
+        ui.waitUntil(15000) { ui.onAllNodesWithTag("dock-STUDIO").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithTag("dock-STUDIO").performClick()
+        val search = ui.onNodeWithTag("settings-search")
+        search.performTextInput("dictation")
+        ui.onNodeWithTag("open-VOICE").assertIsDisplayed()
+        ui.onNodeWithTag("open-LAYOUT").assertDoesNotExist()
+        search.performTextClearance()
+        ui.onNodeWithText("Appearance Studio").assertExists()
+    }
+
     @Test fun openingAndClosingRecentsPreservesComposer() {
         ui.waitUntil(15000) { ui.onAllNodesWithContentDescription("Message Auvia").fetchSemanticsNodes().isNotEmpty() }
         val field = ui.onNodeWithContentDescription("Message Auvia")

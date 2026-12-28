@@ -42,7 +42,10 @@ data class DockPrefs(
     val margin: Int = 18,
     val gap: Int = 14,
     val fieldRadius: Int = -1,
-    val capsule: Boolean = true
+    val capsule: Boolean = true,
+    val haptics: Boolean = true,
+    val fullChat: Boolean = false,
+    val start: Place = Place.CHAT
 ) {
     init {
         require(tabs.size in 2..6 && tabs.map { it.place }.distinct().size == tabs.size)
@@ -51,6 +54,7 @@ data class DockPrefs(
     fun edit(index: Int, tab: Shortcut) = copy(tabs = tabs.mapIndexed { i, t -> if (i == index) tab else t })
     fun move(from: Int, to: Int) = copy(tabs = tabs.toMutableList().apply { add(to, removeAt(from)) })
     fun encode(): JSONObject = JSONObject().put("version", 1).put("labels", labels).put("capsule", capsule)
+        .put("haptics", haptics).put("fullChat", fullChat).put("start", start.name)
         .put("size", iconSize).put("margin", margin).put("gap", gap).put("fields", fieldRadius)
         .put("tabs", JSONArray().apply { tabs.forEach { put(JSONArray(listOf(it.place.name, it.mark.name))) } })
 
@@ -63,7 +67,9 @@ data class DockPrefs(
                 val row = rows.getJSONArray(i)
                 Shortcut(Place.valueOf(row.getString(0)), Mark.valueOf(row.getString(1)))
             }, data.getBoolean("labels"), data.getInt("size"), data.getInt("margin"),
-                data.getInt("gap"), data.getInt("fields"), data.optBoolean("capsule", true))
+                data.getInt("gap"), data.getInt("fields"), data.optBoolean("capsule", true),
+                data.optBoolean("haptics", true), data.optBoolean("fullChat", false),
+                Place.entries.firstOrNull { it.name == data.optString("start") } ?: Place.CHAT)
         }.getOrElse { DockPrefs() }
     }
 }
