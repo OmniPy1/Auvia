@@ -187,6 +187,18 @@ class Engines(private val app: android.content.Context) {
         }
     }
 
+    internal suspend fun voiceSearch(req: Request, token: String): VoiceResult {
+        require(req.route.canSearch && req.authorized(false, req) && req.prompt.length <= 512)
+        val path = if (req.route == Route.ANTHROPIC) req.route.chatPath else "/v1/responses"
+        val builder = okhttp3.Request.Builder().url(endpoint(req.origin, "chat", req.route).newBuilder().encodedPath(path).build())
+        builder.authorize(req.route, token)
+        val body = webQueryBody(req).toRequestBody("application/json".toMediaType())
+        return exchange(builder.post(body).build()) { source ->
+            require(!source.request(2L * 1024 * 1024 + 1))
+            readSearchResult(source.readUtf8(), req.route)
+        }
+    }
+
     internal suspend fun look(jpeg: ByteArray, model: String, key: String, route: Route, host: String): String {
         require(route.direct && route != Route.ANTHROPIC && validProviderKey(key) && jpeg.size in 32..(900 * 1024) && model.length in 1..128)
         val data = "data:image/jpeg;base64," + java.util.Base64.getEncoder().encodeToString(jpeg)

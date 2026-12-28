@@ -11,7 +11,8 @@ python3 - <<'PY'
 import re, subprocess, time, xml.etree.ElementTree as ET
 def tap(label):
     for attempt in range(3):
-        dump = subprocess.run(["adb","exec-out","uiautomator","dump","/dev/tty"],capture_output=True).stdout
+        subprocess.run(["adb","shell","uiautomator","dump","/sdcard/auvia.xml"], capture_output=True)
+        dump = subprocess.run(["adb","exec-out","cat","/sdcard/auvia.xml"],capture_output=True).stdout
         if b"</hierarchy>" not in dump:
             time.sleep(1)
             continue
@@ -30,7 +31,9 @@ def back():
     subprocess.run(["adb","shell","input","keyevent","KEYCODE_BACK"],check=True)
     time.sleep(.9)
 shot("welcome")
-for _ in range(5): tap("Continue")
+for index in range(5):
+    tap("Continue")
+    if index == 2: shot("setup-voice")
 tap("Open Auvia")
 time.sleep(3)
 tap("Give me ideas")

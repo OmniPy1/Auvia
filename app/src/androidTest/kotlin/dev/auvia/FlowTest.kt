@@ -29,8 +29,14 @@ class FlowTest {
                 vm.open(privateChat = true)
                 vm.draft = "Not for storage"
                 vm.setLocal(false)
+            }
+            ui.waitUntil(15000) { !vm.keyBusy }
+            ui.runOnIdle {
                 // This test exercises a keyless review only. Online now defaults to a key-required service.
                 vm.switchProtocol(Route.OLLAMA)
+            }
+            ui.waitUntil(15000) { !vm.keyBusy }
+            ui.runOnIdle {
                 assertEquals(Route.OLLAMA, vm.state.provider)
                 vm.changeOrigin("https://example.org")
                 vm.model = "example"

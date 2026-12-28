@@ -78,7 +78,7 @@ jobs:
           emulator-boot-timeout: 240
           disable-animations: true
           script: |
-            gradle --no-daemon --console=plain :app:connectedReleaseAndroidTest || { adb logcat -d -t 500 | grep -E 'auvia|FATAL|AndroidRuntime|DEBUG|avc: denied' | tail -80; exit 1; }
+            gradle --no-daemon --console=plain :app:connectedReleaseAndroidTest || { adb logcat -d -t 500 | grep -E 'auvia|FATAL|AndroidRuntime|DEBUG|avc: denied' | tail -80; bash .github/check-capture.sh; exit 1; }
             bash .github/check-capture.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always() && hashFiles('capture-check/*.png') != ''

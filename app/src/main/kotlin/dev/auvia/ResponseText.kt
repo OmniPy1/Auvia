@@ -30,6 +30,7 @@ internal sealed interface ReplyBlock {
     data class Prose(val text: String, val level: Int = 0) : ReplyBlock
     data class Code(val language: String, val body: String) : ReplyBlock
     data class Table(val rows: List<List<String>>) : ReplyBlock
+    data class Media(val link: String, val caption: String, val video: Boolean) : ReplyBlock
     data class Literal(val source: String) : ReplyBlock
 }
 
@@ -64,12 +65,14 @@ internal fun responseBlocks(text: String): List<ReplyBlock> {
         if (budget <= blocks.size) return literal()
         val line = lines[i]
         val trimmed = line.trim()
+        val media = mediaBlock(trimmed)
         val fence = fencePattern.matchEntire(trimmed)
-        val heading = headingPattern.matchEntire(line)
+        val heading = headingPattern.matchEntire(trimmed)
         val header = cells(line)
         val separator = if (header == null) null else lines.getOrNull(i + 1)?.let(::cells)
         when {
-            trimmed.isEmpty() -> flush()
+            media != null -> { flush(); blocks += media }
+            trimmed.isEmpty() || trimmed in setOf("---","___","***") -> flush()
             fence != null -> {
                 flush()
                 i++
@@ -101,7 +104,7 @@ internal fun responseBlocks(text: String): List<ReplyBlock> {
             }
             else -> {
                 val bullet = bulletPattern.matchEntire(line)
-                paragraph += if (bullet == null) line else bullet.groupValues[1] + "• " + bullet.groupValues[2]
+                paragraph += if (bullet == null) line.removePrefix("> ") else bullet.groupValues[1] + "• " + bullet.groupValues[2]
             }
         }
         i++
@@ -139,6 +142,46 @@ internal fun settledReply(text: String): String {
     }
     return out.trimEnd()
 }
+private val italicMarkup = Regex("""(?<![\w*])\*([^*\n]{1,320})\*(?![\w*])""")
+private val underlineMarkup = Regex("""(?<!\w)__([^_\n]{1,320})__(?!\w)""")
+private val quoteMarkup = Regex("""(?m)^\s*>\s?""")
+private val delimitedCode = Regex("""`[^`\n]+`""")
+private val markdownLink = Regex("""!?\[([^\]\n]{1,160})]\((https://[^\s)]+)\)""")
+
+internal fun cleanProse(text: String): String {
+    fun clean(value: String) = value.replace(italicMarkup, "$1").replace(underlineMarkup, "**$1**")
+        .replace(quoteMarkup,"").replace(markdownLink) { link ->
+            val url = link.groupValues[2]
+            link.groupValues[1] + " (" + url + ")"
+        }
+    return buildString {
+        var start = 0
+        for (match in delimitedCode.findAll(text)) {
+            append(clean(text.substring(start, match.range.first)))
+            append(match.value)
+            start = match.range.last + 1
+        }
+        append(clean(text.substring(start)))
+    }
+}
+
+internal fun streamingDisplay(text: String): String {
+    val fence = "```"
+    val count = Regex(fence).findAll(text).count()
+    if (count % 2 != 0) {
+        val tail = text.substringAfterLast(fence)
+        return if ('\n' !in tail) text.substringBeforeLast(fence).trimEnd() else text + "\n" + fence
+    }
+    val last = text.substringAfterLast('\n')
+    val settled = if ((last.startsWith("![") || last.startsWith("[")) && !last.contains(')') && last.length < 1536)
+        text.dropLast(last.length) else text
+    return settledReply(settled).replace(Regex("""(?:\*\*?|`{1,2}|#{1,6})$""")) { m ->
+        if (m.value == "**" && settled.count { it == '*' } >= 4) m.value
+        else if (m.value == "`" && settled.count { it == '`' } % 2 == 0) m.value
+        else ""
+    }
+}
+
 private val inlinePattern = Regex("""`([^`\r\n]{1,512})`|\*\*([^*\r\n]{1,512})\*\*""")
 
 internal fun inlineText(source: String, accent: Color): AnnotatedString = buildAnnotatedString {
@@ -173,28 +216,8 @@ internal fun coloredCode(source: String, primary: Color, secondary: Color): Anno
 
 @Composable
 internal fun StreamingReply(text: String) {
-    val quiet = remember(text) { settledReply(text) }
-    val reduce = LocalStyle.current.reduceMotion
-    var shown by remember { mutableStateOf("") }
-    LaunchedEffect(quiet, reduce) {
-        if (reduce) {
-            shown = quiet
-            return@LaunchedEffect
-        }
-        if (!quiet.startsWith(shown)) shown = ""
-        while (shown.length < quiet.length) {
-            val rest = quiet.substring(shown.length)
-            val sentence = rest.indexOfAny(charArrayOf('.', '!', '?', '\n'))
-            val step = when {
-                sentence in 24..180 -> sentence + 1
-                rest.length > 96 -> rest.indexOf(' ', 72).let { if (it <= 0) 96 else it + 1 }
-                else -> rest.length
-            }
-            shown = quiet.substring(0, (shown.length + step).coerceAtMost(quiet.length))
-            if (shown.length < quiet.length) delay(90)
-        }
-    }
-    if (shown.isNotEmpty()) ResponseText(shown)
+    val visible = remember(text) { streamingDisplay(text) }
+    if (visible.isBlank()) Text("…", style = readingStyle()) else ResponseText(visible)
 }
 
 @Composable
@@ -206,9 +229,10 @@ fun ResponseText(text: String) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             for (block in blocks) {
                 when (block) {
+                    is ReplyBlock.Media -> ReplyMedia(block)
                     is ReplyBlock.Literal -> Text(block.source, style = readingStyle())
                     is ReplyBlock.Prose -> Text(
-                        remember(block, colors.primary) { inlineText(block.text, colors.primary) },
+                        remember(block, colors.primary) { inlineText(cleanProse(block.text), colors.primary) },
                         modifier = if (block.level > 0) Modifier.semantics { heading() } else Modifier,
                         style = when (block.level) {
                             0 -> readingStyle()

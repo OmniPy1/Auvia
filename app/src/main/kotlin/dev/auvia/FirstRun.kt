@@ -121,7 +121,7 @@ internal fun FirstRun(vm: AuviaModel) {
         if (arriving) return
         val next = index.coerceIn(0, setupTabs.lastIndex)
         scope.launch {
-            if (ms == 0) pager.scrollToPage(next) else pager.animateScrollToPage(next)
+            if (ms == 0) pager.scrollToPage(next) else pager.animateScrollToPage(next, animationSpec = spring(.75f, Spring.StiffnessMedium))
         }
     }
     BackHandler {
@@ -140,7 +140,7 @@ internal fun FirstRun(vm: AuviaModel) {
         Modifier.fillMaxSize().graphicsLayer { alpha = if (arriving) 1f - leave else 1f }
             .background(colors.surface).testTag("first-run")
     ) {
-        SetupField(settled, ink)
+        SetupField(settled, ink.copy(alpha = .65f))
         Box(
             Modifier.fillMaxSize().safeDrawingPadding().graphicsLayer { alpha = chrome },
             contentAlignment = Alignment.TopCenter
@@ -155,11 +155,18 @@ internal fun FirstRun(vm: AuviaModel) {
                 userScrollEnabled = !arriving,
                 flingBehavior = PagerDefaults.flingBehavior(
                     state = pager,
-                    snapAnimationSpec = if (ms == 0) snap() else spring(.86f, Spring.StiffnessMediumLow),
+                    snapAnimationSpec = if (ms == 0) snap() else spring(.75f, Spring.StiffnessMedium),
                     snapPositionalThreshold = .28f
                 )
             ) { page ->
-                Box(Modifier.fillMaxSize().clipToBounds()) {
+                Box(Modifier.fillMaxSize().clipToBounds().graphicsLayer {
+                    if (ms > 0) {
+                        val distance = kotlin.math.abs(pager.currentPage - page + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
+                        alpha = 1f - distance * .42f
+                        scaleX = 1f - .02f * distance
+                        scaleY = scaleX
+                    }
+                }) {
                     when (page) {
                         0 -> WelcomeStep()
                         1 -> LookStep(vm)
@@ -188,7 +195,7 @@ internal fun FirstRun(vm: AuviaModel) {
                 ) { Text(it) }
             }
             Spacer(Modifier.height(10.dp))
-            SetupTabs(pager) { go(it) }
+            SetupTabs(pager, vm.state.dock) { go(it) }
             Spacer(Modifier.height(4.dp))
             }
         }
@@ -224,7 +231,7 @@ private fun SetupField(settled: Float, ink: Color) {
     Canvas(Modifier.fillMaxSize()) {
         val welcome = (1f - settled.coerceIn(0f, 1f)).coerceIn(0f, 1f)
         val breathe = if (still) 1f else .5f + .5f * sin(turn * (2.0 * PI).toFloat())
-        val cy = size.height * (.16f - .09f * welcome)
+        val cy = size.height * (.014f + .036f * welcome)
         val radius = size.minDimension * (.34f - .08f * welcome) * (.97f + .03f * breathe)
         val origin = Offset(size.width / 2f, cy)
         drawRect(
@@ -531,6 +538,9 @@ private fun VoiceStep(vm: AuviaModel) {
         ToggleCard("Animated visual", "The visual moves while Auvia speaks. Turn this off for a quiet screen.", voice.showVisual) {
             edit(voice.copy(showVisual = it))
         }
+        ToggleCard("Ask by voice", "Send finished voice questions to the selected model or lookup service immediately. Online usage may cost money.", voice.voiceAutoSend) {
+            edit(voice.copy(voiceAutoSend = it))
+        }
         ToggleCard("Read replies aloud", "Regular answers can play through the selected voice.", voice.readReplies) {
             edit(voice.copy(readReplies = it))
         }
@@ -547,17 +557,17 @@ private fun StayStep(vm: AuviaModel) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         StepTitle(
-            "Nothing leaves\nuntil you ask",
+            "Choose how\nyou connect",
             "Notes and on-device models need no account. Each online provider uses its own key, encrypted on this phone."
         )
         ChoiceCard(
             "On this phone",
-            "Chat, notes and local models stay here. Online models stay off until you turn them on.",
+            "Local chat stays here. Online models stay off. Explicit live lookups can still use the internet.",
             vm.localOnly
         ) { if (!vm.localOnly) vm.setLocal(true) }
         ChoiceCard(
             "Online when I choose",
-            "You can add a key later. Auvia still asks before any message is sent.",
+            "You can add a key later. Typed messages get a review. You can change automatic voice sending in Voice.",
             !vm.localOnly
         ) { if (vm.localOnly) vm.setLocal(false) }
         ToggleCard(
@@ -685,81 +695,22 @@ private fun ToggleCard(title: String, detail: String, value: Boolean, onValue: (
     }
 }
 
+// The six setup destinations share Home’s icon family, hit areas, haptics and moving indicator.
+internal val setupItems = listOf(
+    Shortcut(Place.CHAT, Mark.CHAT), Shortcut(Place.STUDIO, Mark.SPARK),
+    Shortcut(Place.LAYOUT, Mark.GRID), Shortcut(Place.VOICE, Mark.MIC),
+    Shortcut(Place.IDENTITY, Mark.LOCK), Shortcut(Place.CENTER, Mark.HOME)
+)
+
 @Composable
-private fun SetupTabs(pager: PagerState, select: (Int) -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val ms = LocalStyle.current.transitionMs
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val count = setupTabs.size
-    val position = pager.currentPage + pager.currentPageOffsetFraction
-    val dragging = pager.isScrollInProgress
-    val target = position.coerceIn(0f, (count - 1).toFloat())
-    val marker by animateFloatAsState(
-        target,
-        if (ms == 0 || dragging) snap() else spring(.82f, Spring.StiffnessMediumLow),
-        label = "Setup tab"
-    )
-    val scope = rememberCoroutineScope()
-    Surface(
-        Modifier.fillMaxWidth().pointerInput(pager, rtl, ms) {
-            detectHorizontalDragGestures(
-                onHorizontalDrag = { change, amount ->
-                    change.consume()
-                    pager.dispatchRawDelta(if (rtl) amount else -amount)
-                },
-                onDragEnd = {
-                    val fraction = pager.currentPageOffsetFraction
-                    val page = when {
-                        fraction > .18f -> pager.currentPage + 1
-                        fraction < -.18f -> pager.currentPage - 1
-                        else -> pager.currentPage
-                    }.coerceIn(0, pager.pageCount - 1)
-                    scope.launch {
-                        if (ms == 0) pager.scrollToPage(page) else pager.animateScrollToPage(page)
-                    }
-                }
-            )
-        },
-        shape = RoundedCornerShape(50),
-        color = colors.surfaceContainerLow
-    ) {
-        Box(Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-            val visual = if (rtl) (count - 1) - marker else marker
-            Canvas(Modifier.matchParentSize()) {
-                val slot = size.width / count
-                val width = slot - 6.dp.toPx()
-                val left = slot * visual + 3.dp.toPx()
-                drawRoundRect(
-                    colors.primary.copy(alpha = .16f),
-                    Offset(left, 4.dp.toPx()),
-                    Size(width, size.height - 8.dp.toPx()),
-                    CornerRadius(size.height / 2f)
-                )
-            }
-            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                setupTabs.forEachIndexed { index, label ->
-                    val active = index == target.roundToInt().coerceIn(0, count - 1)
-                    BoxWithConstraints(
-                        Modifier.weight(1f).heightIn(min = 52.dp).softChoice(active, Role.Tab) { select(index) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        val density = LocalDensity.current
-                        val font = with(density) {
-                            (maxWidth.toPx().coerceAtLeast(1f) / 5.15f).coerceIn(8.dp.toPx(), 12.5.dp.toPx()).toSp()
-                        }
-                        Text(
-                            label,
-                            color = if (active) colors.primary else colors.onSurfaceVariant,
-                            fontSize = font,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Clip,
-                            lineHeight = font
-                        )
-                    }
-                }
+private fun SetupTabs(pager: PagerState, dock: DockPrefs, select: (Int) -> Unit) {
+    val prefs = remember(dock) { dock.copy(tabs = setupItems, labels = false, start = Place.CHAT) }
+    val titles = remember { setupItems.map { it.place }.zip(setupTabs).toMap() }
+    CompositionLocalProvider(LocalDockTitles provides titles) {
+        Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow),
+            contentAlignment = Alignment.Center) {
+            FloatingDock(false, setupItems[pager.currentPage].place, prefs) { place ->
+                select(setupItems.indexOfFirst { it.place == place })
             }
         }
     }

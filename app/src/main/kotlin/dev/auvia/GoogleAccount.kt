@@ -32,13 +32,13 @@ internal const val DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.readonly
 internal const val GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
 internal const val CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.readonly"
 
-private val googleScopes = listOf(
+private val googleScopes by lazy { listOf(
     Scope("https://www.googleapis.com/auth/userinfo.email"),
     Scope("https://www.googleapis.com/auth/userinfo.profile"),
     Scope(DRIVE_SCOPE),
     Scope(GMAIL_SCOPE),
     Scope(CALENDAR_SCOPE)
-)
+) }
 
 internal data class GoogleGrant(val token: String, val email: String, val scopes: Set<String>, val savedAt: Long = 0)
 

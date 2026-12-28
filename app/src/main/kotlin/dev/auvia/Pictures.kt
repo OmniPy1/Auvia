@@ -123,11 +123,7 @@ internal fun PictureSheet(vm: AuviaModel, close: () -> Unit) {
                     Button(enabled = !vm.pictureBusy, onClick = vm::makePicture) { Text("Create and charge the key") }
                     TextButton(enabled = !vm.pictureBusy, onClick = { vm.picture = null }) { Text("Back") }
                 } else {
-                    val bitmap = BitmapFactory.decodeFile(job.path)
-                    if (bitmap != null) {
-                        Image(bitmap.asImageBitmap(), "Generated image",
-                            Modifier.fillMaxWidth().heightIn(max = 360.dp), contentScale = ContentScale.Fit)
-                    }
+                    LocalPicture(File(job.path))
                     TextButton(onClick = {
                         val file = File(job.path)
                         val uri = FileProvider.getUriForFile(context, context.packageName + ".capture", file)

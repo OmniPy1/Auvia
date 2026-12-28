@@ -48,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 
+internal val LocalDockTitles = staticCompositionLocalOf<Map<Place, String>> { emptyMap() }
 internal val LocalDock = compositionLocalOf { DockPrefs() }
 
 internal val Mark.vector: ImageVector get() = when (this) {
@@ -133,6 +134,7 @@ private fun DockItem(tab: Shortcut, selected: Boolean, highlight: Boolean, dragg
     val style = LocalStyle.current
     val ms = style.transitionMs
     val view = androidx.compose.ui.platform.LocalView.current
+    val title = LocalDockTitles.current[tab.place] ?: tab.place.title
     val interaction = remember(tab.place) { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val pressed by interaction.collectIsPressedAsState()
@@ -162,11 +164,11 @@ private fun DockItem(tab: Shortcut, selected: Boolean, highlight: Boolean, dragg
             RoundedCornerShape(50)) else Modifier
     Column(modifier.heightIn(min = 48.dp).then(action).then(back).padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Icon(if (highlight) tab.mark.vector else tab.mark.outline, if (labels) null else tab.place.title,
+        Icon(if (highlight) tab.mark.vector else tab.mark.outline, if (labels) null else title,
             Modifier.size(prefs.iconSize.dp).scale(scale), tint = ink)
         if (labels) {
             Spacer(Modifier.height(3.dp))
-            Text(tab.place.title, color = ink, style = MaterialTheme.typography.labelMedium,
+            Text(title, color = ink, style = MaterialTheme.typography.labelMedium,
                 maxLines = 1, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
         }
     }
@@ -196,7 +198,7 @@ private fun FloatingDock(wide: Boolean, page: Place, prefs: DockPrefs, onHover: 
         Modifier.background(Brush.linearGradient(listOf(colors.primary.copy(alpha = .09f),
             Color.Transparent, colors.secondary.copy(alpha = .075f))), RoundedCornerShape(style.corner.dp))
         else Modifier
-    val prefix = if (preview) "preview-dock-" else "dock-"
+    val prefix = if (preview) "preview-dock-" else if (LocalDockTitles.current.isNotEmpty()) "setup-dock-" else "dock-"
     BoxWithConstraints(frame.then(wash).padding(4.dp)) {
         val slot = if (wide) maxWidth else maxWidth / count
         val label = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
@@ -330,7 +332,7 @@ private fun DockRow(page: Place, prefs: DockPrefs, labels: Boolean, prefix: Stri
                 properties = PopupProperties(focusable = false, dismissOnClickOutside = false)) {
                 Surface(shape = RoundedCornerShape(50), color = colors.inverseSurface,
                     contentColor = colors.inverseOnSurface, shadowElevation = 3.dp) {
-                    Text(tabs[hover].place.title, Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    Text(LocalDockTitles.current[tabs[hover].place] ?: tabs[hover].place.title, Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                         maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
                 }
             }

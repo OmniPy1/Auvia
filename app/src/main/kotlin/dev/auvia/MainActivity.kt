@@ -421,6 +421,7 @@ private fun ConversationFeed(vm: AuviaModel, list: LazyListState, search: Boolea
                             options = null; vm.fork(index, true); top()
                         }
                     }
+                    Text(turn.via, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     ShareResponse(turn.answer)
                     HorizontalDivider()
                     SheetAction("Search this chat", Icons.Rounded.Search) { options = null; setSearch(true); top() }
@@ -442,15 +443,12 @@ private fun ConversationFeed(vm: AuviaModel, list: LazyListState, search: Boolea
             else if (vm.teamBusy) Text(vm.teamStatus)
             else if (asking || (vm.partial.isNotBlank() && !landed)) Column(
                 Modifier.fillMaxWidth().animateContentSize(replyMotion()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 if (vm.liveAsk.isNotBlank()) UserLine(vm.liveAsk)
-                if (vm.partial.isBlank()) ReplyDots()
-                else {
-                    Text(if (vm.localOnly) vm.localName else vm.model.ifBlank { "Auvia" },
-                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                    StreamingReply(vm.partial)
-                }
+                Text(if (vm.localOnly) vm.localName else vm.state.provider.label,
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                if (vm.partial.isBlank()) ReplyDots() else StreamingReply(vm.partial)
             }
         }
         if (turns.isNotEmpty() && (search || vm.finding.isNotEmpty())) item(key = "search") {
@@ -467,7 +465,7 @@ private fun ConversationFeed(vm: AuviaModel, list: LazyListState, search: Boolea
             if (turn.question.contains(vm.finding, true) || turn.answer.contains(vm.finding, true)) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     UserLine(turn.question)
-                    Text(turn.via, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    Text(shortSource(turn.via), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     AnswerWithSources(turn)
                     Row {
                         IconButton(onClick = { vm.read(turn.answer) }) { Icon(Icons.Rounded.VolumeUp, "Read aloud") }
@@ -481,7 +479,7 @@ private fun ConversationFeed(vm: AuviaModel, list: LazyListState, search: Boolea
 
 @Composable
 private fun replyMotion() = if (LocalStyle.current.reduceMotion) androidx.compose.animation.core.snap()
-    else spring<IntSize>(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)
+    else tween<IntSize>(110, easing = androidx.compose.animation.core.LinearOutSlowInEasing)
 
 @Composable
 private fun ColumnScope.UserLine(text: String) {

@@ -733,9 +733,85 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun startVoiceLookup(query: VoiceQuery) {
+        if (!foreground || !state.voice.voiceAutoSend || query.text != draft || busy || attachment != null) return
+        val route = state.provider
+        val host = serverHost
+        val chosen = model.trim()
+        if (query.general && (localOnly || !route.canSearch || !hasKey || chosen.isEmpty() || state.freeOnly)) {
+            // Use the phone's browser only for an explicit search request. No key or history is shared.
+            val url = android.net.Uri.parse("https://www.google.com/search").buildUpon()
+                .appendQueryParameter("q", query.text).build()
+            val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, url)
+                .addCategory(android.content.Intent.CATEGORY_BROWSABLE)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { getApplication<Application>().startActivity(intent) }
+                .onSuccess { notice = "Search opened in your browser. Your draft is still here." }
+                .onFailure { notice = "No browser available. Your question is still here." }
+            return
+        }
+        val start = chat
+        val id = ++epoch
+        partial = ""
+        notice = ""
+        liveAsk = start.draft
+        busy = true
+        work = viewModelScope.launch {
+            try {
+                val result = when {
+                    query.weather != null -> {
+                        val places = Weather.places(query.weather.city)
+                        if (places.size != 1) {
+                            if (id == epoch && start.id == chat.id && foreground) {
+                                notice = "Use a city and state to narrow the forecast."
+                                lookup = Lookup(start.id, start.draft, true, query.weather)
+                            }
+                            return@launch
+                        }
+                        check(foreground && state.voice.voiceAutoSend)
+                        VoiceResult(Weather.forecast(places.single(), query.weather.day), "Open-Meteo")
+                    }
+                    query.topic != null -> VoiceResult(Wiki.summary(query.topic), "Wikipedia")
+                    query.news -> VoiceResult(News.today(), "Wikipedia · In the news")
+                    query.place != null -> VoiceResult(Hours.lookup(query.place), "OpenStreetMap")
+                    query.score != null -> VoiceResult(Scores.latest(query.score.team), "TheSportsDB")
+                    else -> {
+                        val req = Request(route, host, chosen, query.text)
+                        val token = requireNotNull(providerKeys.read(route, host))
+                        check(foreground && !localOnly && !state.freeOnly && state.voice.voiceAutoSend &&
+                            state.provider == route && serverHost == host && model.trim() == chosen && draft == query.text)
+                        engines.voiceSearch(req, token)
+                    }
+                }
+                ensureActive()
+                if (id == epoch && chat.id == start.id && draft == start.draft) {
+                    pacedReply(state.appearance.reduceMotion, { if (epoch == id) partial = it }) { result.text.substringBeforeLast(SOURCES) }
+                    partial = ""
+                    replace(start.copy(turns = start.turns + Turn(start.draft, result.text, result.source), draft = ""))
+                    record("Spoken lookup")
+                    if (foreground && !voice.running) read(result.text.substringBeforeLast(SOURCES))
+                }
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) {
+                if (id == epoch) notice = "No verified lookup result. Try a more specific question or another model. Your draft is here."
+            } finally {
+                if (id == epoch) { busy = false; liveAsk = ""; partial = "" }
+            }
+        }
+    }
+
     internal fun clearPhone() { pendingPhone = null }
 
-    fun prepare(spokenTurn: Boolean = false, skipLookup: Boolean = false) {
+    fun prepare(spokenTurn: Boolean = false, skipLookup: Boolean = false) =
+        prepareTurn(spokenTurn, skipLookup, false)
+
+    internal fun prepareVoice(transcript: String) {
+        if (!foreground || temporary || transcript.isBlank() || transcript != draft || attachment != null ||
+            pending != null || lookup != null || voice.capturing) return
+        prepareTurn(true, false, state.voice.voiceAutoSend)
+    }
+
+    private fun prepareTurn(spokenTurn: Boolean, skipLookup: Boolean, automatic: Boolean) {
         if (busy || listing || importing || pictureBusy || !loaded || voice.capturing) return
         if (!temporary && state.chats.sumOf { c -> c.turns.sumOf { it.question.length + it.answer.length } + c.draft.length } > 2000000) {
             notice = "The encrypted workspace is full. Export and remove older conversations before continuing."
@@ -794,6 +870,15 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
             if (weather != null || score != null || wiki != null || news || hours != null || isWebLookup(draft)) {
                 dismiss()
                 stopVoice()
+                if (automatic) {
+                    val voiceQuery = VoiceQuery(draft, weather, score, wiki, news, hours)
+                    if (voiceQuery.needsDetail()) {
+                        notice = if (weather != null) "Which city? Include it in your weather question."
+                            else "Which team? Include the team name in your question."
+                        lookup = Lookup(chat.id, draft, true, weather, score)
+                    } else startVoiceLookup(voiceQuery)
+                    return
+                }
                 lookup = Lookup(chat.id, draft, spokenTurn, weather, score)
                 return
             }
@@ -802,7 +887,8 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
             notice = "Open Online models to save your provider key and choose a model."
             return
         }
-        val req = request()
+        val req = if (automatic && !localOnly) Request(state.provider, serverHost, model.trim(), draft)
+            else request()
         if (req == null || !req.authorized(localOnly, req)) {
             notice = "Check the model, HTTPS origin and prompt. Your message plus style must fit 12,000 characters."
             return
@@ -815,7 +901,11 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
             notice = "Direct pricing is unverified. Turn off Block unverified charges in Online models to continue."
             return
         }
-        if (localOnly) dispatch(null, spokenTurn) else { speakPending = spokenTurn; pending = req }
+        when {
+            localOnly -> dispatch(null, spokenTurn)
+            automatic && foreground -> dispatch(req, true, voiceOnly = true)
+            else -> { speakPending = spokenTurn; pending = req }
+        }
     }
 
     fun dismiss() { pending = null; speakPending = false; lookup = null }
@@ -894,8 +984,11 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         else notice = "Request changed. Review it again."
     }
 
-    private fun dispatch(approval: Request?, spokenTurn: Boolean = false) {
-        val req = request() ?: return
+    private fun dispatch(approval: Request?, spokenTurn: Boolean = false, voiceOnly: Boolean = false) {
+        val req = if (voiceOnly) {
+            if (!foreground || !state.voice.voiceAutoSend || temporary || !spokenTurn || localOnly || attachment != null) return
+            Request(state.provider, serverHost, model.trim(), draft)
+        } else request() ?: return
         if (!req.authorized(localOnly, approval)) return
         val selected = attachment
         if (selected != null && (!canAttach || selected.chatId != chat.id || selected.host != req.origin)) {
@@ -937,9 +1030,9 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                     notice = "Connection changed. Review the message again."
                     return@launch
                 }
-                val output = engines.infer(req, localOnly, approval, token, selected,
-                    approveAfterUpload = { awaitFilePrompt(req) }) { text ->
-                    if (epoch == id) partial = text
+                val output = pacedReply(state.appearance.reduceMotion, { if (epoch == id) partial = it }) { emit ->
+                    engines.infer(req, localOnly, approval, token, selected,
+                        approveAfterUpload = { awaitFilePrompt(req) }, onPartial = emit)
                 }
                 ensureActive()
                 if (epoch == id && starting.id == chat.id) {
@@ -1022,7 +1115,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         notice = if (localOnly) "Stopped. Your draft is preserved." else "Stopped waiting. The server may still finish."
         record("Stopped locally")
     }
-    fun read(text: String) = voice.read(text, effectiveVoice())
+    fun read(text: String) = voice.read(spokenText(text), effectiveVoice())
     fun stopVoice() = voice.stop()
     override fun onCleared() {
         scans.discard()

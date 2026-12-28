@@ -146,8 +146,8 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
             if (offline) reply = SpokenReply(thread, model, next, vm.chat.turns.size, voice.completedPlaybacks)
             else closeSheet()
             sent()
-            // Keep cloud review and live lookup approvals in their normal sheets.
-            vm.prepare(spokenTurn = true)
+            // Only the final transcript of this unchanged, foreground capture can use voice auto-send.
+            vm.prepareVoice(next)
             if (vm.lookup != null || vm.pending != null || vm.pendingPhone != null || vm.pendingReminder != null ||
                 vm.pendingFacts.isNotEmpty() || vm.requestPicture || (!vm.busy && !voice.running)) closeSheet()
         }
@@ -300,7 +300,8 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
                             vm.draft.isNotBlank() || vm.temporary || vm.attachment != null ->
                                 "Speech will go into your draft for review."
                             vm.localOnly -> "Time and lookups work here. Other requests go into your draft until a model is ready."
-                            else -> "Review before sending online. Auvia will read the answer aloud."
+                            vm.state.voice.voiceAutoSend -> "Asking " + vm.state.provider.label + " directly. Online voice and search may incur charges."
+                            else -> "Review the message before it goes online."
                         })
                         else -> Text("Microphone off", style = MaterialTheme.typography.labelMedium)
                     }
@@ -480,6 +481,8 @@ fun VoiceControls(vm: AuviaModel) {
             if (tab == 0) {
                 Text("Voice mode", style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+                VoiceOption("Ask by voice", "Send final speech only, without chat history. Search uses a live tool, a supported provider, or Google in your browser. Charges may apply. Turn off for review.",
+                    prefs.voiceAutoSend) { apply(prefs.copy(voiceAutoSend = it)) }
                 VoiceOption("Read replies aloud",
                     "Also speak typed replies while the app is open. Others may hear them.",
                     prefs.readReplies) { apply(prefs.copy(readReplies = it)) }
