@@ -7,8 +7,9 @@
 - planning/NEXT-SLICES.md
 - app/src/main/kotlin/dev/auvia/Connectors.kt — static directory + existing GitHubControls
 - CHANGELOG updates
+- CI workflow triggered (Android verification on this branch, run in progress)
 
-**Already working in 0.11.0 (verified CI):**
+**Already working in 0.11.0 (verified prior CI):**
 - Core chat, streaming, history, projects, notes
 - On-device GGUF + Nano, OpenRouter, servers
 - Neural voice (Supertonic), single waveform, hands-free local
@@ -17,18 +18,16 @@
 - Encrypted chat/note backup
 - GitHub read-only connector
 
-**Still open (cannot fully complete here):**
-- Permanent signing key + in-place update (owner secure store)
-- Full OAuth for Drive/Gmail/Calendar (client registration + your approval)
-- Live in-chat search with real citations (provider keys)
-- Voice barge-in / continuous interruption (device testing on your OnePlus 15)
+**CI status:** Android verification workflow queued/running on feature/stable-migration (run 52332379298).
+
+**Still open (requires owner key, OAuth clients, providers, or device testing):**
+- Permanent signing key + in-place update
+- Full OAuth for Drive/Gmail/Calendar
+- Live in-chat search with real citations
+- Voice barge-in / continuous interruption
 - Semantic memory, versioned workspace, multimodal generation, agent swarms with tools, extension marketplace
-- Physical device performance/animation verification
+- Full animation polish and initial setup screen
+- Wiring ConnectorsDirectory into Studio UI
+- Backup v2 expansion
 
-**Next safe code I can still push:**
-- Wire ConnectorsDirectory into StudioHome or ToolScreen
-- Backup v2 schema expansion (projects/themes/workflows)
-- Import warning UI
-- Additional documentation for animation and setup flow
-
-All existing features preserved. Branch is ready for CI and your device testing.
+Continuing with next safe increments on this branch. All existing features preserved.
