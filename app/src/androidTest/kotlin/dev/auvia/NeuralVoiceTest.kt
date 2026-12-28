@@ -17,11 +17,11 @@ class NeuralVoiceTest {
     @Test fun runtimeAndOptionalRealVoice() {
         assertTrue(OrtEnvironment.getEnvironment().version.isNotBlank())
         if (InstrumentationRegistry.getArguments().getString("auviaVoicePack") != "1") {
-            check(!InstrumentationRegistry.getInstrumentation().targetContext.packageName.endsWith(".candidate9"))
+            check(!InstrumentationRegistry.getInstrumentation().targetContext.packageName.endsWith(".candidate10"))
             return
         }
         val app = InstrumentationRegistry.getInstrumentation().targetContext
-        check(app.packageName == "dev.auvia.candidate9" && !NeuralVoice.installed(app))
+        check(app.packageName == "dev.auvia.candidate10" && !NeuralVoice.installed(app))
         runBlocking {
             try {
                 var percent = -1

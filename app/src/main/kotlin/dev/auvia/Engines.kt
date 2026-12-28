@@ -76,6 +76,16 @@ class Engines(private val app: android.content.Context) {
         }
     }
 
+    internal suspend fun verifyKey(key: String) {
+        require(validRouterKey(key))
+        val request = okhttp3.Request.Builder().url(ROUTER_HOST + "/api/v1/key")
+            .header("Authorization", "Bearer " + key).build()
+        exchange(request) { source ->
+            require(!source.request(65537))
+            require(JSONObject(source.readUtf8()).optJSONObject("data") != null)
+        }
+    }
+
     internal suspend fun market(accountKey: String?): List<Offer> {
         val url = endpoint(ROUTER_HOST, "tags", Route.ROUTER)
         val builder = okhttp3.Request.Builder().url(url)

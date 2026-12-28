@@ -75,52 +75,54 @@ internal fun List<Offer>.matching(tier: Tier, query: String, group: Listing) = f
         (it.id.contains(query.trim(),true) || it.name.contains(query.trim(),true))
 }
 
+internal fun validRouterKey(value: String) = value.length in 20..512 &&
+    value.startsWith("sk-or-") && value.all { it.code in 33..126 }
+
 @Composable
-internal fun RouterMarket(vm: AuviaModel) {
+internal fun RouterMarket(vm: AuviaModel, chat: () -> Unit, voice: () -> Unit) {
+    val links = androidx.compose.ui.platform.LocalUriHandler.current
     val enabled = !vm.busy && !vm.listing && !vm.keyBusy
     var key by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
-    var tier by remember { mutableStateOf(if (vm.offers.any { it.id == vm.model && !it.free }) Tier.PAID else Tier.FREE) }
+    var tier by remember { mutableStateOf(Tier.ALL) }
     var group by remember { mutableStateOf(Listing.ALL) }
     var count by remember { mutableIntStateOf(8) }
-    Text("OpenRouter · API key required for chat, including free models", style = MaterialTheme.typography.titleMedium)
-    Text("Use a separate spending-limited inference key. Auvia encrypts it on this device and sends it only to openrouter.ai. Revoke it at the provider.")
+    Text("OpenRouter", style = MaterialTheme.typography.titleLarge)
     if (vm.hasKey) {
-        OutlinedButton(enabled = enabled, onClick = { vm.saveKey("") }) { Text("Remove saved key") }
+        Text("Key saved on this device · Free and paid models")
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
+            Button(enabled = enabled, onClick = vm::discoverForAccount) { Text("Refresh my models") }
+            TextButton(enabled = enabled, onClick = { vm.saveKey("") }) { Text("Remove key") }
+        }
     } else {
-        OutlinedTextField(key, { key = it.take(512) }, Modifier.fillMaxWidth(), singleLine = true,
+        Text("One key for many AIs. Set a spending limit when creating your key. Even free models require a key.")
+        TextButton(enabled = enabled, onClick = {
+            runCatching { links.openUri("https://openrouter.ai/settings/keys") }
+                .onFailure { vm.notice = "Open openrouter.ai/settings/keys in your browser." }
+        }) { Text("Get an OpenRouter key") }
+        OutlinedTextField(key, { key = it.trim().take(513) }, Modifier.fillMaxWidth(), singleLine = true,
             shape = fieldShape(), label = { Text("OpenRouter API key") }, enabled = enabled,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             visualTransformation = PasswordVisualTransformation())
-        OutlinedButton(enabled = enabled && key.isNotBlank(), onClick = { vm.saveKey(key.trim()); key = "" }) { Text("Save key on device") }
+        Text("Auvia checks the key with OpenRouter, saves it encrypted here and loads your models. No chat is sent.",
+            style = MaterialTheme.typography.bodySmall)
+        Button(enabled = enabled && key.isNotBlank(), onClick = { vm.saveKey(key); key = "" }) { Text("Connect and load models") }
+        TextButton(enabled = enabled, onClick = vm::discover) { Text("Browse without a key") }
     }
-    Text("Load the public text catalog without your key or draft. Rates and availability can change. The provider’s terms and limits apply.")
-    Button(enabled = enabled, onClick = vm::discover) { Text(if (vm.listing) "Loading…" else "Refresh catalog") }
-    if (vm.hasKey) {
-        OutlinedButton(enabled = enabled, onClick = { vm.discoverForAccount() }) { Text("Check my account’s models") }
-        Text("Sends the saved key to OpenRouter to filter by account preferences and privacy rules. No prompt is sent. Quotas and runtime availability can still change.", style = MaterialTheme.typography.bodySmall)
-    }
-    if (vm.offers.isNotEmpty()) {
-        val freeCount = vm.offers.count { it.free }
-        Text((if (vm.accountCatalog) "Account" else "Public") + " · " + freeCount + " free · " + (vm.offers.size - freeCount) + " paid · chat candidates")
-    }
-    val auto = vm.offers.find { it.id == "openrouter/free" && it.free }
-    if (auto != null) {
-        OutlinedButton(enabled = enabled, onClick = {
-            tier = Tier.FREE
-            group = Listing.ALL
-            query = ""
-            vm.dismiss()
-            vm.model = auto.id
-        }) { Text("Let OpenRouter choose a free model") }
-        Text("Model and provider can vary on every request. A key is still required.", style = MaterialTheme.typography.bodySmall)
-    }
+    if (vm.listing || vm.keyBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
     val selected = vm.offers.find { it.id == vm.model }
-    if (selected != null) {
-        Text("Selected · " + selected.id, color = MaterialTheme.colorScheme.primary)
-        Text(selected.rates)
-    } else Text("Select a model from a current catalog before sending.")
+    if (vm.hasKey && vm.model.isNotBlank() && (selected != null || vm.offers.isEmpty())) {
+        Text(selected?.name ?: vm.model, style = MaterialTheme.typography.titleMedium)
+        Text(selected?.rates ?: "Rates will be checked before sending.")
+        Button(enabled = enabled, onClick = chat) { Text("Chat with this model") }
+        var details by remember(vm.model) { mutableStateOf(false) }
+        TextButton(onClick = { details = !details }) { Text(if (details) "Hide details" else "Model details and voice") }
+        if (details) ModelGuide(vm, voice)
+    }
     if (vm.offers.isEmpty()) return
+    val freeCount = vm.offers.count { it.free }
+    Text((if (vm.accountCatalog) "My models" else "Public catalog") + " · " + freeCount + " free · " + (vm.offers.size - freeCount) + " paid")
+    Text("Prices cover listed text rates. Availability and other fees can vary.",style = MaterialTheme.typography.bodySmall)
     OutlinedTextField(query, { query = it.take(100); count = 8 }, Modifier.fillMaxWidth(), shape = fieldShape(),
         singleLine = true, label = { Text("Find a model or publisher") })
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -128,23 +130,34 @@ internal fun RouterMarket(vm: AuviaModel) {
             FilterChip(tier == t, {
                 tier = t
                 count = 8
-                if (selected != null && t != Tier.ALL && selected.free != (t == Tier.FREE)) {
-                    vm.dismiss()
-                    vm.model = ""
-                }
+
             }, enabled = enabled, label = { Text(t.title) })
+        }
+    }
+    val families = remember(vm.offers) {
+        vm.offers.map { it.id.substringBefore('/') }.distinct().sorted()
+    }
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        families.forEach { family ->
+            val term = family + "/"
+            FilterChip(query == term, {
+                query = if (query == term) "" else term
+                count = 8
+            }, label = { Text(family) })
         }
     }
     ListingFilter(group) { group = it; count = 8 }
     val matches = remember(vm.offers,query,tier,group) { vm.offers.matching(tier,query,group) }
-    Text(matches.size.toString() + " matches · select a row to use it")
+    Text(matches.size.toString() + " matches · tap a model to chat")
     matches.take(count).forEach { offer ->
         HorizontalDivider()
-        Row(Modifier.fillMaxWidth().softTap(enabled = enabled) { vm.dismiss(); vm.model = offer.id }.padding(vertical = 10.dp),
+        Row(Modifier.fillMaxWidth().softTap(enabled = enabled) { if (vm.hasKey) { vm.selectOffer(offer.id); chat() }
+            else vm.notice = "Connect an OpenRouter key above to start chatting." }.padding(vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically) {
             RadioButton(vm.model == offer.id, null, Modifier.padding(end = 12.dp))
             Column(Modifier.weight(1f)) {
                 Text(offer.name, style = MaterialTheme.typography.titleSmall)
+                if (offer.id == "openrouter/free") Text("The model and provider can change on each request.")
                 Text(offer.id, style = MaterialTheme.typography.bodySmall)
                 if (offer.about.isNotBlank()) Text(offer.about, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall)

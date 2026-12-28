@@ -22,7 +22,8 @@ import androidx.compose.ui.unit.dp
 internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modifier) {
     var open by remember { mutableStateOf(false) }
     val ready = !vm.busy && vm.loaded && !vm.listing && !vm.importing
-    val current = if (vm.localOnly) vm.localName else vm.model.ifBlank { vm.state.provider.label }
+    val current = if (vm.localOnly) vm.localName else vm.offers.find { it.id == vm.model }?.name
+        ?: vm.model.ifBlank { vm.state.provider.label }
     Box(modifier) {
         Row(Modifier.heightIn(min = 48.dp).softTap(enabled = ready) { open = true },
             verticalAlignment = Alignment.CenterVertically) {
@@ -54,17 +55,19 @@ internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modi
             }
             Spacer(Modifier.height(12.dp))
             Text("Online", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            ModelChoice("Online models", if (vm.hasKey) "OpenRouter · Choose an AI" else "One OpenRouter key · Free and paid",
+                false, ready && !vm.keyBusy && !vm.deviceModels.installing) {
+                open = false
+                vm.setLocal(false)
+                if (vm.state.provider != Route.ROUTER) vm.switchProtocol(Route.ROUTER)
+                configure()
+            }
             (listOf(vm.model) + vm.models).filter(String::isNotBlank).distinct().take(12).forEach { name ->
-                ModelChoice(name, vm.origin, !vm.localOnly && vm.model == name, ready) {
+                ModelChoice(name, vm.state.provider.label, !vm.localOnly && vm.model == name, ready) {
                     open = false
                     vm.setLocal(false)
                     vm.model = name
                 }
-            }
-            ModelChoice("Cloud or private server", "OpenRouter needs a key · Servers need a URL", false, ready && !vm.deviceModels.installing) {
-                open = false
-                vm.setLocal(false)
-                configure()
             }
             TextButton(enabled = ready, onClick = { open = false; configure() }) { Text("Model settings") }
         }

@@ -57,27 +57,40 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
     val direct = vm.localOnly && vm.draft.isBlank() && vm.attachment == null && !vm.temporary &&
         vm.localStatus == "Ready"
     fun listen() {
-        if (vm.busy || vm.importing || vm.listing || voice.capturing) return
+        if (vm.busy || vm.importing || vm.listing || voice.capturing || !vm.foreground || vm.lookup != null || vm.pending != null) return
         baseline = voice.completedPlaybacks
         val thread = vm.chat.id
         val before = vm.draft
-        val model = vm.localName
+        val route = vm.state.provider
+        val offline = vm.localOnly
+        val model = if (offline) vm.localName else vm.model
+        val clean = before.isBlank() && vm.attachment == null && !vm.temporary
         voice.dictate(vm.state.voice) { spoken ->
             val next = withTranscript(before, spoken)
             if (next == null || vm.busy || thread != vm.chat.id || vm.draft != before) {
                 vm.notice = "Couldn’t insert speech. Your draft was preserved."
             } else {
                 vm.draft = next
-                if (direct && vm.foreground && vm.localOnly && vm.localName == model &&
-                    vm.attachment == null && !vm.temporary && vm.localStatus == "Ready") {
+                val sameModel = offline == vm.localOnly &&
+                    if (offline) model == vm.localName else route == vm.state.provider && model == vm.model
+                if (clean && vm.foreground && sameModel && !vm.temporary && vm.attachment == null &&
+                    !vm.importing && !vm.listing && !vm.keyBusy) {
                     sent()
                     vm.prepare(spokenTurn = true)
-                }
+                    if (vm.lookup != null || !offline) followUp = false
+                } else vm.notice = "Speech added to your draft. Review and tap send."
             }
         }
     }
+    var awaitingMic by remember { mutableStateOf(false) }
+    LaunchedEffect(awaitingMic, vm.foreground) {
+        if (awaitingMic && vm.foreground) {
+            awaitingMic = false
+            listen()
+        }
+    }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
-        if (allowed) listen()
+        if (allowed) awaitingMic = true
         else vm.notice = "To talk, allow microphone access in Android settings."
     }
     DisposableEffect(voice) {
@@ -142,7 +155,11 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
                         VoiceOption("Hands-free", "Listen again after each local reply until you end this session.", followUp) {
                             followUp = it
                         }
-                    } else if (voice.capturing) Text("Review your draft before sending.")
+                    } else if (voice.capturing) Text(when {
+                        vm.draft.isNotBlank() || vm.temporary || vm.attachment != null -> "Speech will go into your draft for review."
+                        !vm.localOnly -> "Review the message before sending online. Auvia will read the answer aloud."
+                        else -> "Auvia will ask when you finish. Live lookups need approval."
+                    })
                     else if (followUp) {
                         Text("Microphone off · Listening resumes after the reply.")
                         if (voice.canPause) TextButton(onClick = voice::togglePause) {

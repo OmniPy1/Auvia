@@ -47,7 +47,7 @@ jobs:
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/apksigner" verify --verbose --print-certs Auvia-candidate.apk
           "$tools/aapt" dump badging Auvia-candidate.apk > "$RUNNER_TEMP/manifest.txt"
-          grep -q "package: name='dev.auvia.candidate9'" "$RUNNER_TEMP/manifest.txt"
+          grep -q "package: name='dev.auvia.candidate10'" "$RUNNER_TEMP/manifest.txt"
           if grep -q application-debuggable "$RUNNER_TEMP/manifest.txt"; then exit 1; fi
           sha256sum Auvia-candidate.apk Auvia-candidate.cdx.json > SHA256SUMS
       - name: Lint

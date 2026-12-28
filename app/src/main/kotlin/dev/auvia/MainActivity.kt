@@ -149,6 +149,7 @@ private fun WorkspaceScreen(vm: AuviaModel) {
                 library = false
                 returnToDraft()
             }
+            vm.lookup?.let { LookupSheet(vm, it) }
             vm.pending?.let { request ->
                 ActionSheet(onDismissRequest = vm::dismiss, title = { Text("Review this request") },
                     text = {
@@ -168,7 +169,8 @@ private fun WorkspaceScreen(vm: AuviaModel) {
                                 Text(offer?.rates.orEmpty(), color = accent)
                                 Text("Uses your saved OpenRouter key. The prompt goes to OpenRouter and its selected provider. Listed rates cap routing for text, up to 2,048 output tokens. Additional fees and provider retention may apply. Check your key’s spending limit.")
                             }
-                            Text("The server receives the exact text below, including any selected history and assistant instructions. Its cost, retention and onward processing are unknown. Only use a trusted server.")
+                            if (request.route == Route.ROUTER) Text("Review the exact message, including any history and instructions.")
+                            else Text("The server receives the exact text below, including any selected history and assistant instructions. Its cost, retention and onward processing are unknown. Only use a trusted server.")
                             HorizontalDivider(Modifier.padding(vertical = 12.dp))
                             Text(request.prompt)
                         }
@@ -399,7 +401,7 @@ private fun ToolScreen(vm: AuviaModel, list: LazyListState, page: Place, go: (Pl
 @Composable
 private fun ModelControls(vm: AuviaModel, voice: () -> Unit, chat: () -> Unit) {
     SectionTabs(listOf("On device", "Online"), if (vm.localOnly) 0 else 1,
-        enabled = !vm.busy && !vm.listing && !vm.deviceModels.installing) {
+        enabled = !vm.busy && !vm.listing && !vm.keyBusy && !vm.deviceModels.installing) {
         if (vm.localOnly != (it == 0)) vm.setLocal(it == 0)
     }
     if (vm.localOnly) {
@@ -420,22 +422,36 @@ private fun ModelControls(vm: AuviaModel, voice: () -> Unit, chat: () -> Unit) {
             Button(enabled = !vm.busy, onClick = { vm.checkDevice(true) }) { Text("Download model") }
         }
     } else {
-        Text("Hosted and self-hosted models", style = MaterialTheme.typography.titleMedium)
-        listOf(Route.ROUTER, Route.WEBUI, Route.OLLAMA, Route.LLAMA).forEach { route ->
-            Row(Modifier.fillMaxWidth().softTap(enabled = !vm.busy && !vm.listing) { vm.switchProtocol(route) },
-                verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(selected = vm.state.provider == route, onClick = null, modifier = Modifier.padding(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(route.label)
-                    Text(if (route == Route.ROUTER) "Free and paid · key required" else if (route == Route.WEBUI) "Whole-file uploads · session key required" else "Manual server · no key sent · cost unknown", style = MaterialTheme.typography.bodySmall)
+        val enabled = !vm.busy && !vm.listing && !vm.keyBusy && !vm.importing
+        if (vm.state.provider == Route.ROUTER) {
+            RouterMarket(vm, chat, voice)
+            var advanced by remember { mutableStateOf(false) }
+            TextButton(enabled = enabled, onClick = { advanced = true }) { Text("Advanced connections") }
+            if (advanced) AuviaSheet({ advanced = false }) {
+                SheetHeader({ advanced = false }) { Text("Custom connection") }
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    Text("Only for an existing server. Switching clears the current model. Your OpenRouter key stays separate.")
+                    listOf(Route.WEBUI, Route.OLLAMA, Route.LLAMA).forEach { route ->
+                        SheetAction(route.label, Icons.Rounded.Settings, enabled) {
+                            advanced = false
+                            vm.switchProtocol(route)
+                        }
+                    }
                 }
             }
-        }
-        if (vm.state.provider == Route.ROUTER) {
-            RouterMarket(vm)
-            ModelGuide(vm, voice)
-            Button(onClick = chat) { Text("Back to chat") }
             return
+        }
+        Text("Advanced · " + vm.state.provider.label, style = MaterialTheme.typography.titleMedium)
+        Text("Switching clears the server address, session and model.", style = MaterialTheme.typography.bodySmall)
+        OutlinedButton(enabled = enabled, onClick = { vm.switchProtocol(Route.ROUTER) }) {
+            Text("Use OpenRouter instead")
+        }
+        listOf(Route.WEBUI, Route.OLLAMA, Route.LLAMA).forEach { route ->
+            Row(Modifier.fillMaxWidth().softTap(enabled = enabled) { vm.switchProtocol(route) },
+                verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected = vm.state.provider == route, onClick = null, modifier = Modifier.padding(12.dp))
+                Text(route.label)
+            }
         }
         if (vm.state.provider != Route.WEBUI) Text("Use a trusted private HTTPS server. Changing protocol clears the server and model. No credentials are sent. The endpoint and model are saved after a regular request.")
         OutlinedTextField(vm.origin, { vm.changeOrigin(it.take(256)) }, Modifier.fillMaxWidth(), shape = fieldShape(),
