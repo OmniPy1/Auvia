@@ -12,6 +12,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -81,11 +84,15 @@ internal fun PageSurface(page: Place, dock: DockPrefs, hover: Shortcut?, enabled
                     }
                 } finally { drag = 0f }
             }
-        }.graphicsLayer {
-            if (ms != 0) translationX = if (drag == 0f) settle else drag
+        }.offset {
+            val offset = if (ms == 0) 0f else if (drag == 0f) settle else drag
+            IntOffset((if (rtl) -offset else offset).roundToInt(), 0)
         }.then(face)) {
-        Box(Modifier.fillMaxSize().padding(horizontal = dock.margin.dp)
-            .graphicsLayer { alpha = 1f - .91f * shade }) { body() }
+        val background = if (page == Place.CHAT) colors.surfaceContainerLow else colors.surface
+        Box(Modifier.fillMaxSize().padding(horizontal = dock.margin.dp).drawWithContent {
+            drawContent()
+            if (shade > 0f) drawRect(background, alpha = .91f * shade)
+        }) { body() }
         (hover ?: last)?.let { tab ->
             if (shade > 0f) Icon(tab.mark.vector, null, Modifier.align(Alignment.Center)
                 .size(56.dp).graphicsLayer { alpha = shade * .16f }, tint = colors.onSurface)

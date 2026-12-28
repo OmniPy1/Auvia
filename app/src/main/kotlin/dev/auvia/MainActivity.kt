@@ -128,22 +128,27 @@ private fun WorkspaceScreen(vm: AuviaModel) {
                                 }
                                 VoiceStatus(vm)
                             }
-                            if (vm.loaded) PageSurface(page, state.dock, hover, !keyboard && !library && !vm.voice.running,
-                                open = { open(it) }, drawer = { drawer(false) }) {
-                                panels.SaveableStateProvider(page.name) {
-                                    Column(Modifier.fillMaxSize().enterPage(page, travel = travel)) {
-                                        val list = rememberLazyListState()
-                                        when (page) {
-                                            Place.CHAT -> Chat(vm, chatList, searching, { searching = it }) { open(it) }
-                                            Place.PROJECTS -> ProjectHub(vm) { returnToDraft() }
-                                            Place.WORKFLOWS -> WorkflowStudio(vm)
-                                            Place.TOOLS -> Workbenches(vm) { returnToDraft() }
-                                            Place.CENTER -> CommandCenter(vm, list) { open(it) }
-                                            Place.NOTES -> Notes(vm, list) { returnToDraft() }
-                                            Place.ACTIVITY -> ActivityLog(vm, list)
-                                            Place.STUDIO -> StudioHome(vm, list) { open(it, true) }
-                                            Place.LAYOUT -> NavigationEditor(vm, list)
-                                            else -> ToolScreen(vm, list, page) { open(it) }
+                            // Give the whole rendered surface a fresh identity. Retain only the
+                            // destination's saveable state, never the previous page's drawing layers.
+                            val destination = page
+                            if (vm.loaded) key(destination) {
+                                PageSurface(destination, state.dock, hover, !keyboard && !library && !vm.voice.running,
+                                    open = { open(it) }, drawer = { drawer(false) }) {
+                                    panels.SaveableStateProvider(destination.name) {
+                                        Column(Modifier.fillMaxSize().enterPage(destination, travel = travel)) {
+                                            val list = rememberLazyListState()
+                                            when (destination) {
+                                                Place.CHAT -> Chat(vm, chatList, searching, { searching = it }) { open(it) }
+                                                Place.PROJECTS -> ProjectHub(vm) { returnToDraft() }
+                                                Place.WORKFLOWS -> WorkflowStudio(vm)
+                                                Place.TOOLS -> Workbenches(vm) { returnToDraft() }
+                                                Place.CENTER -> CommandCenter(vm, list) { open(it) }
+                                                Place.NOTES -> Notes(vm, list) { returnToDraft() }
+                                                Place.ACTIVITY -> ActivityLog(vm, list)
+                                                Place.STUDIO -> StudioHome(vm, list) { open(it, true) }
+                                                Place.LAYOUT -> NavigationEditor(vm, list)
+                                                else -> ToolScreen(vm, list, destination) { open(it) }
+                                            }
                                         }
                                     }
                                 }
