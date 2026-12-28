@@ -9,9 +9,9 @@ Legend: ✅ Implemented & tested paths exist · 🟡 Partial · ❌ Missing / la
 | # | Directive area | Status | Source / notes |
 |---|----------------|--------|----------------|
 | 01 | Permanent install & updates | 🟡 / 🚫 | Signing path ready (owner env). Candidate package separate. Backup = chats+notes. See planning/MIGRATION.md and NEXT-SLICES.md |
-| 02 | Universal connector ecosystem | 🟡 | GitHubAccounts.kt (read-only). Design in planning/CONNECTOR-DESIGN.md. No marketplace, MCP, OAuth yet |
+| 02 | Universal connector ecosystem | 🟡 | GitHubAccounts.kt (read-only, working). New Connectors.kt static directory scaffold (includes GitHubControls). Full OAuth for Drive/Gmail/Calendar still needs owner client registration |
 | 03 | Live intelligence & routing | 🟡 | Lookup.kt (weather), ModelMarket.kt, free-only. Scaffolding planned. No in-chat citations yet |
-| 04 | Advanced voice | ✅ / 🟡 | NeuralVoice.kt, VoiceController, single waveform, hands-free. Missing barge-in, continuous interruption |
+| 04 | Advanced voice | ✅ / 🟡 | NeuralVoice.kt, VoiceController, single waveform, hands-free. Missing barge-in, continuous interruption. User on OnePlus 15 for testing |
 | 05 | Interface refinement | ✅ / 🟡 | Design.kt, FloatingDock.kt, gestures, themes, settings search. Full Claude-style polish + initial animated setup still open |
 | 06 | Universal files | 🟡 | AnyFile.kt, PdfReader.kt, ScanText.kt, ZIP excerpts. Full multi-file + provenance + image understanding partial |
 | 07 | Personal memory | 🟡 | PersonalContext.kt, projectBriefs. No semantic searchable durable memory with forget/export |
@@ -25,6 +25,6 @@ Legend: ✅ Implemented & tested paths exist · 🟡 Partial · ❌ Missing / la
 | 15 | Advanced agents | 🟡 | AgentStudio.kt sequential local. No multi-model, tools, verification, swarm |
 | 16 | Extension ecosystem | ❌ | Labs safe recipes only. No signed packs, rollback, marketplace |
 
-**Verified evidence:** planning/VERIFICATION.md (CI run 52241865152). Physical device, paid providers, permanent key still open.
+**Verified evidence:** planning/VERIFICATION.md (CI run 52241865152). Physical device available (OnePlus 15). Paid providers and permanent key still open.
 
-**Safe next slices:** see planning/NEXT-SLICES.md. Current branch adds migration guidance, feature matrix, connector design, and next-slice plan. No functional code changes yet.
+**Progress on branch:** migration docs, feature matrix, connector design, next slices, Connectors.kt scaffold. GitHub connector remains fully functional.
