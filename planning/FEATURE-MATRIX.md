@@ -8,9 +8,9 @@ Legend: ✅ Implemented & tested paths exist · 🟡 Partial · ❌ Missing / la
 
 | # | Directive area | Status | Source / notes |
 |---|----------------|--------|----------------|
-| 01 | Permanent install & updates | 🟡 / 🚫 | Signing path ready (owner env). Candidate package separate. Backup = chats+notes. See planning/MIGRATION.md |
-| 02 | Universal connector ecosystem | 🟡 | GitHubAccounts.kt (read-only). No marketplace, MCP, OAuth Drive/Gmail/Calendar, tool-to-model routing |
-| 03 | Live intelligence & routing | 🟡 | Lookup.kt (weather), ModelMarket.kt, free-only. No in-chat citations, sports/news, auto-router |
+| 01 | Permanent install & updates | 🟡 / 🚫 | Signing path ready (owner env). Candidate package separate. Backup = chats+notes. See planning/MIGRATION.md and NEXT-SLICES.md |
+| 02 | Universal connector ecosystem | 🟡 | GitHubAccounts.kt (read-only). Design in planning/CONNECTOR-DESIGN.md. No marketplace, MCP, OAuth yet |
+| 03 | Live intelligence & routing | 🟡 | Lookup.kt (weather), ModelMarket.kt, free-only. Scaffolding planned. No in-chat citations yet |
 | 04 | Advanced voice | ✅ / 🟡 | NeuralVoice.kt, VoiceController, single waveform, hands-free. Missing barge-in, continuous interruption |
 | 05 | Interface refinement | ✅ / 🟡 | Design.kt, FloatingDock.kt, gestures, themes, settings search. Full Claude-style polish + initial animated setup still open |
 | 06 | Universal files | 🟡 | AnyFile.kt, PdfReader.kt, ScanText.kt, ZIP excerpts. Full multi-file + provenance + image understanding partial |
@@ -27,4 +27,4 @@ Legend: ✅ Implemented & tested paths exist · 🟡 Partial · ❌ Missing / la
 
 **Verified evidence:** planning/VERIFICATION.md (CI run 52241865152). Physical device, paid providers, permanent key still open.
 
-**Safe next slices on this branch:** expanded versioned backup (v2), migration UI warnings, connector registry scaffolding (no OAuth), live-search citation stubs.
+**Safe next slices:** see planning/NEXT-SLICES.md. Current branch adds migration guidance, feature matrix, connector design, and next-slice plan. No functional code changes yet.
