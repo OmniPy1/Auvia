@@ -20,6 +20,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 // Keep the original hit bounds and semantics. Animate the content instead of drawing
 // a rectangular Material ripple over text or across a section.
@@ -53,40 +57,80 @@ internal fun Modifier.softSwitch(value: Boolean, onValueChange: (Boolean) -> Uni
 
 @Composable
 internal fun SectionTabs(labels: List<String>, selected: Int, enabled: Boolean = true, select: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        labels.forEachIndexed { i, label ->
-            val active = i == selected
-            Box(Modifier.heightIn(min = 48.dp).softChoice(active, Role.Tab, enabled) { select(i) }
-                .padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
-                Text(label, style = MaterialTheme.typography.titleSmall,
-                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
+    // Measure the bold state for every tab so selecting a new one never shifts the row.
+    // Pair or regroup labels at large font scales instead of clipping the last destination.
+    val measurer = rememberTextMeasurer()
+    val type = MaterialTheme.typography
+    val density = LocalDensity.current
+    BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
+        val room = constraints.maxWidth
+        val minWidth = with(density) { 48.dp.roundToPx() }
+        val padding = with(density) { 8.dp.roundToPx() }
+        fun widths(style: androidx.compose.ui.text.TextStyle) = labels.map { label ->
+            val width = measurer.measure(label, style.copy(fontWeight = FontWeight.Bold), maxLines = 1).size.width
+            maxOf(minWidth, width + padding)
+        }
+        val primary = widths(type.titleSmall)
+        val style = if (primary.sum() <= room) type.titleSmall else type.labelLarge
+        val sizes = if (primary.sum() <= room) primary else widths(style)
+        val count = (labels.size downTo 1).first { n ->
+            n == 1 || (labels.size % n == 0 && sizes.chunked(n).all { it.sum() <= room })
+        }.let { n ->
+            if (n == 1 && labels.size == 3 && sizes.take(2).sum() <= room) 2 else n
+        }
+        val limit = if (constraints.hasBoundedHeight) (maxHeight * .4f).coerceIn(48.dp, 156.dp) else 156.dp
+        Column(Modifier.fillMaxWidth().heightIn(max = limit).verticalScroll(rememberScrollState())) {
+            labels.indices.chunked(count).forEach { row ->
+                Row(Modifier.fillMaxWidth()) {
+                    row.forEach { i ->
+                        val active = i == selected
+                        Box(Modifier.weight(sizes[i].toFloat()).heightIn(min = 48.dp)
+                            .softChoice(active, Role.Tab, enabled) { select(i) },
+                            contentAlignment = Alignment.Center) {
+                            Text(labels[i], style = style, textAlign = TextAlign.Center,
+                                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
+                        }
+                    }
+                }
             }
         }
     }
 }
+
+private val LocalCloseSheet = staticCompositionLocalOf<((() -> Unit) -> Unit)?> { null }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AuviaSheet(onDismissRequest: () -> Unit, allowClose: Boolean = true,
                         content: @Composable ColumnScope.() -> Unit) {
     val canClose by rememberUpdatedState(allowClose)
-    ModalBottomSheet(onDismissRequest = onDismissRequest,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true,
-            confirmValueChange = { it != SheetValue.Hidden || canClose }),
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true,
+        confirmValueChange = { it != SheetValue.Hidden || canClose })
+    val scope = rememberCoroutineScope()
+    val hide: (() -> Unit) -> Unit = { close ->
+        scope.launch {
+            if (canClose) state.hide()
+            if (canClose && !state.isVisible) close()
+        }
+    }
+    ModalBottomSheet(onDismissRequest = onDismissRequest, sheetState = state,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 0.dp,
         dragHandle = null) {
-        Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+        CompositionLocalProvider(LocalCloseSheet provides hide) {
+            Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+        }
     }
 }
 
 @Composable
-internal fun SheetHeader(close: () -> Unit, description: String = "Close", enabled: Boolean = true,
+internal fun SheetHeader(close: () -> Unit, description: String = "Close", enabled: Boolean = true, animateClose: Boolean = true,
                          title: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = close, enabled = enabled) { Icon(Icons.Rounded.Close, description) }
+        val hide = LocalCloseSheet.current.takeIf { animateClose }
+        IconButton(onClick = { if (hide == null) close() else hide(close) }, enabled = enabled) { Icon(Icons.Rounded.Close, description) }
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             ProvideTextStyle(MaterialTheme.typography.titleMedium.copy(textAlign = TextAlign.Center,
                 fontWeight = FontWeight.SemiBold), title)
@@ -102,7 +146,7 @@ internal fun ActionSheet(onDismissRequest: () -> Unit, title: @Composable () -> 
                          dismissButton: (@Composable () -> Unit)? = null,
                          scrollBody: Boolean = false, allowClose: Boolean = true) {
     AuviaSheet(onDismissRequest, allowClose) {
-        SheetHeader(onDismissRequest, enabled = allowClose, title = title)
+        SheetHeader(onDismissRequest, enabled = allowClose, animateClose = false, title = title)
         val scroll = if (scrollBody) Modifier.verticalScroll(rememberScrollState()) else Modifier
         Column(Modifier.weight(1f, fill = false).fillMaxWidth().then(scroll)) {
             ProvideTextStyle(MaterialTheme.typography.bodyMedium, text)

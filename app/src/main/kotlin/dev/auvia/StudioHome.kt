@@ -56,15 +56,6 @@ internal fun StudioHome(vm: AuviaModel, list: LazyListState, go: (Place) -> Unit
         LazyColumn(modifier = Modifier.enterPage(group), state = position, verticalArrangement = Arrangement.spacedBy(vm.state.dock.gap.dp),
             contentPadding = PaddingValues(top = 6.dp, bottom = 22.dp)) {
             item {
-                Text(when (group) {
-                    Section.PERSONAL -> "Preferences"
-                    Section.WORK -> "Conversations and activity"
-                    Section.AI -> "Intelligence"
-                    Section.SYSTEM -> "Connections and data"
-                }, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = .76f))
-            }
-            item {
                 Surface(shape = MaterialTheme.shapes.large,
                     border = if (vm.state.appearance.highContrast) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
                     color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = vm.state.appearance.alpha)) {

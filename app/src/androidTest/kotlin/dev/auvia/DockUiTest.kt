@@ -62,6 +62,13 @@ class DockUiTest {
             assertEquals(name.right, brief.right)
             ui.onNodeWithContentDescription("All tools and settings").performClick()
             ui.onNodeWithText("Appearance Studio").assertExists()
+            val search = ui.onNodeWithTag("settings-search").fetchSemanticsNode().boundsInRoot
+            for (label in listOf("Personal", "Workspace", "AI tools", "System")) {
+                val node = ui.onNodeWithText(label).assertIsDisplayed()
+                val rect = node.fetchSemanticsNode().boundsInRoot
+                assertTrue("Clipped " + label, rect.left >= search.left - 1 && rect.right <= search.right + 1)
+                assertTrue(node.getUnclippedBoundsInRoot().width.value >= 47f)
+            }
             ui.onNodeWithText("AI tools").performScrollTo().performClick()
             ui.onNodeWithTag("open-MODELS").performClick()
             ui.onNodeWithText("Check availability").assertExists()
