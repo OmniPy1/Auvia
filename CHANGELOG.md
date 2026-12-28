@@ -1,5 +1,17 @@
 # Change history
 
+## 2026-12-28 · 0.12.0 private candidate
+
+Settings includes a Connectors directory. GitHub still uses the device-keystore connection. Open-Meteo and the device clock are available without an account. Drive, Gmail and Calendar stay not connected: this build has no OAuth client and does not pretend otherwise.
+
+Personal memory can store 24 individual facts. A fact can be left out of new prompts or deleted without erasing the summary. Facts are added only to regular on-device chats, and only while saved memory is on.
+
+Encrypted export writes an AUVIA-PACK-2 file when memory, project instructions or local skills exist. Older AUVIA-TEXT-1 files still open. API keys, GitHub tokens and server addresses are not written. Import keeps memory and instructions already on the device.
+
+Short clock, weather and web questions show which path they will take before they are sent. Other questions still use the selected model. No price is estimated.
+
+The private candidate package remains `dev.auvia.candidate12`. A durable owner signing key and registered Google OAuth clients are still required before those parts can work. See [verification](planning/VERIFICATION.md).
+
 ## 2026-12-28 · 0.11.0 private candidate
 
 Redesigned the chat header, drawer, expanding composer, grouped settings, search fields and tab bar. Added drag previews, page swipes, optional haptics, startup destination, full-screen chat, conversation outline and editable answer copies. Added a foreground voice session, partial recovery, a voice carousel and transcript controls. Added model favorites, free-only controls, paid web search review, phone time, project instructions, Android action drafts, archive search and PDF batches. See [usage and limits](PREVIEW.md) and [verification](planning/VERIFICATION.md).

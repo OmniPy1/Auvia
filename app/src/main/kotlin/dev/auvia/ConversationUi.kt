@@ -184,6 +184,13 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
                 if (vm.localOnly && !vm.temporary && vm.state.useSummary && vm.draft.isNotBlank()) {
                     TextButton(onClick = { go(Place.MEMORY) }) { Text("Personal memory on") }
                 }
+                if (vm.attachment == null && vm.draft.isNotBlank() && vm.draft.length <= 512) {
+                    val path = previewPath(vm.draft, vm.localOnly, vm.state.provider)
+                    if (path.path != TurnPath.MODEL) {
+                        Text(path.title + " · " + path.detail, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary)
+                    }
+                }
                 if (vm.chat.turns.isNotEmpty() && vm.draft.isNotBlank()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(vm.useHistory, { vm.useHistory = it }, enabled = canEdit)

@@ -48,6 +48,7 @@ internal fun CommandCenter(vm: AuviaModel, list: LazyListState, go: (Place) -> U
                 Text("Now", style = MaterialTheme.typography.titleLarge)
                 Text(now, color = MaterialTheme.colorScheme.primary)
                 Text(selected)
+                Text(previewPath("", state.localOnly, state.provider).detail, style = MaterialTheme.typography.bodySmall)
                 if (vm.busy || vm.voice.running)
                     Button(onClick = vm::stop) { Text("Stop current task") }
                 if (vm.teamBusy || vm.findings.isNotEmpty()) TeamResults(vm)
@@ -73,7 +74,7 @@ internal fun CommandCenter(vm: AuviaModel, list: LazyListState, go: (Place) -> U
                 Text(if (!state.useSummary) "Memory off" else if (!vm.localOnly || vm.temporary)
                     "Personal memory paused" else "Personal memory enabled on device")
                 Text(if (state.voice.readReplies) "Regular replies may play aloud" else "Automatic playback off")
-                listOf(Place.MEMORY, Place.GITHUB, Place.BACKUPS, Place.DEVICE).forEach { p -> ToolLine(p) { go(p) } }
+                listOf(Place.MEMORY, Place.CONNECTORS, Place.GITHUB, Place.BACKUPS, Place.DEVICE).forEach { p -> ToolLine(p) { go(p) } }
             }
         }
         item {

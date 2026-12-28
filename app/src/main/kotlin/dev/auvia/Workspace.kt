@@ -29,12 +29,14 @@ data class Workspace(
     val freeOnly: Boolean = false,
     val favorites: List<String> = emptyList(),
     val projectBriefs: Map<String,String> = emptyMap(),
-    val styles: Map<String,String> = emptyMap()
+    val styles: Map<String,String> = emptyMap(),
+    val facts: List<MemoryFact> = emptyList()
 ) {
     val persona get() = personas.firstOrNull { it.name == chosen }
-    fun encode(): String = JSONObject().put("version", 7).put("styles",JSONObject(styles)).put("provider",provider.name).put("dock", dock.encode())
+    fun encode(): String = JSONObject().put("version", 8).put("styles",JSONObject(styles)).put("provider",provider.name).put("dock", dock.encode())
         .put("freeOnly",freeOnly).put("favorites",JSONArray(favorites)).put("briefs",JSONObject(projectBriefs))
         .put("summary",summary).put("useSummary",useSummary)
+        .put("facts", JSONArray().apply { facts.forEach { put(JSONArray(listOf(it.id, it.text, it.enabled))) } })
         .put("chats", JSONArray().apply {
             chats.forEach { c ->
                 put(JSONObject().put("id", c.id).put("title", c.title).put("folder", c.folder)
@@ -57,7 +59,7 @@ data class Workspace(
         fun decode(data: String): Workspace {
             val json = JSONObject(data)
             val version = json.getInt("version")
-            require(version in 1..7)
+            require(version in 1..8)
             fun strings(name: String) = json.getJSONArray(name).let { a -> List(a.length()) { a.getString(it) } }
             fun turn(a: JSONArray) = Turn(a.getString(0), a.getString(1), a.getString(2), a.optLong(3), a.optLong(4))
             val common = Workspace(notes = strings("notes"),
@@ -109,6 +111,14 @@ data class Workspace(
                 }.orEmpty(),
                 summary = if (version >= 5) json.getString("summary").also { require(it.length <= 1500) } else "",
                 useSummary = version >= 5 && json.opt("useSummary") == true,
+                facts = if (version < 8) emptyList() else json.getJSONArray("facts").let { rows ->
+                    require(rows.length() <= 24)
+                    List(rows.length()) { i ->
+                        val row = rows.getJSONArray(i)
+                        require(row.length() == 3)
+                        MemoryFact(row.getString(0), row.getString(1), row.getBoolean(2))
+                    }.also { decoded -> require(decoded.map { it.id }.distinct().size == decoded.size) }
+                },
                 dock = if (version >= 4) DockPrefs.decode(json.optJSONObject("dock")) else DockPrefs(),
                 recipes = List(recipes.length()) { i -> SkillRecipe.decode(recipes.getJSONObject(i)) })
         }
