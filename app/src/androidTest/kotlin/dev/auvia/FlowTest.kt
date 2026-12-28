@@ -13,7 +13,7 @@ class FlowTest {
     @Test fun persistedDraftAndTemporaryChatAreSeparated() {
         lateinit var vm: AuviaModel
         ui.activityRule.scenario.onActivity { vm = ViewModelProvider(it)[AuviaModel::class.java] }
-        ui.waitUntil(15000) { vm.loaded }
+        ui.waitUntil(15000) { vm.loaded && !vm.keyBusy }
         val original = ui.runOnIdle { vm.state }
         val store = WorkspaceStore(ui.activity.application)
         try {
@@ -29,6 +29,9 @@ class FlowTest {
                 vm.open(privateChat = true)
                 vm.draft = "Not for storage"
                 vm.setLocal(false)
+                // This test exercises a keyless review only. Online now defaults to a key-required service.
+                vm.switchProtocol(Route.OLLAMA)
+                assertEquals(Route.OLLAMA, vm.state.provider)
                 vm.changeOrigin("https://example.org")
                 vm.model = "example"
                 vm.prepare()
