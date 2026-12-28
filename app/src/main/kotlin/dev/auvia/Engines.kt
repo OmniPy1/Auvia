@@ -76,6 +76,17 @@ class Engines(private val app: android.content.Context) {
         }
     }
 
+    internal suspend fun search(question: String, offer: Offer, key: String): WebAnswer {
+        require(validRouterKey(key))
+        val body = searchBody(question, offer).toRequestBody("application/json".toMediaType())
+        val request = okhttp3.Request.Builder().url(ROUTER_HOST + Route.ROUTER.chatPath)
+            .header("Authorization", "Bearer " + key).post(body).build()
+        return exchange(request) { source ->
+            require(!source.request(1024L * 1024 + 1))
+            parseWebAnswer(source.readUtf8())
+        }
+    }
+
     internal suspend fun verifyKey(key: String) {
         require(validRouterKey(key))
         val request = okhttp3.Request.Builder().url(ROUTER_HOST + "/api/v1/key")

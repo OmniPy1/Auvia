@@ -56,6 +56,10 @@ private fun WorkspaceScreen(vm: AuviaModel) {
     val state = vm.state
     var page by rememberSaveable { mutableStateOf(Place.CHAT) }
     var fromStudio by rememberSaveable { mutableStateOf(false) }
+    var travel by remember { mutableIntStateOf(0) }
+    var searching by rememberSaveable(vm.chat.id) { mutableStateOf(false) }
+    var searchDrawer by rememberSaveable { mutableStateOf(false) }
+    var hover by remember { mutableStateOf<Shortcut?>(null) }
     val focus = LocalFocusManager.current
     val panels = rememberSaveableStateHolder()
     val chatList = rememberLazyListState()
@@ -64,7 +68,15 @@ private fun WorkspaceScreen(vm: AuviaModel) {
     fun open(next: Place, nested: Boolean = false) {
         focus.clearFocus()
         fromStudio = nested && next != Place.CHAT
+        val tabs = state.dock.tabs.map { it.place }
+        travel = if (page in tabs && next in tabs) tabs.indexOf(next).compareTo(tabs.indexOf(page)) else 0
         page = next
+    }
+    fun drawer(search: Boolean) {
+        if (!vm.loaded || vm.busy || vm.importing) return
+        focus.clearFocus()
+        searchDrawer = search
+        library = true
     }
     fun returnToDraft() {
         open(Place.CHAT)
@@ -81,37 +93,22 @@ private fun WorkspaceScreen(vm: AuviaModel) {
                     LocalDensity.current.fontScale * state.appearance.typePercent > 125f
                 Row(Modifier.fillMaxSize()) {
                     if (wide && vm.loaded) Box(Modifier.align(Alignment.CenterVertically)) {
-                        FloatingDock(true, page, state.dock) { open(it) }
+                        FloatingDock(true, page, state.dock, onHover = { hover = it }) { open(it) }
                     }
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Column(Modifier.weight(1f).widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = state.dock.margin.dp)) {
-                            Row(Modifier.fillMaxWidth().padding(vertical = if (compact) 0.dp else 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                if (page != Place.CHAT) IconButton(onClick = { open(if (fromStudio) Place.STUDIO else Place.CHAT) }) {
-                                    Icon(Icons.Rounded.ArrowBack, "Back")
-                                } else IconButton(onClick = { library = true }, enabled = vm.loaded && !vm.busy && !vm.importing) {
-                                    Icon(Icons.Rounded.Menu, "Conversations")
-                                }
-                                if (page == Place.CHAT) Text(
-                                    if (vm.temporary) "Temporary" else state.persona?.name ?: "Auvia",
-                                    Modifier.weight(1f).padding(start = 6.dp), maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge,
-                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Serif)
-                                else Text(if (page == Place.STUDIO) "Settings" else page.title,
-                                    Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                    style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.SemiBold)
-                                if (vm.busy && page != Place.CHAT) IconButton(onClick = vm::stop) { Icon(Icons.Rounded.Stop, "Stop request") }
-                                if (page == Place.CHAT && !compact && !vm.busy && !vm.temporary) {
-                                    IconButton(enabled = vm.loaded && !vm.importing, onClick = { vm.open(); returnToDraft() }) {
-                                        Icon(Icons.Rounded.Edit, "Start new chat")
+                        Column(Modifier.weight(1f).widthIn(max = 760.dp).fillMaxWidth()) {
+                            WorkspaceHeader(vm, page, compact, back = { open(if (fromStudio) Place.STUDIO else Place.CHAT) },
+                                library = { drawer(it) }, open = { open(it) }, find = {
+                                    searching = true
+                                    scope.launch { chatList.scrollToItem(0) }
+                                }, jump = { index ->
+                                    searching = false
+                                    vm.finding = ""
+                                    scope.launch {
+                                        withFrameNanos { }
+                                        chatList.scrollToItem(index.coerceIn(0, vm.chat.turns.size))
                                     }
-                                }
-                                if (page != Place.STUDIO) IconButton(enabled = vm.loaded, onClick = { open(Place.STUDIO) }) {
-                                    Icon(Icons.Rounded.Settings, "All tools and settings")
-                                }
-                                if (page == Place.CHAT || page == Place.STUDIO) ProfileMenu(vm) { open(it) }
-                            }
+                                })
                             Column(Modifier.heightIn(max = this@BoxWithConstraints.maxHeight * .24f)
                                 .verticalScroll(rememberScrollState())) {
                                 if (vm.storage.isNotEmpty() && vm.storage != "Saving locally…") {
@@ -123,11 +120,13 @@ private fun WorkspaceScreen(vm: AuviaModel) {
                                 }
                                 VoiceStatus(vm)
                             }
-                            if (vm.loaded) panels.SaveableStateProvider(page.name) {
-                                Column(Modifier.fillMaxSize().enterPage(page)) {
+                            if (vm.loaded) PageSurface(page, state.dock, hover, !keyboard && !library && !vm.voice.running,
+                                open = { open(it) }, drawer = { drawer(false) }) {
+                                panels.SaveableStateProvider(page.name) {
+                                Column(Modifier.fillMaxSize().enterPage(page, travel = travel)) {
                                 val list = rememberLazyListState()
                                 when (page) {
-                                    Place.CHAT -> Chat(vm, chatList) { open(it) }
+                                    Place.CHAT -> Chat(vm, chatList, searching, { searching = it }) { open(it) }
                                     Place.PROJECTS -> ProjectHub(vm) { returnToDraft() }
                                     Place.WORKFLOWS -> WorkflowStudio(vm)
                                     Place.TOOLS -> Workbenches(vm) { returnToDraft() }
@@ -141,11 +140,12 @@ private fun WorkspaceScreen(vm: AuviaModel) {
                                 }
                             }
                         }
-                        if (!wide && !keyboard && vm.loaded) FloatingDock(false, page, state.dock) { open(it) }
+                        }
+                        if (!wide && !keyboard && vm.loaded) FloatingDock(false, page, state.dock, onHover = { hover = it }) { open(it) }
                     }
                 }
             }
-            if (library) ConversationLibrary(vm, close = { library = false }, go = { library = false; open(it) }) {
+            if (library) ConversationLibrary(vm, searchOnOpen = searchDrawer, close = { library = false }, go = { library = false; open(it) }) {
                 library = false
                 returnToDraft()
             }
@@ -186,7 +186,7 @@ private fun Title(text: String) = Text(text, style = MaterialTheme.typography.he
     fontWeight = FontWeight.Medium)
 
 @Composable
-private fun Chat(vm: AuviaModel, list: LazyListState, go: (Place) -> Unit) {
+private fun Chat(vm: AuviaModel, list: LazyListState, search: Boolean, setSearch: (Boolean) -> Unit, go: (Place) -> Unit) {
     val chat = vm.chat
     val turns = chat.turns
     val scope = rememberCoroutineScope()
@@ -198,7 +198,7 @@ private fun Chat(vm: AuviaModel, list: LazyListState, go: (Place) -> Unit) {
                 if (turns.isEmpty() && !vm.busy && vm.partial.isBlank()) {
                     Welcome(vm, go)
                 } else {
-                    ConversationFeed(vm, list) { top() }
+                    ConversationFeed(vm, list, search, setSearch) { top() }
                 }
             }
             Column(Modifier.fillMaxWidth().heightIn(max = (available * .6f).coerceAtLeast(96.dp))
@@ -210,11 +210,11 @@ private fun Chat(vm: AuviaModel, list: LazyListState, go: (Place) -> Unit) {
 }
 
 @Composable
-private fun ConversationFeed(vm: AuviaModel, list: LazyListState, top: () -> Unit) {
+private fun ConversationFeed(vm: AuviaModel, list: LazyListState, search: Boolean, setSearch: (Boolean) -> Unit, top: () -> Unit) {
     val chat = vm.chat
     val turns = chat.turns
     var options by rememberSaveable(chat.id) { mutableStateOf<Int?>(null) }
-    var search by rememberSaveable(chat.id) { mutableStateOf(false) }
+
     options?.let { index ->
         turns.getOrNull(index)?.let { turn ->
             AuviaSheet({ options = null }) {
@@ -233,7 +233,7 @@ private fun ConversationFeed(vm: AuviaModel, list: LazyListState, top: () -> Uni
                     }
                     ShareResponse(turn.answer)
                     HorizontalDivider()
-                    SheetAction("Search this chat", Icons.Rounded.Search) { options = null; search = true; top() }
+                    SheetAction("Search this chat", Icons.Rounded.Search) { options = null; setSearch(true); top() }
                     ExportChat(vm)
                     SheetAction("Forget turn", Icons.Rounded.Delete, !vm.busy) { options = null; vm.forgetTurn(index) }
                     if (turn.milliseconds > 0) Text("First text " + turn.firstTextMs + " ms  ·  Total " + turn.milliseconds + " ms",
@@ -255,21 +255,24 @@ private fun ConversationFeed(vm: AuviaModel, list: LazyListState, top: () -> Uni
             }
         }
         if (turns.isNotEmpty() && (search || vm.finding.isNotEmpty())) item(key = "search") {
-            OutlinedTextField(vm.finding, { vm.finding = it.take(150) }, Modifier.fillMaxWidth(),
-                shape = fieldShape(), label = { Text("Search this chat") }, singleLine = true, trailingIcon = {
-                    IconButton(onClick = { search = false; vm.finding = "" }) { Icon(Icons.Rounded.Close, "Close search") }
-                })
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SearchPill(vm.finding, { vm.finding = it.take(150) }, "Search this chat", Modifier.weight(1f), autoFocus = true)
+                TextButton(onClick = { setSearch(false); vm.finding = "" }) { Text("Done") }
+            }
+            if (vm.finding.isNotEmpty()) Text(turns.count {
+                it.question.contains(vm.finding, true) || it.answer.contains(vm.finding, true)
+            }.toString() + " matching turns", style = MaterialTheme.typography.labelMedium)
         }
         itemsIndexed(turns.asReversed(), key = { index, _ -> chat.id + ":" + (turns.lastIndex - index) }) { position, turn ->
             val index = turns.lastIndex - position
             if (turn.question.contains(vm.finding, true) || turn.answer.contains(vm.finding, true)) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Surface(Modifier.align(Alignment.End).fillMaxWidth(.89f), shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                        SelectionContainer { Text(turn.question, Modifier.padding(16.dp)) }
+                    Surface(Modifier.align(Alignment.End).wrapContentWidth(Alignment.End), shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.secondaryContainer) {
+                        SelectionContainer { Text(turn.question, Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) }
                     }
                     Text(turn.via, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                    ResponseText(turn.answer)
+                    AnswerWithSources(turn)
                     Row {
                         IconButton(onClick = { vm.read(turn.answer) }) { Icon(Icons.Rounded.VolumeUp, "Read aloud") }
                         IconButton(onClick = { options = index }) { Icon(Icons.Rounded.MoreHoriz, "Response actions") }
@@ -332,7 +335,7 @@ private fun Notes(vm: AuviaModel, list: LazyListState, openChat: () -> Unit) {
             }
         }
         if (notes.isNotEmpty()) item {
-            OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), shape = fieldShape(), label = { Text("Search notes") })
+            SearchPill(search, { search = it.take(160) }, "Search notes")
         }
         itemsIndexed(notes) { i, note ->
             if (note.contains(search, ignoreCase = true)) AuviaPanel {
@@ -379,12 +382,11 @@ private fun ToolScreen(vm: AuviaModel, list: LazyListState, page: Place, go: (Pl
     LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(vm.state.dock.gap.dp),
         contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp)) {
         item {
-            AuviaPanel {
+            if (page == Place.VOICE) VoiceControls(vm) else AuviaPanel {
                 when (page) {
                     Place.MODELS -> ModelControls(vm, { go(Place.VOICE) }) { go(Place.CHAT) }
                     Place.MEMORY -> PersonalContext(vm, go)
                     Place.IDENTITY -> IdentityControls(vm)
-                    Place.VOICE -> VoiceControls(vm)
                     Place.AGENTS -> AgentStudio(vm)
                     Place.LABS -> LabsControls(vm)
                     Place.GITHUB -> GitHubControls(vm)

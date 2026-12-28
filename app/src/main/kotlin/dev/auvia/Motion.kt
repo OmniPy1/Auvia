@@ -21,7 +21,7 @@ internal fun readingStyle() = MaterialTheme.typography.bodyLarge.let {
 
 // Animate the incoming layer only. A second composition would own duplicate effects and launchers.
 @Composable
-internal fun Modifier.enterPage(destination: Any, drawer: Boolean = false): Modifier {
+internal fun Modifier.enterPage(destination: Any, drawer: Boolean = false, travel: Int = 0): Modifier {
     val ms = LocalStyle.current.transitionMs
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
     val progress = remember(destination) { Animatable(if (ms == 0) 1f else 0f) }
@@ -33,6 +33,11 @@ internal fun Modifier.enterPage(destination: Any, drawer: Boolean = false): Modi
         val remaining = 1f - progress.value
         alpha = 1f - remaining * .42f
         if (drawer) translationX = -direction * size.width * remaining
-        else translationY = 10.dp.toPx() * remaining
+        else {
+            if (travel == 0) translationY = 9.dp.toPx() * remaining
+            else translationX = direction * travel * minOf(56.dp.toPx(), size.width * .14f) * remaining
+            scaleX = 1f - .012f * remaining
+            scaleY = scaleX
+        }
     }
 }

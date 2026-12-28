@@ -5,7 +5,7 @@ import java.util.Locale
 import java.security.MessageDigest
 
 enum class VoiceLook(val title: String) {
-    RIBBON("Silk"), HALO("Orbit"), BARS("Chimes")
+    RIBBON("Silk"), HALO("Orbit"), BARS("Chimes"), PULSE("Pulse")
 }
 
 // Recognition services use different scales. This only controls a visual, never a recording decision.
@@ -39,12 +39,19 @@ data class VoicePrefs(
     val showVisual: Boolean = true,
     val look: VoiceLook = VoiceLook.RIBBON,
     val modelVoices: Map<String, VoiceOutput> = emptyMap(),
-    val longPauses: Boolean = false
+    val longPauses: Boolean = false,
+    val autoStop: Boolean = false,
+    val liveTranscript: Boolean = true,
+    val soundEffects: Boolean = false
 ) {
     init {
         require(speed in 50..200 && pitch in 70..130)
         require(inputTag.isEmpty() || Locale.forLanguageTag(inputTag).language.isNotEmpty())
     }
+
+    internal fun previewOutput(id: String): VoicePrefs =
+        if (id.startsWith("supertonic:")) copy(voiceName = id, pitch = 100, speed = speed.coerceIn(70, 160))
+        else copy(voiceName = id)
 
     internal fun forModel(key: String?): VoicePrefs {
         val selected = key?.let { modelVoices[it] } ?: return this
@@ -60,7 +67,8 @@ data class VoicePrefs(
         .put("speed", speed).put("pitch", pitch)
         .put("readReplies", readReplies).put("visual", showVisual).put("look", look.name)
 
-        .put("longPauses", longPauses)
+        .put("longPauses", longPauses).put("autoStop", autoStop)
+        .put("liveTranscript", liveTranscript).put("soundEffects", soundEffects)
         .put("byModel", JSONObject().also { map ->
             modelVoices.forEach { (key, v) ->
                 map.put(key, JSONObject().put("voice", v.id).put("speed", v.speed).put("pitch", v.pitch))
@@ -78,7 +86,10 @@ data class VoicePrefs(
                     val item = map.getJSONObject(key)
                     VoiceOutput(item.getString("voice"), item.getInt("speed"), item.getInt("pitch"))
                 }
-            }.orEmpty(), json.optBoolean("longPauses", false)
+            }.orEmpty(), json.optBoolean("longPauses", false),
+            autoStop = json.opt("autoStop") == true,
+            liveTranscript = json.optBoolean("liveTranscript", true),
+            soundEffects = json.opt("soundEffects") == true
         )
     }
 }

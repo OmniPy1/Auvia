@@ -2,7 +2,10 @@ package dev.auvia
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -12,7 +15,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -24,17 +26,18 @@ internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modi
     val ready = !vm.busy && vm.loaded && !vm.listing && !vm.importing
     val current = if (vm.localOnly) vm.localName else vm.offers.find { it.id == vm.model }?.name
         ?: vm.model.ifBlank { vm.state.provider.label }
-    Box(modifier) {
-        Row(Modifier.heightIn(min = 48.dp).softTap(enabled = ready) { open = true },
-            verticalAlignment = Alignment.CenterVertically) {
-            Text(current, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-                overflow = TextOverflow.Ellipsis)
-            Icon(Icons.Rounded.ExpandMore, "Choose model")
+    Box(modifier.size(48.dp).semantics { stateDescription = current }
+        .softTap(enabled = ready) { open = true }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(40.dp).background(MaterialTheme.colorScheme.onSurface.copy(alpha = .075f), CircleShape),
+            contentAlignment = Alignment.Center) {
+            Icon(if (vm.localOnly) Icons.Rounded.Layers else Icons.Rounded.CloudQueue,
+                "Choose model", tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (ready) .84f else .44f))
         }
     }
     if (open) AuviaSheet({ open = false }) {
-        SheetHeader({ open = false }, "Close model picker") { Text("Model") }
+        SheetHeader({ open = false }, "Close model picker") {
+            Text(current, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
             Text("On this phone", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             ModelChoice("Download or import", "Free offline models · No account or key", false, ready) {
@@ -91,7 +94,7 @@ private fun ModelChoice(name: String, info: String, chosen: Boolean, enabled: Bo
 internal fun Welcome(vm: AuviaModel, go: (Place) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val greeting = vm.state.persona?.greeting?.takeIf { it.isNotBlank() }
-        ?: vm.profile.name.takeIf { it.isNotBlank() }?.let { "Hello, " + it.substringBefore(' ') }
+        ?: vm.profile.name.trim().takeIf { it.isNotBlank() }?.let { "Warm wishes, " + it }
         ?: "What’s on your mind?"
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -101,28 +104,37 @@ internal fun Welcome(vm: AuviaModel, go: (Place) -> Unit) {
             if (ms == 0) bloom.snapTo(1f)
             else bloom.animateTo(1f, androidx.compose.animation.core.tween(ms * 2))
         }
-        Canvas(Modifier.size(48.dp)) {
+        val defaultInk = LocalStyle.current.finish == Finish.MIDNIGHT &&
+            vm.state.palette == Finish.MIDNIGHT.tint && !LocalStyle.current.highContrast
+        Canvas(Modifier.size(48.dp).graphicsLayer { alpha = bloom.value }) {
             val r = size.minDimension / 2
             val t = bloom.value
-            val ink = colors.primary
+            val ink = if (defaultInk) Color(0xFFD97D5D) else colors.primary
             repeat(14) { i ->
                 rotate(i * 360f / 14f - 24f * (1f - t)) {
-                    val reach = if (i % 2 == 0) .92f else .66f
-                    drawLine(ink, center - Offset(0f, .25f * r),
-                        center - Offset(0f, reach * r * (.63f + .37f * t)), r * .135f, StrokeCap.Round)
+                    val reach = .94f - ((i * 11) % 7) * .033f
+                    drawLine(ink, center,
+                        center - Offset(0f, reach * r * (.63f + .37f * t)), r * .145f, StrokeCap.Round)
                 }
             }
         }
-        Spacer(Modifier.height(18.dp))
-        Text(greeting, fontFamily = androidx.compose.ui.text.font.FontFamily.Serif, style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(12.dp))
+        Text(greeting, Modifier.padding(horizontal = 18.dp).graphicsLayer {
+            val t = bloom.value
+            alpha = t
+            translationY = (1f - t) * 8.dp.toPx()
+        }, fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+            style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(28.dp))
         var ideas by remember { mutableStateOf(false) }
         if (vm.draft.isBlank()) {
             Box {
-                TextButton(onClick = { ideas = true }, colors = ButtonDefaults.textButtonColors(contentColor = colors.onSurfaceVariant)) {
+                Row(Modifier.heightIn(min = 48.dp).softTap { ideas = true }
+                    .padding(vertical = 4.dp).background(colors.onSurface.copy(alpha = .075f), CircleShape)
+                    .padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Give me ideas")
+                    Text("Give me ideas", style = MaterialTheme.typography.labelLarge)
                 }
                 DropdownMenu(ideas, { ideas = false }) {
                     listOf("Plan my week" to "Help me plan this week. My priorities are ",

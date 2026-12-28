@@ -2,6 +2,7 @@ package dev.auvia
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.*
 import androidx.compose.foundation.layout.*
@@ -33,13 +34,13 @@ private fun Modifier.touchFeedback(action: (MutableInteractionSource) -> Modifie
     val focused by source.collectIsFocusedAsState()
     val ms = LocalStyle.current.transitionMs
     val amount by animateFloatAsState(if (pressed) 1f else 0f,
-        tween(if (pressed) ms / 3 else ms), label = "Press")
+        tween(if (pressed) ms / 3 else ms, easing = LinearOutSlowInEasing), label = "Press")
     val focus = if (focused) Modifier.border(2.dp, MaterialTheme.colorScheme.primary,
         MaterialTheme.shapes.medium) else Modifier
     this.then(focus).then(action(source)).graphicsLayer {
-        alpha = 1f - .30f * amount
+        alpha = 1f - .21f * amount
         if (ms > 0) {
-            scaleX = 1f - .022f * amount
+            scaleX = 1f - .032f * amount
             scaleY = scaleX
         }
     }

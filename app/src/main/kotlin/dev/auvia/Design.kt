@@ -51,7 +51,7 @@ enum class Finish(
     val title: String, val base: Long, val card: Long, val tint: Int, val radius: Int, val inset: Int
 ) {
     LIGHT("Pure Light", 0xFFFAF9F5, 0xFFF0EEE6, 5, 18, 18),
-    MIDNIGHT("Midnight Dark", 0xFF262624, 0xFF30302E, 5, 18, 18),
+    MIDNIGHT("Midnight Dark", 0xFF0B0B0B, 0xFF202020, 5, 17, 14),
     BLACK("AMOLED Black", 0xFF000000, 0xFF151517, 0, 20, 18),
     DYNAMIC("Material You Dynamic", 0xFF19161E, 0xFF292531, 1, 22, 18),
     EXPRESSIVE("Expressive", 0xFF1C1821, 0xFF312636, 1, 36, 22),
@@ -106,7 +106,7 @@ private val inks = listOf(0xFF594273, 0xFF713D54, 0xFF2F536F, 0xFF39513A, 0xFF21
 internal fun staticColors(finish: Finish, black: Boolean, palette: Int): ColorScheme {
     val canvas = if (black) Color.Black else Color(finish.base)
     val light = canvas.luminance() > .5f
-    val text = if (light) Color(0xFF25232B) else Color(0xFFF5EFE4)
+    val text = if (light) Color(0xFF25232B) else Color(0xFFF3F2F0)
     val primary = Color((if (light) inks else pastels)[palette.coerceIn(0, 5)])
     val panel = if (black) Color(Finish.BLACK.card) else Color(finish.card)
     val scheme = if (light) lightColorScheme() else darkColorScheme()
@@ -121,7 +121,7 @@ internal fun staticColors(finish: Finish, black: Boolean, palette: Int): ColorSc
         surfaceVariant = panel, surfaceContainer = panel,
         surfaceContainerLowest = canvas, surfaceContainerLow = panel.wash(canvas, .60f),
         surfaceContainerHigh = primary.wash(panel, .035f),
-        surfaceContainerHighest = primary.wash(panel, .065f),
+        surfaceContainerHighest = if (finish == Finish.MIDNIGHT && !black) Color(0xFF2E2E2E) else primary.wash(panel, .065f),
         primaryContainer = primary.wash(panel, .08f), onPrimaryContainer = text,
         secondary = secondary, secondaryContainer = secondary.wash(panel, .10f), onSecondaryContainer = text,
         tertiary = tertiary, tertiaryContainer = tertiary.wash(panel, .10f), onTertiaryContainer = text,

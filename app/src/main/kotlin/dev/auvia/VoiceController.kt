@@ -27,6 +27,7 @@ class VoiceController(private val app: Application) {
     private var generation = 0L
     private var tts: TextToSpeech? = null
     private var recognizer: SpeechRecognizer? = null
+    private var pauseTimer: Runnable? = null
     private var deadline: Runnable? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var neuralJob: Job? = null
@@ -76,6 +77,13 @@ class VoiceController(private val app: Application) {
 
     internal fun cancelPack() { installJob?.cancel() }
 
+    internal var sessionVisible by mutableStateOf(false)
+    internal var caption by mutableStateOf("")
+        private set
+    internal var unfinished by mutableStateOf("")
+        private set
+    internal var playbackCompleted by mutableStateOf(false)
+        private set
     internal var completedPlaybacks by mutableIntStateOf(0)
         private set
     internal var listening by mutableStateOf(false)
@@ -106,11 +114,16 @@ class VoiceController(private val app: Application) {
 
     fun stop() {
         generation++
+        playbackCompleted = false
+        caption = ""
+        unfinished = ""
         neuralJob?.cancel()
         neuralJob = null
         player?.let { track -> runCatching { track.pause(); track.flush() } }
         player = null
         paused = false
+        pauseTimer?.let { main.removeCallbacks(it) }
+        pauseTimer = null
         deadline?.let { main.removeCallbacks(it) }
         deadline = null
         recognizer?.let {
@@ -152,7 +165,10 @@ class VoiceController(private val app: Application) {
         deadline?.let { main.removeCallbacks(it) }
         val session = generation
         val task = Runnable {
-            if (session == generation) fail("Audio timed out. Try again or use text.")
+            if (session == generation) {
+                if (capturing) finishRecognition(null)
+                else fail("Audio timed out. Try again or use text.")
+            }
         }
         deadline = task
         main.postDelayed(task, ms)
@@ -223,14 +239,18 @@ class VoiceController(private val app: Application) {
                     player = track
                     // Bound lookahead so long responses never fill RAM with decoded audio.
                     coroutineScope {
-                        val chunks = Channel<FloatArray>(1)
+                        val chunks = Channel<Pair<String, FloatArray>>(1)
                         launch(Dispatchers.Default) {
                             try {
-                                NeuralVoice.speak(app, text, id, prefs.speed) { samples -> chunks.send(samples) }
+                                // The decoder emits one buffer per normalized phrase.
+                                val phrases = voiceSegments(text).iterator()
+                                NeuralVoice.speak(app, text, id, prefs.speed) { samples ->
+                                    chunks.send(phrases.next() to samples)
+                                }
                             } finally { chunks.close() }
                         }
                         var written = 0L
-                        for (samples in chunks) {
+                        for ((phrase, samples) in chunks) {
                             ensureActive()
                             if (written == 0L) {
                                 requestFocus(session)
@@ -246,6 +266,7 @@ class VoiceController(private val app: Application) {
                                 val size = track.write(samples, start, count, AudioTrack.WRITE_NON_BLOCKING)
                                 check(size >= 0)
                                 if (size == 0) { delay(16); continue }
+                                if (start == 0) caption = phrase
                                 var peak = 0f
                                 for (i in start until start + size step 4) peak = maxOf(peak, kotlin.math.abs(samples[i]))
                                 level = (peak * 3f).coerceIn(0f, 1f)
@@ -263,6 +284,7 @@ class VoiceController(private val app: Application) {
                 }
                 if (session == generation) {
                     stop()
+                    playbackCompleted = true
                     completedPlaybacks++
                 }
             } catch (cancelled: CancellationException) {
@@ -333,15 +355,25 @@ class VoiceController(private val app: Application) {
         val parts = speechParts(text, minOf(800, TextToSpeech.getMaxSpeechInputLength()))
             .filter { it.isNotBlank() }
         var index = 0
+        var lines = emptyList<String>()
+        var line = 0
+        var lineEnd = 0
         fun next() {
             if (session != generation) return
             if (index == parts.size) {
                 stop()
-                if (index > 0) completedPlaybacks++
+                if (index > 0) {
+                    playbackCompleted = true
+                    completedPlaybacks++
+                }
                 return
             }
             speaking = false
             status = "Preparing voice…"
+            lines = speechParts(parts[index], 150)
+            line = 0
+            lineEnd = lines.first().length
+            caption = lines.first()
             timeout(240000)
             val result = runCatching {
                 engine.speak(parts[index], TextToSpeech.QUEUE_FLUSH, null, index.toString())
@@ -361,7 +393,13 @@ class VoiceController(private val app: Application) {
             // not an audio amplitude measurement.
             override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
                 main.post {
-                    if (session == generation && utteranceId == index.toString() && speaking) speechBeat++
+                    if (session == generation && utteranceId == index.toString() && speaking) {
+                        speechBeat++
+                        while (start >= lineEnd && line < lines.lastIndex) {
+                            caption = lines[++line]
+                            lineEnd += caption.length
+                        }
+                    }
                 }
             }
             override fun onStop(utteranceId: String?, interrupted: Boolean) {
@@ -388,6 +426,18 @@ class VoiceController(private val app: Application) {
         next()
     }
 
+    private fun finishRecognition(final: String?, result: ((String) -> Unit)? = null) {
+        val transcript = VoiceTranscript.resolve(final, partial)
+        stop()
+        if (transcript.finalText != null) {
+            result?.invoke(transcript.finalText)
+        } else {
+            unfinished = transcript.unfinished
+            status = if (unfinished.isEmpty()) "No speech recognized. Your draft is unchanged."
+                else "No final transcript"
+        }
+    }
+
     internal fun finishCapture() {
         if (!capturing || ending) return
         ending = true
@@ -396,7 +446,7 @@ class VoiceController(private val app: Application) {
         try {
             recognizer?.stopListening()
         } catch (_: Exception) {
-            fail("Dictation ended without a result. Your draft is unchanged.")
+            finishRecognition(null)
         }
     }
 
@@ -444,23 +494,38 @@ class VoiceController(private val app: Application) {
                     timeout(10000)
                 }
                 override fun onPartialResults(partialResults: Bundle?) {
-                    if (session == generation) partial = firstResult(partialResults)
+                    if (session != generation) return
+                    val words = firstResult(partialResults)
+                    if (words.isBlank() || words == partial) return
+                    partial = words
+                    // Only a final result may be submitted. Ask for one on a stalled transcript,
+                    // including on recognizers that disregard Android's silence hints.
+                    if (!ending && prefs.autoStop) {
+                        pauseTimer?.let { main.removeCallbacks(it) }
+                        val task = Runnable {
+                            if (session == generation && capturing && !ending) finishCapture()
+                        }
+                        pauseTimer = task
+                        main.postDelayed(task, if (prefs.longPauses) 5000L else 3000L)
+                    }
                 }
                 override fun onResults(results: Bundle?) {
                     if (session != generation) return
-                    val text = firstResult(results)
-                    stop()
-                    if (text.isBlank()) status = "No speech recognized. Your draft is unchanged."
-                    else result(text)
+                    finishRecognition(firstResult(results)) { words ->
+                        if (prefs.soundEffects) runCatching { audio.playSoundEffect(AudioManager.FX_KEY_CLICK) }
+                        result(words)
+                    }
                 }
                 override fun onError(error: Int) {
                     if (session != generation) return
+                    if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                        finishRecognition(null)
+                        return
+                    }
                     fail(when (error) {
                         SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone access was denied."
                         SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE, SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ->
                             "This language is unavailable offline. Select another in Studio."
-                        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
-                            "No speech recognized. Your draft is unchanged."
                         else -> "On-device dictation failed. Use the keyboard or check installed language packs."
                     })
                 }

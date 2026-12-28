@@ -10,7 +10,7 @@ class PreviewTest {
 
     @Test fun noteSurvivesRecreationAndCanBeForgotten() {
         ui.waitUntil(15000) { ui.onAllNodesWithContentDescription("Message Auvia").fetchSemanticsNodes().isNotEmpty() }
-        ui.onNodeWithText("Notes").performClick()
+        ui.onNodeWithTag("dock-NOTES").performClick()
         ui.onNodeWithText("New note").performTextInput("Synthetic violet")
         ui.onNodeWithText("Save note", substring = true).performScrollTo().performClick()
         ui.onNodeWithText("Synthetic violet").assertExists()

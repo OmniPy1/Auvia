@@ -37,11 +37,12 @@ data class Shortcut(val place: Place, val mark: Mark = place.mark)
 
 data class DockPrefs(
     val tabs: List<Shortcut> = listOf(Place.CHAT, Place.NOTES, Place.ACTIVITY, Place.STUDIO).map { Shortcut(it) },
-    val labels: Boolean = true,
+    val labels: Boolean = false,
     val iconSize: Int = 24,
     val margin: Int = 18,
     val gap: Int = 14,
-    val fieldRadius: Int = -1
+    val fieldRadius: Int = -1,
+    val capsule: Boolean = true
 ) {
     init {
         require(tabs.size in 2..6 && tabs.map { it.place }.distinct().size == tabs.size)
@@ -49,7 +50,7 @@ data class DockPrefs(
     }
     fun edit(index: Int, tab: Shortcut) = copy(tabs = tabs.mapIndexed { i, t -> if (i == index) tab else t })
     fun move(from: Int, to: Int) = copy(tabs = tabs.toMutableList().apply { add(to, removeAt(from)) })
-    fun encode(): JSONObject = JSONObject().put("version", 1).put("labels", labels)
+    fun encode(): JSONObject = JSONObject().put("version", 1).put("labels", labels).put("capsule", capsule)
         .put("size", iconSize).put("margin", margin).put("gap", gap).put("fields", fieldRadius)
         .put("tabs", JSONArray().apply { tabs.forEach { put(JSONArray(listOf(it.place.name, it.mark.name))) } })
 
@@ -62,7 +63,7 @@ data class DockPrefs(
                 val row = rows.getJSONArray(i)
                 Shortcut(Place.valueOf(row.getString(0)), Mark.valueOf(row.getString(1)))
             }, data.getBoolean("labels"), data.getInt("size"), data.getInt("margin"),
-                data.getInt("gap"), data.getInt("fields"))
+                data.getInt("gap"), data.getInt("fields"), data.optBoolean("capsule", true))
         }.getOrElse { DockPrefs() }
     }
 }
@@ -72,4 +73,16 @@ internal enum class Section(val title: String, vararg val places: Place) {
     WORK("Workspace", Place.PROJECTS, Place.CENTER, Place.CHAT, Place.NOTES, Place.ACTIVITY),
     AI("AI tools", Place.MODELS, Place.TOOLS, Place.AGENTS, Place.LABS, Place.WORKFLOWS, Place.BENCHMARK),
     SYSTEM("System", Place.GITHUB, Place.BACKUPS, Place.DEVICE)
+}
+
+// Logical slot coordinates are centered on whole numbers, including in RTL layouts.
+internal fun dockPosition(x: Float, width: Int, count: Int, rtl: Boolean): Float {
+    val physical = x * count / width.coerceAtLeast(1) - .5f
+    return (if (rtl) count - 1 - physical else physical).coerceIn(0f, count - 1f)
+}
+
+// Bias a quick release slightly toward the next slot without skipping a destination.
+internal fun dockRelease(position: Float, slotsPerSecond: Float, count: Int): Int {
+    val projected = position + (slotsPerSecond * .055f).coerceIn(-.32f, .32f)
+    return kotlin.math.floor(projected + .5f).toInt().coerceIn(0, count - 1)
 }

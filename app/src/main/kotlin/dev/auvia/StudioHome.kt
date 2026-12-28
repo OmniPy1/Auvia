@@ -26,14 +26,7 @@ internal fun StudioHome(vm: AuviaModel, list: LazyListState, go: (Place) -> Unit
     var group by rememberSaveable { mutableStateOf(Section.PERSONAL) }
     var filter by rememberSaveable { mutableStateOf("") }
     Column {
-        OutlinedTextField(filter, { filter = it.take(80) }, Modifier.fillMaxWidth().testTag("settings-search"),
-            singleLine = true, shape = MaterialTheme.shapes.large, placeholder = { Text("Search settings") },
-            leadingIcon = { Icon(Icons.Rounded.Search, null) },
-            trailingIcon = {
-                if (filter.isNotEmpty()) IconButton(onClick = { filter = "" }) {
-                    Icon(Icons.Rounded.Close, "Clear settings search")
-                }
-            })
+        SearchPill(filter, { filter = it.take(80) }, "Search settings", Modifier.testTag("settings-search"))
         if (filter.isNotBlank()) {
             val matches = Section.entries.flatMap { it.places.toList() }.filter { p ->
                 (p.title + " " + p.summary + if (p == Place.LAYOUT) " navigation" else "").contains(filter.trim(), true)
@@ -81,7 +74,7 @@ internal fun StudioHome(vm: AuviaModel, list: LazyListState, go: (Place) -> Unit
                 }
             }
             if (group == Section.SYSTEM) item {
-                Text("Private build 0.10.0 · Stored on this device. No cloud sync. Export before uninstalling.",
+                Text("Private build 0.11.0 · Stored on this device. No cloud sync. Export before uninstalling.",
                     Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = .76f))
             }
@@ -217,6 +210,11 @@ internal fun NavigationEditor(vm: AuviaModel, list: LazyListState) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("Show labels when they fit", Modifier.weight(1f))
                                 Switch(prefs.labels, { change(prefs.copy(labels = it)) }, modifier = Modifier.testTag("dock-labels").semantics { contentDescription = "Show labels when they fit" })
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Highlight the active icon", Modifier.weight(1f))
+                                Switch(prefs.capsule, { change(prefs.copy(capsule = it)) },
+                                    modifier = Modifier.testTag("dock-capsule").semantics { contentDescription = "Highlight the active icon" })
                             }
                             Adjust("Icon size", prefs.iconSize, 20..32, " dp") { change(prefs.copy(iconSize = it)) }
                         }

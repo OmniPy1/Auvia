@@ -17,6 +17,34 @@ class DockUiTest {
         return vm
     }
 
+    @Test fun dragAcrossDockCommitsTheDestinationUnderTheFinger() {
+        val vm = model()
+        val old = ui.runOnIdle { vm.state }
+        try {
+            ui.runOnIdle { vm.update(old.copy(dock = DockPrefs())) }
+            val row = ui.onNodeWithTag("dock-row")
+            // A wide screen shows a vertical rail, where vertical swipes scroll.
+            val chat = ui.onNodeWithTag("dock-CHAT").assertIsSelected()
+            val notes = ui.onNodeWithTag("dock-NOTES")
+            if (notes.fetchSemanticsNode().boundsInRoot.top >= chat.fetchSemanticsNode().boundsInRoot.bottom) {
+                notes.performClick().assertIsSelected()
+                chat.performClick().assertIsSelected()
+                return
+            }
+            val origin = row.fetchSemanticsNode().boundsInRoot.topLeft
+            val from = chat.fetchSemanticsNode().boundsInRoot.center - origin
+            val to = notes.fetchSemanticsNode().boundsInRoot.center - origin
+            row.performTouchInput { swipe(from, to, durationMillis = 300L) }
+            notes.assertIsSelected()
+            chat.assertIsNotSelected()
+            row.performTouchInput { swipe(to, from, durationMillis = 300L) }
+            chat.assertIsSelected()
+        } finally {
+            ui.runOnIdle { vm.update(old) }
+            ui.waitUntil(15000) { vm.storage.isEmpty() }
+        }
+    }
+
     @Test fun addShortcutAndOpenVoiceWithoutLosingDraft() {
         val vm = model()
         val old = ui.runOnIdle { vm.state }

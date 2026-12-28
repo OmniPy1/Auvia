@@ -26,10 +26,14 @@ data class Workspace(
     val summary: String = "",
     val useSummary: Boolean = false,
     val provider: Route = Route.OLLAMA,
+    val freeOnly: Boolean = false,
+    val favorites: List<String> = emptyList(),
+    val projectBriefs: Map<String,String> = emptyMap(),
     val styles: Map<String,String> = emptyMap()
 ) {
     val persona get() = personas.firstOrNull { it.name == chosen }
-    fun encode(): String = JSONObject().put("version", 6).put("styles",JSONObject(styles)).put("provider",provider.name).put("dock", dock.encode())
+    fun encode(): String = JSONObject().put("version", 7).put("styles",JSONObject(styles)).put("provider",provider.name).put("dock", dock.encode())
+        .put("freeOnly",freeOnly).put("favorites",JSONArray(favorites)).put("briefs",JSONObject(projectBriefs))
         .put("summary",summary).put("useSummary",useSummary)
         .put("chats", JSONArray().apply {
             chats.forEach { c ->
@@ -53,7 +57,7 @@ data class Workspace(
         fun decode(data: String): Workspace {
             val json = JSONObject(data)
             val version = json.getInt("version")
-            require(version in 1..6)
+            require(version in 1..7)
             fun strings(name: String) = json.getJSONArray(name).let { a -> List(a.length()) { a.getString(it) } }
             fun turn(a: JSONArray) = Turn(a.getString(0), a.getString(1), a.getString(2), a.optLong(3), a.optLong(4))
             val common = Workspace(notes = strings("notes"),
@@ -92,6 +96,13 @@ data class Workspace(
                 synthesize = json.optBoolean("synthesize", true),
                 provider = if (version < 6) Route.OLLAMA else Route.valueOf(json.getString("provider")).also {
                     require(it != Route.DEVICE)
+                },
+                freeOnly = version >= 7 && json.getBoolean("freeOnly"),
+                favorites = if (version < 7) emptyList() else strings("favorites").also {
+                    require(it.size <= 50 && it.all { id -> id.length in 1..128 })
+                },
+                projectBriefs = if (version < 7) emptyMap() else json.getJSONObject("briefs").let { obj ->
+                    obj.keys().asSequence().associateWith { obj.getString(it).also { v -> require(v.length <= 2000) } }
                 },
                 styles = json.optJSONObject("styles")?.let { prefs ->
                     prefs.keys().asSequence().associateWith { prefs.getString(it).also { v -> require(v.length <= 600) } }

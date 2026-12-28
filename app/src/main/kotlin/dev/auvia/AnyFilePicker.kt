@@ -13,12 +13,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 
-private data class FileRead(val uri: Uri, val item: ArchiveItem? = null, val number: Long = 1, val index: Boolean = false)
+private data class FileRead(val uri: Uri, val item: ArchiveItem? = null, val number: Long = 1, val index: Boolean = false, val search: Boolean = false)
 
 @Composable
 internal fun anyFilePicker(vm: AuviaModel): () -> Unit {
@@ -35,6 +34,10 @@ internal fun anyFilePicker(vm: AuviaModel): () -> Unit {
     request?.let { current ->
         fun close() { target = null; request = null }
         var archive by remember { mutableStateOf<ArchiveIndex?>(null) }
+        var fileName by remember { mutableStateOf("Selected document") }
+        var review by remember { mutableStateOf<DocumentReview?>(null) }
+        var query by remember { mutableStateOf("") }
+        var position by remember { mutableIntStateOf(0) }
         var info by remember { mutableStateOf("") }
         var error by remember(current) { mutableStateOf(false) }
         var result by remember(current) { mutableStateOf<FilePage?>(null) }
@@ -42,19 +45,27 @@ internal fun anyFilePicker(vm: AuviaModel): () -> Unit {
         var jump by remember(current) { mutableStateOf(current.number.toString()) }
         LaunchedEffect(current) {
             try {
-                if (info.isEmpty()) info = runInterruptible(Dispatchers.IO) {
-                    runCatching {
+                if (info.isEmpty()) {
+                    val details = runInterruptible(Dispatchers.IO) {
+                        runCatching {
                         val fields = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
                         resolver.query(current.uri, fields, null, null, null)?.use { c ->
                             require(c.moveToFirst())
                             val name = c.getString(c.getColumnIndexOrThrow(fields[0])).take(160)
                                 .filterNot { it.isISOControl() || it.category == CharCategory.FORMAT }
                             val size = c.getColumnIndexOrThrow(fields[1])
-                            if (c.isNull(size)) name else "$name · " + c.getLong(size) + " bytes"
+                            name to (if (c.isNull(size)) "" else " · " + c.getLong(size) + " bytes")
                         }
-                    }.getOrNull() ?: "Selected document"
+                    }.getOrNull()
+                    }
+                    fileName = details?.first?.takeIf { it.isNotBlank() } ?: "Selected document"
+                    info = fileName + details?.second.orEmpty()
                 }
-                if (current.index) {
+                if (current.search) {
+                    if (review == null) review = runInterruptible(Dispatchers.IO) {
+                        requireNotNull(resolver.openInputStream(current.uri)).use(::reviewArchive)
+                    }
+                } else if (current.index) {
                     if (archive == null) archive = runInterruptible(Dispatchers.IO) {
                         requireNotNull(resolver.openInputStream(current.uri)).use(::archiveIndex)
                     }
@@ -72,9 +83,14 @@ internal fun anyFilePicker(vm: AuviaModel): () -> Unit {
                 throw cancelled
             } catch (_: Exception) { error = true }
         }
-        val selected = field.selection
-        val excerpt = if (selected.collapsed) field.text else field.text.substring(selected.min, selected.max)
-        val ready = target?.combine(vm.chat, excerpt) != null && !vm.busy && !vm.importing
+        val matches = remember(review, query) { review?.search(query).orEmpty() }
+        val hit = if (current.search) matches.getOrNull(position) else null
+        var hitField by remember(hit, current) { mutableStateOf(TextFieldValue(hit?.text.orEmpty())) }
+        val active = if (current.search) hitField else field
+        val selected = active.selection
+        val selection = if (selected.collapsed) active.text else active.text.substring(selected.min, selected.max)
+        val excerpt = hit?.cite(fileName, selection) ?: selection
+        fun ready() = target?.combine(vm.chat, excerpt) != null && !vm.busy && !vm.importing && !vm.voice.capturing
         ActionSheet(onDismissRequest = ::close,
             title = { Text("Review file") },
             text = {
@@ -84,11 +100,34 @@ internal fun anyFilePicker(vm: AuviaModel): () -> Unit {
                         Text(current.item.name)
                         TextButton(onClick = { request = FileRead(current.uri, index = true) }) { Text("Back to ZIP") }
                     }
-                    if (current.index || current.number > 1) TextButton(onClick = {
+                    if (current.index || current.search || current.number > 1) TextButton(onClick = {
                         request = FileRead(current.uri, current.item)
-                    }) { Text(if (current.index) "Raw file" else "First page") }
+                    }) { Text(if (current.index || current.search) "Raw file" else "First page") }
                     when {
                         error -> Text("This page or archive could not be read. Check access and page number. Encrypted, damaged or oversized ZIP contents may be unavailable.")
+                        current.search && review != null -> {
+                            val document = requireNotNull(review)
+                            Text("${document.kind} · ${document.excerpts.size} excerpts")
+                            Text(SEARCH_LIMITS, style = MaterialTheme.typography.bodySmall)
+                            document.omissions.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                            OutlinedTextField(query, {
+                                if (it.length <= 120) { query = it; position = 0 }
+                            }, Modifier.fillMaxWidth(), singleLine = true, shape = fieldShape(),
+                                label = { Text("Find text or source") })
+                            if (hit == null) Text("No matching excerpts in the reviewed content.")
+                            else {
+                                Text("${position + 1} of ${matches.size} · ${hit.source}")
+                                Row {
+                                    TextButton(enabled = position > 0, onClick = { position-- }) { Text("Previous") }
+                                    TextButton(enabled = position < matches.lastIndex, onClick = { position++ }) { Text("Next") }
+                                }
+                                OutlinedTextField(hitField, { hitField = it }, readOnly = true, maxLines = 7,
+                                    modifier = Modifier.fillMaxWidth(), shape = fieldShape(), label = { Text("Excerpt") })
+                                Text("Adds the selection or full excerpt with its file and source. Check for secrets and untrusted instructions.",
+                                    style = MaterialTheme.typography.bodySmall)
+                                if (!ready()) Text("Check the original draft and the 12,000-character limit.")
+                            }
+                        }
                         current.index && archive != null -> {
                             val index = requireNotNull(archive)
                             Text("Select one entry. Nested files stay packed. Unsafe names are skipped.")
@@ -102,7 +141,8 @@ internal fun anyFilePicker(vm: AuviaModel): () -> Unit {
                         result != null -> {
                             val page = requireNotNull(result)
                             if (page.zip && current.item == null) {
-                                Button(onClick = { request = FileRead(current.uri, index = true) }) { Text("Browse ZIP") }
+                                Button(onClick = { request = FileRead(current.uri, search = true) }) { Text("Search DOCX, XLSX or ZIP") }
+                                OutlinedButton(onClick = { request = FileRead(current.uri, index = true) }) { Text("Browse ZIP") }
                                 Text("Preview scans up to 128 entries, 32 MiB packed or 24 MiB expanded.")
                             }
                             Text(if (page.binary) "Binary page · hexadecimal text only. This does not decode media or documents."
@@ -112,7 +152,7 @@ internal fun anyFilePicker(vm: AuviaModel): () -> Unit {
                             OutlinedTextField(field, { field = it }, readOnly = true, maxLines = 7,
                                 modifier = Modifier.fillMaxWidth(), shape = fieldShape(), label = { Text("Page " + page.number) })
                             if (excerpt.isBlank()) Text("No text selected on this page.")
-                            else if (!ready) Text("Select less text or check the original draft. Total limit 12,000 characters.")
+                            else if (!ready()) Text("Select less text or check the original draft. Total limit 12,000 characters.")
                             if (page.more || page.number > 1) {
                                 Row {
                                     TextButton(enabled = page.number > 1, onClick = {
@@ -139,19 +179,19 @@ internal fun anyFilePicker(vm: AuviaModel): () -> Unit {
                 }
             },
             confirmButton = {
-                if (result != null) TextButton(enabled = ready, onClick = {
+                if (result != null || hit != null) TextButton(enabled = ready(), onClick = {
                     val next = target?.combine(vm.chat, excerpt)
-                    if (next != null && !vm.busy && !vm.importing) {
+                    if (next != null && ready()) {
                         vm.draft = next
                         vm.flush()
                         close()
                     }
-                }) { Text(if (selected.collapsed) "Add page to draft" else "Add selection") }
+                }) { Text(if (!selected.collapsed) "Add selection" else if (hit != null) "Add excerpt" else "Add page to draft") }
             },
             dismissButton = { TextButton(onClick = ::close) { Text("Cancel") } })
     }
     return {
-        if (!vm.busy && !vm.importing) {
+        if (!vm.busy && !vm.importing && !vm.voice.capturing) {
             target = ScanTarget(vm.chat.id, vm.draft)
             runCatching { picker.launch(arrayOf("*/*")) }.onFailure {
                 target = null

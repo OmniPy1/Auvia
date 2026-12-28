@@ -4,7 +4,16 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.foundation.gestures.*
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -46,6 +55,30 @@ internal fun readTextSelection(stream: InputStream): String {
     return String(buffer, 0, length).trim().also { require(it.isNotBlank() && '\u0000' !in it) }
 }
 
+// Keep text input and the voice session at stable composition sites when the
+// composer grows. Moving either to another row would restart the IME or audio.
+@Composable
+private fun ComposerLayout(expanded: Boolean, content: @Composable () -> Unit) {
+    Layout(content = content, modifier = Modifier.fillMaxWidth()) { children, bounds ->
+        val loose = bounds.copy(minWidth = 0, minHeight = 0)
+        val leading = children[0].measure(loose)
+        val trailing = children[2].measure(loose.copy(maxWidth = bounds.maxWidth - leading.width))
+        val gap = bounds.maxWidth - leading.width - trailing.width
+        val stacked = expanded || gap < (98.dp.toPx() * fontScale)
+        val textWidth = if (stacked) bounds.maxWidth else gap
+        val field = children[1].measure(loose.copy(minWidth = textWidth, maxWidth = textWidth))
+        val buttons = maxOf(leading.height, trailing.height)
+        val h = if (stacked) field.height + buttons else maxOf(field.height, buttons)
+        layout(bounds.maxWidth, h) {
+            val y = if (stacked) field.height else 0
+            val band = h - y
+            leading.placeRelative(0, y + (band - leading.height) / 2)
+            trailing.placeRelative(bounds.maxWidth - trailing.width, y + (band - trailing.height) / 2)
+            field.placeRelative(if (stacked) 0 else leading.width, if (stacked) 0 else (h - field.height) / 2)
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
@@ -78,71 +111,87 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
     val window = vm.window()
     val canEdit = !vm.busy && !vm.importing
     var showHighlights by remember { mutableStateOf(false) }
+    var phoneActions by remember(vm.chat.id, vm.draft, vm.foreground, canEdit) { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val focus = LocalFocusManager.current
     val dock = vm.state.dock
-    Surface(Modifier.fillMaxWidth(), color = colors.surfaceContainerHigh,
-        shape = if (dock.fieldRadius < 0) MaterialTheme.shapes.extraLarge else fieldShape(),
-        border = BorderStroke(1.dp, colors.outlineVariant)) {
-        Column(Modifier.padding(horizontal = 5.dp, vertical = 4.dp)) {
-                BasicTextField(value = vm.draft, onValueChange = { if (it.length <= 12000) vm.draft = it },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 13.dp).heightIn(min = 44.dp).semantics { contentDescription = "Message Auvia" },
-                    readOnly = !canEdit, minLines = if (expanded) 4 else 1, maxLines = if (expanded) 12 else 4,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
-                    cursorBrush = SolidColor(colors.primary), decorationBox = { inner ->
-                        Box(Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
-                            if (vm.draft.isEmpty()) Text("Message Auvia", color = colors.onSurface.copy(alpha = .66f),
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            inner()
+    val ms = LocalStyle.current.transitionMs
+    val expandedLayout = expanded || vm.draft.isNotBlank() || vm.attachment != null
+    Surface(Modifier.fillMaxWidth().animateContentSize(tween(ms)),
+        color = colors.surfaceContainerHigh,
+        shape = if (dock.fieldRadius < 0) RoundedCornerShape(if (expandedLayout) 24.dp else 30.dp) else fieldShape(),
+        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = if (LocalStyle.current.highContrast) 1f else .56f))) {
+        Column(Modifier.padding(horizontal = 5.dp, vertical = 6.dp)) {
+            ComposerLayout(expanded || vm.draft.length > 18 || '\n' in vm.draft) {
+                Box(Modifier.size(48.dp).softTap(enabled = canEdit) { focus.clearFocus(); menu = true },
+                    contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(40.dp).background(colors.onSurface.copy(alpha = .075f), CircleShape),
+                        contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Add, "Add or use a tool",
+                            tint = colors.onSurface.copy(alpha = if (canEdit) .9f else .4f))
+                    }
+                }
+                Box(propagateMinConstraints = true) {
+                    BasicTextField(value = vm.draft, onValueChange = { if (it.length <= 12000) vm.draft = it },
+                        modifier = Modifier.padding(horizontal = 6.dp).heightIn(min = 48.dp)
+                            .semantics { contentDescription = "Message Auvia" },
+                        readOnly = !canEdit, minLines = if (expanded) 4 else 1, maxLines = if (expanded) 12 else 4,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+                        cursorBrush = SolidColor(colors.primary), decorationBox = { inner ->
+                            Box(Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
+                                if (vm.draft.isEmpty()) Text("Ask Auvia", color = colors.onSurface.copy(alpha = .66f),
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                inner()
+                            }
+                        })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ChatModelMenu(vm, { focus.clearFocus(); go(Place.MODELS) }, Modifier)
+                    TalkButton(vm, sent)
+                    if (vm.busy) IconButton(onClick = vm::stop) {
+                        Icon(Icons.Rounded.Stop, "Stop generating")
+                    } else if (vm.draft.isNotBlank()) {
+                        FilledIconButton(onClick = { focus.clearFocus(); sent(); vm.prepare() },
+                            enabled = canEdit && !vm.listing) {
+                            Icon(if (vm.localOnly) Icons.Rounded.ArrowUpward else Icons.Rounded.Visibility,
+                                if (vm.localOnly) "Send on device" else "Review remote request")
                         }
-                    })
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { focus.clearFocus(); menu = true }, enabled = canEdit) {
-                    Icon(Icons.Rounded.Add, "Add or use a tool")
-                }
-                ChatModelMenu(vm, { go(Place.MODELS) }, Modifier.weight(1f))
-                TalkButton(vm, sent)
-                if (vm.busy) IconButton(onClick = vm::stop) {
-                    Icon(Icons.Rounded.Stop, "Stop generating")
-                } else if (vm.draft.isNotBlank()) {
-                    FilledIconButton(onClick = { focus.clearFocus(); sent(); vm.prepare() },
-                        enabled = canEdit && !vm.listing) {
-                        Icon(if (vm.localOnly) Icons.Rounded.ArrowUpward else Icons.Rounded.Visibility,
-                            if (vm.localOnly) "Send on device" else "Review remote request")
                     }
                 }
             }
-            vm.attachment?.let { file ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(file.label, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    TextButton(onClick = { vm.dismiss(); vm.attachment = null; vm.notice = "" }) { Text("Detach") }
-                }
-            }
-            if (expanded) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { go(Place.MODELS) }, enabled = canEdit) {
-                        Text(if (vm.localOnly) "On device" else "Review first", style = MaterialTheme.typography.labelMedium)
-                    }
-                    Spacer(Modifier.weight(1f))
-                    IconButton(onClick = { expanded = !expanded }) {
-                        Icon(if (expanded) Icons.Rounded.UnfoldLess else Icons.Rounded.UnfoldMore,
-                            if (expanded) "Collapse composer" else "Expand composer")
+            if (expandedLayout) Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+                vm.attachment?.let { file ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(file.label, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        TextButton(onClick = { vm.dismiss(); vm.attachment = null; vm.notice = "" }) { Text("Detach") }
                     }
                 }
-            }
-            if (vm.localOnly && !vm.temporary && vm.state.useSummary && vm.draft.isNotBlank()) {
-                TextButton(onClick = { go(Place.MEMORY) }) { Text("Personal memory on") }
-            }
-            if (vm.chat.turns.isNotEmpty() && vm.draft.isNotBlank()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(vm.useHistory, { vm.useHistory = it }, enabled = canEdit)
-                    Text("Include recent context" + if (window == null) "" else
-                        " · " + window.count + " included, " + window.omitted + " omitted",
-                        style = MaterialTheme.typography.bodySmall)
+                if (expanded) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { go(Place.MODELS) }, enabled = canEdit) {
+                            Text(if (vm.localOnly) "On device" else "Review first", style = MaterialTheme.typography.labelMedium)
+                        }
+                        Spacer(Modifier.weight(1f))
+                        IconButton(onClick = { expanded = !expanded }) {
+                            Icon(if (expanded) Icons.Rounded.UnfoldLess else Icons.Rounded.UnfoldMore,
+                                if (expanded) "Collapse composer" else "Expand composer")
+                        }
+                    }
                 }
+                if (vm.localOnly && !vm.temporary && vm.state.useSummary && vm.draft.isNotBlank()) {
+                    TextButton(onClick = { go(Place.MEMORY) }) { Text("Personal memory on") }
+                }
+                if (vm.chat.turns.isNotEmpty() && vm.draft.isNotBlank()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(vm.useHistory, { vm.useHistory = it }, enabled = canEdit)
+                        Text("Include recent context" + if (window == null) "" else
+                            " · " + window.count + " included, " + window.omitted + " omitted",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                if (vm.draft.isNotBlank() && window == null) Text("Shorten your draft or assistant style to fit.")
             }
-            if (vm.draft.isNotBlank() && window == null) Text("Shorten your draft or assistant style to fit.")
             if (vm.importing) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
     }
@@ -188,6 +237,10 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
                         Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 } else {
                     SheetAction("Insert a note", Icons.Rounded.Description) { menu = false; go(Place.NOTES) }
+                    SheetAction("Phone actions", Icons.Rounded.OpenInNew, !vm.voice.running) {
+                        menu = false
+                        phoneActions = true
+                    }
                     SheetAction(if (expanded) "Collapse composer" else "Expand composer", Icons.Rounded.UnfoldMore) {
                         menu = false
                         expanded = !expanded
@@ -202,6 +255,7 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
             }
         }
     }
+    if (phoneActions) PhoneActions(vm) { phoneActions = false }
     if (showHighlights && vm.draft.isNotBlank() && !vm.temporary) AuviaSheet({ showHighlights = false }) {
         SheetHeader({ showHighlights = false }) { Text("Key sentences") }
         Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -236,92 +290,159 @@ internal fun SheetAction(label: String, icon: androidx.compose.ui.graphics.vecto
 }
 
 @Composable
-internal fun ConversationLibrary(vm: AuviaModel, close: () -> Unit, go: (Place) -> Unit, selected: () -> Unit) {
+internal fun ConversationLibrary(vm: AuviaModel, close: () -> Unit, go: (Place) -> Unit,
+                                 searchOnOpen: Boolean = false, selected: () -> Unit) {
     var deleting by remember { mutableStateOf<Conversation?>(null) }
     var editing by remember { mutableStateOf<Conversation?>(null) }
     val chats = vm.state.chats.filter { it.matches(vm.searchChats.trim()) }.sortedByDescending { it.pinned }
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        val density = androidx.compose.ui.platform.LocalDensity.current
-        val direction = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
-        var slide by remember { mutableFloatStateOf(0f) }
-        Row(Modifier.fillMaxSize()) {
-        Surface(Modifier.fillMaxHeight().fillMaxWidth(.89f).enterPage("library", drawer = true)
-            .graphicsLayer { translationX = slide * direction }
-            .draggable(orientation = Orientation.Horizontal,
-                state = rememberDraggableState { dx -> slide = (slide + direction * dx).coerceAtMost(0f) },
-                onDragStopped = { speed ->
-                    if (slide < -80f * density.density || speed * direction < -850f * density.density) close()
-                    slide = 0f
-                }), shape = androidx.compose.foundation.shape.RoundedCornerShape(topEnd = 26.dp, bottomEnd = 26.dp)) {
-            Column(Modifier.safeDrawingPadding().imePadding().padding(18.dp)) {
-                var search by rememberSaveable { mutableStateOf(vm.searchChats.isNotEmpty()) }
-                var pinnedOnly by rememberSaveable { mutableStateOf(false) }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Auvia", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
-                    IconButton(onClick = { search = !search; if (!search) vm.searchChats = "" }) {
-                        Icon(Icons.Rounded.Search, "Search conversations")
-                    }
-                    IconButton(onClick = close) { Icon(Icons.Rounded.Close, "Close library") }
-                }
-                if (search) OutlinedTextField(vm.searchChats, { vm.searchChats = it.take(160) }, Modifier.fillMaxWidth(),
-                    shape = fieldShape(), label = { Text("Search chats and folders") }, singleLine = true)
-                LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-                    if (!search) item {
-                        listOf(Place.PROJECTS, Place.TOOLS, Place.AGENTS, Place.MODELS, Place.NOTES).forEach { place ->
-                            Row(Modifier.fillMaxWidth().softTap { go(place) }.heightIn(min = 50.dp).padding(horizontal = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                                Icon(place.mark.vector, null)
-                                Text(if (place == Place.LAYOUT) "Customize" else place.title)
-                            }
+    val ms = LocalStyle.current.transitionMs
+    val colors = MaterialTheme.colorScheme
+    var slide by remember { mutableFloatStateOf(if (ms == 0) 1f else 0f) }
+    var motion by remember { mutableStateOf<Job?>(null) }
+    var closing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    fun settle(end: Float, finished: () -> Unit = {}) {
+        motion?.cancel()
+        if (ms == 0 || slide == end) {
+            slide = end
+            finished()
+        } else motion = scope.launch {
+            animate(slide, end, animationSpec = tween(if (end == 0f) ms else ms * 3 / 2)) { value, _ ->
+                slide = value
+            }
+            finished()
+        }
+    }
+    fun dismiss(action: () -> Unit = close) {
+        if (closing) return
+        closing = true
+        settle(0f, action)
+    }
+    LaunchedEffect(Unit) { settle(1f) }
+    Dialog(onDismissRequest = { dismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false,
+        decorFitsSystemWindows = false)) {
+        val direction = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1f else -1f
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val width = (maxWidth * .87f).coerceAtMost(416.dp)
+            val widthPx = with(androidx.compose.ui.platform.LocalDensity.current) { width.toPx().coerceAtLeast(1f) }
+            Box(Modifier.fillMaxSize().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null, onClickLabel = "Dismiss drawer") { dismiss() })
+            Surface(Modifier.fillMaxHeight().width(width)
+                .graphicsLayer { translationX = (slide - 1f) * size.width * direction }
+                .draggable(orientation = Orientation.Horizontal, enabled = !closing,
+                    state = rememberDraggableState { dx -> slide = (slide + direction * dx / widthPx).coerceIn(0f, 1f) },
+                    onDragStarted = { motion?.cancel() },
+                    onDragStopped = { speed ->
+                        if (!closing) {
+                            val velocity = speed * direction / widthPx
+                            if (velocity < -1.5f || (velocity < 1.5f && slide < .68f)) dismiss() else settle(1f)
                         }
-                    }
-                    item {
-                        Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(if (pinnedOnly) "Pinned chats" else "Recent chats", Modifier.weight(1f),
-                                color = MaterialTheme.colorScheme.secondary)
-                            IconButton(onClick = { pinnedOnly = !pinnedOnly }) {
-                                Icon(if (pinnedOnly) Icons.Rounded.PushPin else Icons.Rounded.FilterList,
-                                    if (pinnedOnly) "Show all chats" else "Show pinned only")
-                            }
+                    }),
+                color = colors.onSurface.copy(alpha = .026f).compositeOver(colors.surface),
+                border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .5f)),
+                shape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp)) {
+                Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    var search by rememberSaveable { mutableStateOf(searchOnOpen || vm.searchChats.isNotEmpty()) }
+                    var pinnedOnly by rememberSaveable { mutableStateOf(false) }
+                    var showAll by rememberSaveable { mutableStateOf(false) }
+                    val muted = colors.onSurface.copy(alpha = if (LocalStyle.current.highContrast) 1f else .68f)
+                    Row(Modifier.fillMaxWidth().heightIn(min = 58.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Auvia", Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.headlineMedium,
+                            fontFamily = FontFamily.Serif, fontWeight = FontWeight.Medium)
+                        IconButton(onClick = { search = !search; if (!search) vm.searchChats = "" }) {
+                            Icon(Icons.Rounded.Search, "Search conversations", tint = muted)
                         }
+                        IconButton(onClick = { dismiss() }) { Icon(Icons.Rounded.Close, "Close library", tint = muted) }
                     }
-                    val shown = chats.filter { !pinnedOnly || it.pinned }
-                    if (shown.isEmpty()) item { Text("No conversations here yet.", Modifier.padding(10.dp)) }
-                    items(shown, key = { it.id }) { c ->
-                        var more by remember { mutableStateOf(false) }
-                        Row(Modifier.fillMaxWidth().background(if (c.id == vm.chat.id) MaterialTheme.colorScheme.surfaceContainerHigh
-                            else androidx.compose.ui.graphics.Color.Transparent, MaterialTheme.shapes.medium)
-                            .softTap { vm.open(c); selected() }.padding(start = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                val details = listOfNotNull(if (c.pinned) "Pinned" else null, c.folder.ifBlank { null },
-                                    if (c.draft.isNotBlank()) "Draft" else null).joinToString(" · ")
-                                if (details.isNotEmpty()) Text(details, style = MaterialTheme.typography.bodySmall)
-                            }
-                            Box {
-                                IconButton(onClick = { more = true }) { Icon(Icons.Rounded.MoreHoriz, "Manage " + c.label) }
-                                DropdownMenu(more, { more = false }) {
-                                    DropdownMenuItem(text = { Text(if (c.pinned) "Unpin" else "Pin") }, onClick = {
-                                        more = false
-                                        vm.update(vm.state.copy(chats = vm.state.chats.map { if (it.id == c.id) it.copy(pinned = !it.pinned) else it }))
-                                    })
-                                    DropdownMenuItem(text = { Text("Organize") }, onClick = { more = false; editing = c })
-                                    DropdownMenuItem(text = { Text("Delete") }, onClick = { more = false; deleting = c })
+                    if (search) {
+                        SearchPill(vm.searchChats, { vm.searchChats = it.take(160) },
+                            "Search chats and folders", autoFocus = true)
+                    }
+                    LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                        item {
+                            Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(when {
+                                    pinnedOnly -> "Pinned chats"
+                                    search -> "Results"
+                                    showAll -> "All chats"
+                                    else -> "Recents"
+                                }, Modifier.weight(1f), color = muted, style = MaterialTheme.typography.bodyMedium)
+                                IconButton(onClick = { pinnedOnly = !pinnedOnly }) {
+                                    Icon(if (pinnedOnly) Icons.Rounded.PushPin else Icons.Rounded.FilterList,
+                                        if (pinnedOnly) "Show all chats" else "Show pinned only", tint = muted)
                                 }
                             }
                         }
+                        val matches = chats.filter { !pinnedOnly || it.pinned }
+                        val detailed = showAll || pinnedOnly || search
+                        val shown = if (detailed) matches else matches.take(8)
+                        if (shown.isEmpty()) item { Text(if (search) "No matching chats." else "No conversations here yet.",
+                            Modifier.padding(8.dp), color = muted) }
+                        items(shown, key = { it.id }) { c ->
+                            var more by remember { mutableStateOf(false) }
+                            Row(Modifier.fillMaxWidth().softTap { dismiss { vm.open(c); selected() } }
+                                .heightIn(min = 48.dp).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (detailed) {
+                                        val details = listOfNotNull(if (c.pinned) "Pinned" else null, c.folder.ifBlank { null },
+                                            if (c.draft.isNotBlank()) "Draft" else null).joinToString(" · ")
+                                        if (details.isNotEmpty()) Text(details, style = MaterialTheme.typography.bodySmall, color = muted)
+                                    }
+                                }
+                                if (detailed) Box {
+                                    IconButton(onClick = { more = true }) { Icon(Icons.Rounded.MoreHoriz, "Manage " + c.label) }
+                                    DropdownMenu(more, { more = false }) {
+                                        DropdownMenuItem(text = { Text(if (c.pinned) "Unpin" else "Pin") }, onClick = {
+                                            more = false
+                                            vm.update(vm.state.copy(chats = vm.state.chats.map { if (it.id == c.id) it.copy(pinned = !it.pinned) else it }))
+                                        })
+                                        DropdownMenuItem(text = { Text("Organize") }, onClick = { more = false; editing = c })
+                                        DropdownMenuItem(text = { Text("Delete") }, onClick = { more = false; deleting = c })
+                                    }
+                                }
+                            }
+                        }
+                        if (!search && !pinnedOnly && matches.isNotEmpty()) item {
+                            Row(Modifier.fillMaxWidth().softTap { showAll = !showAll }.heightIn(min = 48.dp)
+                                .padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(if (showAll) "Show less" else "View all", Modifier.weight(1f),
+                                    color = muted, style = MaterialTheme.typography.bodyMedium)
+                                Icon(if (showAll) Icons.Rounded.ExpandLess else Icons.Rounded.ChevronRight, null, tint = muted)
+                            }
+                        }
+                        if (!search) item {
+                            Text("More", Modifier.padding(start = 8.dp, top = 28.dp, bottom = 10.dp),
+                                color = muted, style = MaterialTheme.typography.bodyMedium)
+                            listOf(Place.GITHUB, Place.PROJECTS, Place.TOOLS, Place.AGENTS, Place.MODELS, Place.NOTES).forEach { place ->
+                                Row(Modifier.fillMaxWidth().softTap { dismiss { go(place) } }.heightIn(min = 50.dp).padding(horizontal = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                                    Icon(place.mark.vector, null)
+                                    Text(if (place == Place.GITHUB) "GitHub connection" else place.title)
+                                }
+                            }
+                            Row(Modifier.fillMaxWidth().softTap { dismiss { vm.open(privateChat = true); selected() } }
+                                .heightIn(min = 50.dp).padding(horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                                Icon(Icons.Rounded.Timer, null)
+                                Text("Temporary chat")
+                            }
+                        }
+                    }
+                    if (vm.temporary) Text("Opening a different chat discards temporary messages.", style = MaterialTheme.typography.bodySmall)
+                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(48.dp).softTap { dismiss { go(Place.STUDIO) } }
+                            .background(colors.onSurface.copy(alpha = .14f), CircleShape), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.Settings, "Settings")
+                        }
+                        Box(Modifier.size(48.dp).softTap { dismiss { vm.open(); selected() } }
+                            .background(colors.onSurface, CircleShape), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.Edit, "New chat", tint = colors.surface)
+                        }
                     }
                 }
-                if (vm.temporary) Text("Opening a different chat discards temporary messages.", style = MaterialTheme.typography.bodySmall)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { go(Place.STUDIO) }) { Icon(Icons.Rounded.Settings, "Settings") }
-                    IconButton(onClick = { vm.open(privateChat = true); selected() }) { Icon(Icons.Rounded.Timer,"Temporary chat") }
-                    Button(onClick = { vm.open(); selected() }) { Text("New chat") }
-                }
             }
-        }
-        Box(Modifier.fillMaxHeight().weight(1f).clickable(onClickLabel = "Dismiss drawer", onClick = close))
         }
     }
     deleting?.let { c ->

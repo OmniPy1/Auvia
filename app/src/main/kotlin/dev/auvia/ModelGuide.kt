@@ -44,7 +44,12 @@ internal fun serverDescriptions(raw: String, route: Route): Map<String,String> {
 
 internal fun AuviaModel.preferenceId() = currentSpeakerKey().orEmpty()
 
-internal fun AuviaModel.chatStyle(): String = listOf(state.contextStyle(temporary),
+internal fun Workspace.projectContext(folder: String, privateChat: Boolean): String {
+    if (privateChat || !localOnly || folder.isBlank()) return ""
+    return projectBriefs[folder]?.let { "Project instructions supplied by the user:\n" + it }.orEmpty()
+}
+
+internal fun AuviaModel.chatStyle(): String = listOf(state.contextStyle(temporary), state.projectContext(chat.folder, temporary),
     state.styles[preferenceId()].orEmpty()).filter(String::isNotBlank).joinToString("\n\n")
 
 @Composable

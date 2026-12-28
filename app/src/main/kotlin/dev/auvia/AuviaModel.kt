@@ -226,9 +226,10 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     fun update(snapshot: Workspace) {
         if (!loaded) return
         saveDraft?.cancel()
-        state = snapshot
+        val current = snapshot.chats.map { it.folder }.toSet()
+        state = snapshot.copy(projectBriefs = snapshot.projectBriefs.filterKeys { it in current })
         storage = "Saving locally…"
-        saves.trySend(snapshot)
+        saves.trySend(state)
     }
 
     fun flush() {
@@ -248,7 +249,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
 
     internal fun selectOffer(id: String) {
         if (busy || listing || keyBusy || localOnly || state.provider != Route.ROUTER) return
-        if (offers.none { it.id == id }) return
+        if (offers.none { it.id == id && it.allowed(state.freeOnly) }) return
         dismiss()
         model = id
         if (!temporary) update(state.copy(model = id, origin = ROUTER_HOST))
@@ -298,6 +299,8 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                         when {
                             review != request() || localOnly || !foreground -> notice = "Review the request again."
                             offers.none { it.id == review.model } -> notice = "This model is unavailable. Pick another in Online models."
+                            state.freeOnly && offers.none { it.id == review.model && it.free } ->
+                                notice = "Free-only mode blocked this model. Choose a free listing."
                             else -> { speakPending = spoken; pending = review }
                         }
                     }
@@ -469,6 +472,36 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         prepare(item.spoken, skipLookup = true)
     }
 
+    internal fun searchWeb(item: Lookup, reviewed: Offer) {
+        if (!currentLookup(item) || item.weather != null || localOnly || state.provider != Route.ROUTER ||
+            keyBusy || !hasKey || listing || reviewed.id != model || reviewed !in offers ||
+            !reviewed.allowed(state.freeOnly, search = true)) return
+        val starting = chat
+        dismiss()
+        stopVoice()
+        val id = ++epoch
+        busy = true
+        notice = ""
+        partial = ""
+        record("Approved web search")
+        work = viewModelScope.launch {
+            try {
+                val result = engines.search(item.question, reviewed, requireNotNull(vault.read()))
+                ensureActive()
+                if (id == epoch && chat.id == starting.id && draft == item.question) {
+                    val label = WEB_LABEL + reviewed.id + " · " + java.time.Instant.now() + " · " + result.charge
+                    val turn = Turn(starting.draft, result.render(), label)
+                    replace(starting.copy(turns = starting.turns + turn, draft = ""))
+                    record("Web search · " + result.charge)
+                    if (foreground && !temporary && (item.spoken || state.voice.readReplies) && !voice.running) read(result.answer)
+                }
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) {
+                if (id == epoch) notice = "No complete search with sources. Your draft is intact. Charges may apply. Try the browser option."
+            } finally { if (id == epoch) busy = false }
+        }
+    }
+
     internal fun getForecast(item: Lookup, place: WeatherPlace) {
         if (!currentLookup(item)) return
         val query = item.weather ?: return
@@ -532,6 +565,10 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
             discoverModels(true, req, spokenTurn)
             return
         }
+        if (req.route == Route.ROUTER && state.freeOnly && offers.none { it.id == req.model && it.free }) {
+            notice = "Free-only mode blocked this model. Choose a free listing."
+            return
+        }
         if (localOnly) dispatch(null, spokenTurn) else { speakPending = spokenTurn; pending = req }
     }
 
@@ -555,6 +592,10 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         }
         if (req.route == Route.WEBUI && !webReady) return
         val offer = if (req.route == Route.ROUTER) offers.find { it.id == req.model } ?: return else null
+        if (offer != null && !offer.allowed(state.freeOnly)) {
+            notice = "Free-only mode blocked this model."
+            return
+        }
         val id = ++epoch
         val starting = chat
         attachment = null

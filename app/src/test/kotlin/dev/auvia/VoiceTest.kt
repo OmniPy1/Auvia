@@ -81,4 +81,29 @@ class VoiceTest {
         assertEquals(text, parts.joinToString(""))
         assertTrue(parts.all { it.length <= 4 && !it.last().isHighSurrogate() })
     }
+
+    @Test fun dictationControlsAreIndependentAndSurviveSpeakerOverrides() {
+        val options = VoicePrefs(soundEffects = true, autoStop = true, liveTranscript = false,
+            modelVoices = mapOf("device" to VoiceOutput("test", 100, 110)))
+        val restored = VoicePrefs.decode(JSONObject(options.encode().toString()))
+        assertEquals(options, restored)
+        assertTrue(restored.forModel("device").soundEffects)
+        assertFalse(restored.forModel("device").liveTranscript)
+        assertTrue(restored.forModel("device").autoStop)
+        val legacy = VoicePrefs.decode(JSONObject().put("soundEffects", "true").put("autoStop", 1))
+        assertFalse(legacy.soundEffects)
+        assertFalse(legacy.autoStop)
+        assertTrue(legacy.liveTranscript)
+    }
+
+    @Test fun voicePreviewUsesAppliedRateWithoutChangingSavedOutput() {
+        val android = VoicePrefs(voiceName = "system", speed = 200, pitch = 120)
+        val preview = android.previewOutput("supertonic:F1")
+        assertEquals(160, preview.speed)
+        assertEquals(100, preview.pitch)
+        assertEquals(70, android.copy(speed = 50).previewOutput("supertonic:F2").speed)
+        assertEquals("system", android.voiceName)
+        assertEquals(200, android.previewOutput("system2").speed)
+        assertEquals(120, android.previewOutput("system2").pitch)
+    }
 }

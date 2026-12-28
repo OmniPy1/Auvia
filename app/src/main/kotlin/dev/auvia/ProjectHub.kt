@@ -49,7 +49,9 @@ internal fun renameProject(state: Workspace, folder: String, name: String): Work
     if (folder.isEmpty() || name == folder || !validProjectName(name)) return null
     if (state.chats.none { it.folder == folder } ||
         state.chats.any { it.folder != folder && it.folder.equals(name, true) }) return null
-    return state.copy(chats = state.chats.map { if (it.folder == folder) it.copy(folder = name) else it })
+    val brief = state.projectBriefs[folder]
+    val moved = if (brief == null) state.projectBriefs else state.projectBriefs - folder + (name to brief)
+    return state.copy(projectBriefs = moved, chats = state.chats.map { if (it.folder == folder) it.copy(folder = name) else it })
 }
 
 internal fun projectText(chats: List<Conversation>, folder: String, drafts: Boolean): String {
@@ -171,6 +173,7 @@ internal fun ProjectHub(vm: AuviaModel, chat: () -> Unit) {
                     else { vm.open(Conversation(folder = folder)); chat() }
                 }) { Text(if (folder.isNullOrEmpty()) "Start a project" else "New chat here") }
                 if (!folder.isNullOrEmpty()) {
+                    ProjectBrief(vm, folder, canChange)
                     Row(Modifier.horizontalScroll(rememberScrollState())) {
                         TextButton(enabled = canChange, onClick = { begin(ProjectAction.RENAME) }) { Text("Rename") }
                         TextButton(enabled = canChange, onClick = { begin(ProjectAction.EXPORT) }) { Text("Export") }
@@ -299,5 +302,33 @@ internal fun ProjectHub(vm: AuviaModel, chat: () -> Unit) {
                     }
                 }) { Text(if (kind == ProjectAction.EXPORT) "Choose destination" else "Confirm") }
             }, dismissButton = { TextButton(onClick = { action = null }) { Text("Cancel") } })
+    }
+}
+
+@Composable
+private fun ProjectBrief(vm: AuviaModel, folder: String, enabled: Boolean) {
+    val saved = vm.state.projectBriefs[folder].orEmpty()
+    var show by remember(folder) { mutableStateOf(false) }
+    TextButton(enabled = enabled, onClick = { show = true }) {
+        Text(if (saved.isBlank()) "Add project instructions" else "Edit project instructions")
+    }
+    if (show) {
+        var draft by remember(folder) { mutableStateOf(saved) }
+        ActionSheet(onDismissRequest = { show = false }, title = { Text("Project instructions") },
+            scrollBody = true, text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(folder)
+                    Text("Used in regular on-device chat in this folder only. Responses may quote these details. Deleting the last chat clears the instructions.")
+                    OutlinedTextField(draft, { draft = it.take(2000) }, Modifier.fillMaxWidth(), minLines = 4,
+                        label = { Text("Goals, facts and preferences") }, shape = fieldShape())
+                    if (saved.isNotBlank()) TextButton(onClick = { draft = "" }) { Text("Clear text") }
+                }
+            }, confirmButton = {
+                Button(enabled = enabled, onClick = {
+                    val briefs = vm.state.projectBriefs
+                    vm.update(vm.state.copy(projectBriefs = if (draft.isBlank()) briefs - folder else briefs + (folder to draft.trim())))
+                    show = false
+                }) { Text(if (draft.isBlank() && saved.isNotBlank()) "Delete instructions" else "Save") }
+            }, dismissButton = { TextButton(onClick = { show = false }) { Text("Cancel") } })
     }
 }

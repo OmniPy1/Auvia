@@ -79,6 +79,17 @@ internal fun VoiceGraphic(
         val left = center.x - width / 2f
         val frequency = if (phase == VoicePhase.SPEAK || phase == VoicePhase.PREVIEW) prefs.pitch / 100f else 1f
         when (prefs.look) {
+            VoiceLook.PULSE -> {
+                val unit = minOf(width / 8f, size.height / 6f)
+                repeat(5) { i ->
+                    val x = center.x + (i - 2) * unit
+                    val energy = .65f + .35f * sin(t * 3f + i * 1.5f)
+                    val extent = (3 - kotlin.math.abs(i - 2)) * .80f
+                    val half = unit * (.025f + extent * energy * power)
+                    drawLine(colors.onSurface, Offset(x, center.y - half), Offset(x, center.y + half),
+                        strokeWidth = unit * .52f, cap = StrokeCap.Round)
+                }
+            }
             VoiceLook.RIBBON -> repeat(6) { layer ->
                 line.reset()
                 for (i in 0..88) {

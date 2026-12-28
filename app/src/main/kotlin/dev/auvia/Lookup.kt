@@ -22,7 +22,7 @@ import kotlin.math.round
 
 internal data class Lookup(val thread: String, val question: String, val spoken: Boolean, val weather: WeatherQuery?)
 
-private val webPattern = Regex("""(?i)^(?:(?:please |can you |could you )?(?:search (?:the web |online |for )?|look up |google |find (?:me )?(?:the )?latest )|.*\b(?:latest news|breaking news|today['’]?s (?:headlines|news|scores)|current score|live scores?|open now|near me|stock price)\b)""")
+private val webPattern = Regex("""(?i)^(?:(?:please |can you |could you )?(?:search (?:the web |online |for )?|look up |google |find (?:me )?(?:the )?latest )|.*\b(?:latest news|breaking news|today['’]?s (?:headlines|news|scores)|current score|live scores?|open now|near me|stock price|current news|game score|what time does .* close|where can i watch|who won .* (?:today|yesterday|last night))\b)""")
 internal fun isWebLookup(input: String) = webPattern.containsMatchIn(input.trim())
 
 private const val coarse = Manifest.permission.ACCESS_COARSE_LOCATION
@@ -83,8 +83,25 @@ internal fun LookupSheet(vm: AuviaModel, item: Lookup) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (weather == null) {
                     Text(item.question)
-                    Text("Open Google Search with just this question. Your chat history and keys stay here. Results open outside Auvia.")
-                    Button(onClick = { browser() }) { Text("Search with Google") }
+                    val offer = vm.offers.find { it.id == vm.model }
+                    if (!vm.localOnly && vm.hasKey && vm.state.provider == Route.ROUTER) {
+                        when {
+                            vm.state.freeOnly -> Text("Web answers are disabled by the free-only setting.")
+                            offer == null -> Text("Refresh your models in Online before using a paid web answer.")
+                            !offer.supportsSearch() -> Text("Choose a model marked Web tools for an in-chat search.")
+                            else -> {
+                                Text(offer.name, style = MaterialTheme.typography.titleMedium)
+                                Text(offer.rates)
+                                Text("Only this question goes to OpenRouter and its provider. A derived search can go to Perplexity. One paid search requested plus model charges, even for free text models. Check your key limit.")
+                                Button(enabled = !vm.listing && !vm.keyBusy, onClick = { vm.searchWeb(item, offer) }) {
+                                    Text("Approve paid web answer")
+                                }
+                                HorizontalDivider()
+                            }
+                        }
+                    }
+                    Text("Open the question in Google instead. Results open outside Auvia.")
+                    OutlinedButton(onClick = { browser() }) { Text("Search with Google") }
                 } else {
                     Text("Open-Meteo gets the city you enter or your approximate coordinates for this forecast. No chat or API key is sent.")
                     if (weather.city.isBlank()) {

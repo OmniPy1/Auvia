@@ -14,9 +14,9 @@ class ThemeUiTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
     private val navigationTab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
 
-    private fun tab(label: String) = ui.onNode(navigationTab and hasText(label))
+    private fun tab(label: String) = ui.onNode(navigationTab and hasTestTag("dock-" + label.uppercase()))
 
-    @Test fun tabSelectionRemainsAccessibleWithoutAnIndicator() {
+    @Test fun tabSelectionRemainsAccessibleWithoutLabels() {
         ui.waitUntil(15000) { ui.onAllNodes(navigationTab).fetchSemanticsNodes().size == 4 }
         val names = listOf("Chat", "Notes", "Activity", "Studio")
         tab("Chat").assertIsSelected()
