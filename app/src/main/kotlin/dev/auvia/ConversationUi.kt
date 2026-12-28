@@ -120,7 +120,7 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
     }
     var expanded by rememberSaveable { mutableStateOf(false) }
     val window = vm.window()
-    val canEdit = !vm.busy && !vm.importing
+    val canEdit = !vm.busy && !vm.importing && !vm.pictureBusy
     var showHighlights by remember { mutableStateOf(false) }
     var phoneActions by remember(vm.chat.id, vm.draft, vm.foreground, canEdit) { mutableStateOf(false) }
     var showPicture by remember { mutableStateOf(false) }

@@ -31,7 +31,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modifier, showName: Boolean = false) {
     var open by remember { mutableStateOf(false) }
-    val ready = !vm.busy && vm.loaded && !vm.listing && !vm.importing
+    val ready = !vm.busy && vm.loaded && !vm.listing && !vm.importing && !vm.pictureBusy
     val current = if (vm.localOnly) vm.localName else vm.model.ifBlank { vm.state.provider.label }
     val displayName = showName || (if (vm.localOnly) vm.state.weightId.isNotBlank() else vm.model.isNotBlank())
     val fill = MaterialTheme.colorScheme.onSurface.copy(alpha = .075f)

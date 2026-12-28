@@ -19,7 +19,9 @@ data class VoiceOutput(val id: String, val speed: Int, val pitch: Int) {
 internal fun speakerKey(route: Route, host: String, model: String): String? {
     if (route == Route.DEVICE) return "device"
     if (!validOrigin(host) || host.length > 256 || !model.matches(Regex("[a-zA-Z0-9._:/~-]{1,128}"))) return null
-    val binding = listOf(route.name, host.lowercase(Locale.ROOT), model).joinToString("\n")
+    // Keep the existing per-model voice and response preferences after DIRECT is split.
+    val identity = if (route.fixedOrigin.isNotEmpty()) "DIRECT" else route.name
+    val binding = listOf(identity, host.lowercase(Locale.ROOT), model).joinToString("\n")
     return MessageDigest.getInstance("SHA-256").digest(binding.toByteArray())
         .joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
 }

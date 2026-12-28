@@ -81,6 +81,7 @@ class Engines(private val app: android.content.Context) {
         consent: Request?,
         token: String? = null,
         file: WholeFile? = null,
+        approveAfterUpload: suspend () -> Boolean = { false },
         onPartial: (String) -> Unit = {}
     ): String = coroutineScope {
         require(request.authorized(localOnly, consent) && request.attachmentId == file?.nonce)
@@ -137,6 +138,8 @@ class Engines(private val app: android.content.Context) {
                             require(!source.request(4L * 1024 * 1024 + 1))
                             indexedFile(source.readUtf8())
                         }
+                        ensureActive()
+                        if (!approveAfterUpload()) throw UploadDeclined()
                         ensureActive()
                         payload.put("files", JSONArray().put(JSONObject().put("type","file").put("id",ref)))
                     }
@@ -213,6 +216,7 @@ class Engines(private val app: android.content.Context) {
     }
 }
 
+internal class UploadDeclined : IOException()
 internal class HttpFailure(val code: Int) : IOException()
 
 internal fun endpoint(origin: String, operation: String, route: Route = Route.OLLAMA): HttpUrl {

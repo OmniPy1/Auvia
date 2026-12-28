@@ -20,7 +20,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         else if (deviceModels.installed.any { it.id == state.weightId }) "Ready" else "Import again"
     private fun deviceRequest(text: String) = Request(Route.DEVICE, "", state.weightId.ifEmpty { "Gemini Nano" }, text)
     fun useDevice(id: String) {
-        if (busy || listing || !loaded || importing) return
+        if (busy || listing || !loaded || importing || pictureBusy) return
         if (id.isNotEmpty() && deviceModels.installed.none { it.id == id }) return
         dismiss()
         attachment = null
@@ -43,7 +43,9 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     internal var attachment by mutableStateOf<WholeFile?>(null)
     private var sessionKey by mutableStateOf("")
     private var keyHost by mutableStateOf("")
-    internal val serverHost get() = origin.trim().trimEnd('/')
+    internal val serverHost get() = origin.trim().trimEnd('/').let {
+        if (state.provider == Route.CUSTOM) it.removeSuffix("/v1") else it
+    }
     internal val webReady get() = state.provider == Route.WEBUI && sessionKey.isNotBlank() && keyHost == serverHost
     internal val canAttach get() = !localOnly && webReady && !temporary
     internal fun bindWebKey(key: String) {
@@ -85,7 +87,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     internal fun saveKey(value: String) {
         val route = state.provider
         val host = serverHost
-        if (busy || keyBusy || listing || localOnly || !route.direct) return
+        if (busy || keyBusy || listing || localOnly || importing || pictureBusy || !route.direct) return
         if (!route.accepts(host) || (value.isNotEmpty() && !validProviderKey(value))) {
             notice = "Check the HTTPS address and enter the API key issued by this provider."
             return
@@ -250,6 +252,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
+            runCatching { ForecastBoard.stop(getApplication()) }
             runCatching { scans.removeAbandoned() }
             runCatching { getApplication<Application>().deleteFile("auvia-last.txt") }
         }
@@ -324,7 +327,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setLocal(on: Boolean) {
-        if (!loaded || busy || listing || keyBusy) return
+        if (!loaded || busy || listing || keyBusy || importing || pictureBusy) return
         dismiss()
         if (on) attachment = null
         update(state.copy(localOnly = on))
@@ -334,7 +337,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun switchProtocol(route: Route) {
-        if (route == Route.DEVICE || route == state.provider || busy || listing || localOnly || keyBusy) return
+        if (route == Route.DEVICE || route == state.provider || busy || listing || localOnly || keyBusy || importing || pictureBusy) return
         val host = if (route == Route.CUSTOM) state.customHost else route.fixedOrigin
         resetConnection(host)
         model = state.directModels[route.name].orEmpty()
@@ -345,7 +348,10 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     fun changeOrigin(text: String) {
         if (busy || listing || keyBusy || state.provider.fixedOrigin.isNotEmpty()) return
         resetConnection(text)
-        if (state.provider == Route.CUSTOM && serverHost == state.customHost) refreshKey()
+        if (state.provider == Route.CUSTOM && serverHost == state.customHost) {
+            model = state.directModels[Route.CUSTOM.name].orEmpty()
+            refreshKey()
+        }
     }
 
     private fun resetConnection(text: String) {
@@ -588,7 +594,9 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         work = viewModelScope.launch {
             try {
                 val answer = Weather.forecast(place, query.day)
-                withContext(Dispatchers.IO) { ForecastBoard.remember(getApplication(), place, answer) }
+                if (!temporary && query.day == 0 && item.weather?.city?.isNotBlank() == true) {
+                    withContext(Dispatchers.IO) { ForecastBoard.remember(getApplication(), place, answer) }
+                }
                 ensureActive()
                 if (id == epoch && chat.id == starting.id && sameAsk(draft, item.question)) {
                     val turn = Turn(starting.draft, answer, "Open-Meteo · https://open-meteo.com/", 0L, 0L)
@@ -728,7 +736,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     internal fun clearPhone() { pendingPhone = null }
 
     fun prepare(spokenTurn: Boolean = false, skipLookup: Boolean = false) {
-        if (busy || listing || importing || !loaded || voice.capturing) return
+        if (busy || listing || importing || pictureBusy || !loaded || voice.capturing) return
         if (!temporary && state.chats.sumOf { c -> c.turns.sumOf { it.question.length + it.answer.length } + c.draft.length } > 2000000) {
             notice = "The encrypted workspace is full. Export and remove older conversations before continuing."
             return
@@ -855,6 +863,29 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    internal var uploadedPrompt by mutableStateOf<Request?>(null)
+        private set
+    private var uploadDecision: CompletableDeferred<Boolean>? = null
+
+    internal fun decideUpload(accept: Boolean) {
+        val review = uploadedPrompt ?: return
+        uploadDecision?.complete(accept && foreground && !localOnly && webReady &&
+            review.origin == serverHost && review.model == model.trim())
+    }
+
+    private suspend fun awaitFilePrompt(req: Request): Boolean {
+        val decision = CompletableDeferred<Boolean>()
+        uploadDecision = decision
+        uploadedPrompt = req
+        return try { decision.await() }
+        finally {
+            if (uploadDecision === decision) {
+                uploadedPrompt = null
+                uploadDecision = null
+            }
+        }
+    }
+
     fun confirm() {
         val approved = pending ?: return
         val speak = speakPending
@@ -906,7 +937,8 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                     notice = "Connection changed. Review the message again."
                     return@launch
                 }
-                val output = engines.infer(req, localOnly, approval, token, selected) { text ->
+                val output = engines.infer(req, localOnly, approval, token, selected,
+                    approveAfterUpload = { awaitFilePrompt(req) }) { text ->
                     if (epoch == id) partial = text
                 }
                 ensureActive()
@@ -922,6 +954,11 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (_: UploadDeclined) {
+                if (epoch == id) {
+                    restoreAsk(starting)
+                    notice = "File uploaded. Message cancelled and draft restored."
+                }
             } catch (e: LocalFailure) {
                 if (epoch == id) {
                     restoreAsk(starting)
@@ -968,6 +1005,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         stopVoice()
         dismiss()
         if (!busy) return
+        decideUpload(false)
         val ask = liveAsk
         val thread = chat.id
         epoch++

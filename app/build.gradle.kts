@@ -16,7 +16,7 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         externalNativeBuild { cmake { arguments += "-DANDROID_STL=c++_static"; targets += "auvia_local" } }
         if (candidateBuild) testInstrumentationRunnerArguments["auviaVoicePack"] = "1"
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = "dev.auvia.AuviaTestRunner"
         targetSdk = 35
         versionCode = 35
         versionName = "0.13.21"

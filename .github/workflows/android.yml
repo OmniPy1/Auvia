@@ -45,8 +45,10 @@ jobs:
           keytool -genkeypair -keystore "$store" -storetype PKCS12 -alias auvia-candidate -dname "CN=Auvia Private Candidate" -keyalg RSA -keysize 3072 -validity 3650 -storepass:env AUVIA_TEST_PASSWORD -keypass:env AUVIA_TEST_PASSWORD
           echo "AUVIA_TEST_PASSWORD=$AUVIA_TEST_PASSWORD" >> "$GITHUB_ENV"
           echo "AUVIA_TEST_STORE=$store" >> "$GITHUB_ENV"
+      - name: Check JVM tests and compile instrumentation before building native binaries
+        run: gradle --console=plain --continue :core:test :app:testReleaseUnitTest :app:compileReleaseAndroidTestKotlin
       - name: Verify and assemble private release
-        run: gradle --no-daemon --console=plain :core:test :app:testReleaseUnitTest :app:assembleRelease :app:assembleReleaseAndroidTest :app:releaseInventory
+        run: gradle --console=plain :app:assembleRelease :app:assembleReleaseAndroidTest :app:releaseInventory
       - name: Check signature, application ID and release flags
         run: |
           cp app/build/reports/auvia/release.cdx.json Auvia-candidate.cdx.json

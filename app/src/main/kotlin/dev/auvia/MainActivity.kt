@@ -318,6 +318,19 @@ private fun WorkspaceScreen(vm: AuviaModel, requested: Place?, action: String, c
                     }) { Text("Set reminder") } },
                     dismissButton = { TextButton(onClick = { vm.pendingReminder = null }) { Text("Cancel") } })
             }
+            vm.uploadedPrompt?.let { request ->
+                ActionSheet(onDismissRequest = { vm.decideUpload(false) }, scrollBody = true,
+                    title = { Text("Send message with uploaded file?") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(request.origin + request.route.chatPath)
+                            Text("The file has already been uploaded. Send this text and the file reference to " + request.model + "?")
+                            Text(request.prompt)
+                        }
+                    },
+                    confirmButton = { Button(onClick = { vm.decideUpload(true) }) { Text("Send once") } },
+                    dismissButton = { TextButton(onClick = { vm.decideUpload(false) }) { Text("Cancel message") } })
+            }
             vm.pending?.let { request ->
                 ActionSheet(onDismissRequest = vm::dismiss, title = { Text("Review this request") },
                     text = {
@@ -329,6 +342,7 @@ private fun WorkspaceScreen(vm: AuviaModel, requested: Place?, action: String, c
                                 vm.attachment?.let { file ->
                                     Text("Upload entire file · " + file.label, color = accent)
                                     Text(file.host + "/api/v1/files/")
+                                    Text("You will confirm the message separately after the upload.")
                                     Text("All bytes including hidden data will be sent to the server for indexing. It may forward data and retain copies even on failure. Remove uploads in Open WebUI. The model can receive excerpts. Charges may apply.")
                                 }
                             }
@@ -341,7 +355,7 @@ private fun WorkspaceScreen(vm: AuviaModel, requested: Place?, action: String, c
                             HorizontalDivider(Modifier.padding(vertical = 12.dp))
                             Text(request.prompt)
                         }
-                    }, confirmButton = { Button(onClick = vm::confirm) { Text(if (request.attachmentId != null) "Upload and send once" else "Send once") } },
+                    }, confirmButton = { Button(onClick = vm::confirm) { Text(if (request.attachmentId != null) "Upload file only" else "Send once") } },
                     dismissButton = { TextButton(onClick = vm::dismiss) { Text("Cancel") } })
             }
             if (vm.loaded && !vm.introduced) FirstRun(vm)
@@ -618,6 +632,7 @@ private fun ToolScreen(vm: AuviaModel, list: LazyListState, page: Place, go: (Pl
                                 Text("Online models")
                             }
                         } else OnlineControls(vm)
+                        RemoteTools(vm)
                         Button(onClick = { go(Place.CHAT) }) { Text("Back to chat") }
                     }
                     Place.MEMORY -> PersonalContext(vm, go)

@@ -28,7 +28,7 @@ class OnlineTest {
             vm.prepare()
         }
         ui.onNodeWithText("Use approximate location").assertDoesNotExist()
-        ui.onNodeWithText("Get forecast").assertExists()
+        ui.onNodeWithText("Find city").assertExists()
         ui.onNodeWithText("Cancel").performClick()
         ui.runOnIdle { vm.open() }
         ui.onNodeWithContentDescription("Choose model").performClick()

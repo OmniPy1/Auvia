@@ -65,6 +65,10 @@ internal fun OnlineControls(vm: AuviaModel) {
             placeholder = { Text("https://your-server.example") })
         Text("Trusted origins only. Chat uses " + route.chatPath + ".", style = MaterialTheme.typography.bodySmall)
     }
+    if (route == Route.CUSTOM && host.isNotEmpty() && !route.accepts(host)) {
+        Text("Use an HTTPS origin, optionally ending in /v1. Remove other paths, credentials and query parameters.",
+            style = MaterialTheme.typography.bodySmall, color = colors.error)
+    }
     key(route, host) {
         if (route.direct) {
             ProviderKey(vm, route, host, enabled)

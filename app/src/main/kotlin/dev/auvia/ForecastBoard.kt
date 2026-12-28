@@ -13,14 +13,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.work.CoroutineWorker
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.concurrent.TimeUnit
 
 internal fun forecastBrief(answer: String): String =
     answer.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.take(2).joinToString(" · ").take(180)
@@ -48,19 +45,7 @@ internal object ForecastBoard {
             .putString("lat", place.lat.toString())
             .putString("lon", place.lon.toString())
             .commit()
-        schedule(context)
         ShortcutWidget.refreshAll(context)
-    }
-
-    fun writeLine(context: Context, line: String) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString("line", line.take(180))
-            .commit()
-    }
-
-    fun schedule(context: Context) {
-        val request = PeriodicWorkRequestBuilder<ForecastWorker>(30, TimeUnit.MINUTES).build()
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.KEEP, request)
     }
 
     fun stop(context: Context) {
@@ -70,13 +55,8 @@ internal object ForecastBoard {
 
 class ForecastWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
-        val saved = ForecastBoard.read(applicationContext)
-        val lat = saved.lat
-        val lon = saved.lon
-        if (lat != null && lon != null && saved.label.isNotBlank()) {
-            val answer = runCatching { Weather.forecast(WeatherPlace(saved.label, lat, lon), 0) }.getOrNull()
-            if (answer != null) ForecastBoard.writeLine(applicationContext, forecastBrief(answer))
-        }
+        // Old installations may still have a queued periodic worker. Refresh only the cached display.
+        ForecastBoard.stop(applicationContext)
         ShortcutWidget.refreshAll(applicationContext)
         return Result.success()
     }
@@ -98,6 +78,7 @@ internal fun ForecastCard(openChat: () -> Unit) {
             } else {
                 Text(saved.label, color = MaterialTheme.colorScheme.primary)
                 Text(saved.line.ifBlank { "No forecast line yet." })
+                Text("Refresh once to send the saved coordinates to Open-Meteo. There are no background requests.")
                 Button(enabled = !busy, onClick = {
                     val place = WeatherPlace(saved.label, saved.lat!!, saved.lon!!)
                     busy = true
@@ -117,9 +98,12 @@ internal fun ForecastCard(openChat: () -> Unit) {
                 }) { Text(if (busy) "Refreshing" else "Refresh forecast") }
                 TextButton(onClick = openChat) { Text("Use a different city") }
                 TextButton(enabled = !busy, onClick = {
-                    ForecastBoard.stop(context)
-                    note = "Widget updates stopped. The last forecast line stays until you refresh."
-                }) { Text("Stop widget updates") }
+                    context.getSharedPreferences("auvia.widget", Context.MODE_PRIVATE).edit()
+                        .remove("line").remove("lat").remove("lon").remove("label").apply()
+                    saved = ForecastBoard.read(context)
+                    scope.launch(Dispatchers.IO) { ShortcutWidget.refreshAll(context) }
+                    note = "Saved widget forecast cleared."
+                }) { Text("Clear saved forecast") }
             }
             if (note.isNotBlank()) Text(note, style = MaterialTheme.typography.bodySmall)
         }

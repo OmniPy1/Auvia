@@ -6,6 +6,47 @@ adb shell am start -W -n dev.auvia.candidate12/dev.auvia.MainActivity
 sleep 4
 adb shell dumpsys activity activities | grep -E '(ResumedActivity|topResumedActivity).*dev.auvia.candidate12'
 mkdir -p capture-check
+# Exercise the 0.13 first-run flow and the two paths from the owner's recording.
+python3 - <<'PY'
+import re, subprocess, time, xml.etree.ElementTree as ET
+def tap(label):
+    for attempt in range(3):
+        dump = subprocess.run(["adb","exec-out","uiautomator","dump","/dev/tty"],capture_output=True).stdout
+        if b"</hierarchy>" not in dump:
+            time.sleep(1)
+            continue
+        root = ET.fromstring(dump[dump.index(b"<?xml"):dump.index(b"</hierarchy>")+12])
+        for node in root.iter("node"):
+            if label in (node.get("text"),node.get("content-desc")):
+                x,y,r,b=map(int,re.findall(r"\d+",node.get("bounds")))
+                subprocess.run(["adb","shell","input","tap",str((x+r)//2),str((y+b)//2)], check=True)
+                time.sleep(.8)
+                return
+    raise RuntimeError("Could not find " + label)
+def shot(name):
+    with open("capture-check/"+name+".png","wb") as f:
+        subprocess.run(["adb","exec-out","screencap","-p"], stdout=f, check=True)
+def back():
+    subprocess.run(["adb","shell","input","keyevent","KEYCODE_BACK"],check=True)
+    time.sleep(.9)
+shot("welcome")
+for _ in range(5): tap("Continue")
+tap("Open Auvia")
+time.sleep(3)
+tap("Give me ideas")
+shot("ideas")
+back()
+tap("Add or use a tool")
+shot("files")
+back()
+tap("Choose model")
+tap("Online models")
+shot("online")
+tap("Choose provider")
+shot("providers")
+back()
+back()
+PY
 adb exec-out screencap -p > capture-check/chat.png
 # The encoder may emit a single frame if there are no display changes.
 # Resolve the control by accessibility label so this works at different densities.

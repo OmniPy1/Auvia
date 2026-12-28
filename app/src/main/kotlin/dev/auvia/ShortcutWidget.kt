@@ -14,7 +14,6 @@ import kotlinx.coroutines.runBlocking
 
 class ShortcutWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        ForecastBoard.schedule(context)
         val pending = goAsync()
         thread {
             val chats = loadChats(context)
@@ -24,10 +23,6 @@ class ShortcutWidget : AppWidgetProvider() {
             }
             pending.finish()
         }
-    }
-
-    override fun onEnabled(context: Context) {
-        ForecastBoard.schedule(context)
     }
 
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) {

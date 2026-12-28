@@ -63,8 +63,8 @@ internal fun ModelGuide(vm: AuviaModel, voice: () -> Unit) {
         vm.localOnly -> Text("On-device text generation for short questions, summaries and rewrites. Auvia checks readiness and can request the Android download where offered.")
         vm.state.provider.direct -> Text(vm.descriptions[vm.model] ?: "Direct text chat. Model access and charges depend on your provider account.")
         else -> {
-            Text("This saved server connection is not used.")
-            Text("Choose Use an API key. Auvia does not send the chat to a private server.")
+            Text("Check your server’s model and privacy settings.")
+            Text("You will review the server address and exact message before sending.")
         }
     }
     Text("Settings for this model", style = MaterialTheme.typography.titleSmall)

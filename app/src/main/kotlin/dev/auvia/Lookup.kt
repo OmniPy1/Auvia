@@ -85,7 +85,7 @@ internal fun LookupSheet(vm: AuviaModel, item: Lookup) {
             try {
                 val place = nearby(context)
                 if (place == null) error = "No nearby location available. Enter a city instead."
-                else vm.getForecast(item, place)
+                else candidates = listOf(place)
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { error = "Couldn’t get a location. Enter a city instead." }
             finally { finding = false; locate = false }
@@ -167,7 +167,6 @@ internal fun LookupSheet(vm: AuviaModel, item: Lookup) {
                                 if (vm.currentLookup(item)) {
                                     when (places.size) {
                                         0 -> error = "No match. Try just the city name or ZIP."
-                                        1 -> vm.getForecast(item, places.first())
                                         else -> candidates = places
                                     }
                                 }
@@ -176,9 +175,14 @@ internal fun LookupSheet(vm: AuviaModel, item: Lookup) {
                             catch (_: Exception) { error = "Couldn’t search cities. Check your connection." }
                             finally { finding = false }
                         }
-                    }) { Text("Get forecast") }
+                    }) { Text("Find city") }
                     if (finding) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    if (candidates.isNotEmpty()) Text("Which place?")
+                    if (candidates.isNotEmpty()) {
+                        Text("Confirm a place to send its coordinates to Open-Meteo once.")
+                        if (!vm.temporary && weather.day == 0 && weather.city.isNotBlank()) {
+                            Text("This city and today’s forecast will appear on your widget. Clear them in Activity.")
+                        }
+                    }
                     candidates.forEach { place ->
                         TextButton(enabled = !finding, onClick = { vm.getForecast(item, place) }) { Text(place.label) }
                     }
