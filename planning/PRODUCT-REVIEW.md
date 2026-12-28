@@ -1,5 +1,9 @@
 # Auvia for daily use
 
+## Follow-up in 0.11.0
+
+The review below is the pre-change baseline. [Preview notes](../PREVIEW.md) and [verification](VERIFICATION.md) track the changes. The candidate addresses portions of items 2–10 and 12. It includes the phone clock, a reviewed web search path, local voice turns, model controls, gestures, file excerpts, project instructions, answer editing and phone handoff. Installation continuity, provider testing, full project memory, media creation, tablet layouts and device-level acceptance remain open. No subscription, remote control, locked-phone permission or hosted integration is implied by a visual reference.
+
 **Product and interface review · December 27, 2026**  
 [Reviewed Android revision](https://github.com/OmniPy1/Auvia/tree/41b12d6ca567822a6be65a098c724f83d19a8ee4) · [Installation and limits](../PREVIEW.md) · [Verification](VERIFICATION.md) · [Full product directive](DIRECTIVE-AUDIT.md)
 

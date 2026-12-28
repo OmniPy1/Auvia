@@ -1,4 +1,14 @@
-# Verification record · 2026-12-27
+# Verification record · 2026-12-28
+
+## 0.11.0 private Android candidate
+
+[Source 1e5f0f7](https://github.com/OmniPy1/Auvia/commit/1e5f0f7e9611db72781180da7e6bb68f97bb60be) · [Successful Android verification run](https://github.com/OmniPy1/Auvia/actions/runs/52241865152)
+
+- 14 core and 127 app JVM tests plus 30 installed Android 15 emulator tests passed with zero failures or skips. This includes horizontal page navigation, bar dragging, drawer draft retention, offline model selection, settings filters, microphone entry and the visual preview switch. The emulator uses disabled system animations. This does not establish physical gesture timing or voice quality.
+- Fixed the [missing on-device model label](https://github.com/OmniPy1/Auvia/actions/runs/52234329366) and updated display-coordinate capture checks after [a timeout](https://github.com/OmniPy1/Auvia/actions/runs/52236730276). Despite a passing suite, [run 32](https://github.com/OmniPy1/Auvia/actions/runs/52239082137) visibly retained Chat after opening Settings. Run 33 gives each screen a fresh rendered surface. The test verifies the accessibility tree and screen pixels. The search area showed 545 bright pixels and 13,526 of 13,632 changed pixels. The two final emulator frames were also inspected.
+- Release assembly, Android lint task, APK signature verification, package and non-debuggable checks passed. Rechecked the archive digest, both contained checksums and APK ZIP integrity. APK SHA-256 is `df65683b61faa98e5f3143800f84705c2fb7f683ed2f4a3e37c413785db32e15`. The dependency inventory has 163 components. License review remains open, including 162 without direct cached license names.
+- No physical OnePlus 15, Bluetooth, live permission and audio round trip, paid OpenRouter query, long-running device trial, full performance or security certification. Voice and screen recordings were sampled for design reference. This build uses a one-run test certificate and the isolated dev.auvia.candidate11 package. See [installation and data transfer](../PREVIEW.md).
+
 
 ## 0.10.0 private Android candidate
 

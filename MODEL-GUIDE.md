@@ -1,6 +1,6 @@
-# Models, voices and files · private candidate 0.10.0
+# Models, voices and files · private candidate 0.11.0
 
-Start at **Studio → AI tools → Models**. Use the model name beside the plus button in the composer to switch or reopen model settings. Auvia starts in on-device mode. Each remote send asks for review. Never enter a key in a message, a file for analysis, an issue or a screenshot.
+Start at **Studio → AI tools → Models**. Use the layers or cloud icon in the composer to switch or reopen model settings. Auvia starts in on-device mode. Each remote send asks for review. Never enter a key in a message, a file for analysis, an issue or a screenshot.
 
 ## Start here for no-account chat
 
@@ -91,7 +91,15 @@ The optional pack runs locally through ONNX Runtime. No Hugging Face login or AP
 
 Auvia fetches the pinned license, Unicode map, speaker styles and four graphs. The installer validates the data shapes and four graph digests before activating the staged directory in private storage. During inference it normalizes English text, splits by sentence and length, predicts durations and generates mono 44.1 kHz floating-point audio. The playback queue bounds lookahead. Native memory pressure, thermal behavior and perceived naturalness need checks with the chosen chat model on the actual phone.
 
+## Voice and navigation in 0.11
+
+The chat waveform opens a foreground voice session. In Voice settings choose **Voices** to preview available voices. Live transcript visibility is separate from chat retention. With supported recognition, auto-stop asks to finish after three seconds without changed partial text, or five with longer pauses enabled. Android may stop earlier or supply no partial results. If recognition fails, review any recoverable text before using it. Muting discards the current phrase. Hands-free listening is opt-in for a ready local model. External lookup review, changing models, leaving the foreground or ending the session stops the loop. Paid model calls still require review.
+
 ## Live lookups
+
+- Standalone requests for your current time or date use the device clock and time zone. Asking for the weather can open the lookup even before an offline model is installed.
+- For a sourced answer in chat, load the OpenRouter catalog, choose a **Web tools** model and ask a short explicit search question. Review the actual question. **Approve paid web answer** requests one [OpenRouter web search](https://openrouter.ai/docs/guides/features/server-tools/web-search) using Perplexity. Only the question and search instructions are included. A model may refuse a tool call or omit citations. Failed attempts can still cost money. Auvia requires a completed reply, exactly one reported search and usable HTTPS citations. Tap the source count and inspect the URL before opening it.
+- The free-only filter blocks this paid web action even with a free text model. It applies to listed OpenRouter text and request prices, not third-party charges or another service. Star up to 50 catalog favorites. Only models still in the loaded catalog appear.
 
 Ask “What's the weather?” with the waveform, or type “Will it rain in Iowa City tomorrow?” and tap send. English weather questions use a separate lookup before model selection. No inference key, model download or AI credits are needed. A location question can open a network confirmation even in on-device mode. Cancel keeps the question. **Ask model instead** follows the ordinary chat path and may lack live data.
 

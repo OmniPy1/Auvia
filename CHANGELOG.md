@@ -1,5 +1,9 @@
 # Change history
 
+## 2026-12-28 · 0.11.0 private candidate
+
+Redesigned the chat header, drawer, expanding composer, grouped settings, search fields and tab bar. Added drag previews, page swipes, optional haptics, startup destination, full-screen chat, conversation outline and editable answer copies. Added a foreground voice session, partial recovery, a voice carousel and transcript controls. Added model favorites, free-only controls, paid web search review, phone time, project instructions, Android action drafts, archive search and PDF batches. See [usage and limits](PREVIEW.md) and [verification](planning/VERIFICATION.md).
+
 ## 2026-12-27 · 0.10.0 private candidate
 
 Online setup now starts with an OpenRouter key. Added key verification, automatic account discovery, publisher filters and price refresh on restored selections. Ordinary spoken prompts now start local generation or online review. Added a separate Open-Meteo forecast path for typed and spoken questions, optional coarse location, city fallback and an explicit browser handoff for common web searches. See [setup and privacy](MODEL-GUIDE.md#live-lookups).

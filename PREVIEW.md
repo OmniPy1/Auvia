@@ -1,12 +1,21 @@
-# Auvia · private Android candidate 0.10.0
+# Auvia · private Android candidate 0.11.0
 
 **Development in progress** · [Build evidence](planning/VERIFICATION.md) · [Remaining milestones](planning/DELIVERY.md) · [Full directive](planning/DIRECTIVE-AUDIT.md)
 
 The table describes source behavior. For executed checks and limitations, use the linked evidence. Use synthetic data during evaluation.
 
+## Changes in this candidate
+
+- Tap a tab to switch. On a phone, hold or drag along the icons for a floating title and a dimmed preview with the destination icon. Release on a tab to open it. Move well above the bar before lifting to cancel. Swipe horizontally over page content to move one tab. Swiping right from Chat opens conversations. Nested controls handle their own gestures. The keyboard hides the phone bar.
+- Set **Default tab**, **Full screen in chat**, **Haptic feedback on tabs** or **Highlight the active icon** under **Personal → Navigation & layout**. Apply the layout to keep changes. Full-screen chat leaves the top controls available. Feedback follows device settings.
+- Search chats from the top bar. In an existing conversation, open the three-dot menu for the outline, pinning and find. Tap a question in the outline to jump there. Open response actions in a regular chat to edit a separate Markdown copy, preview it and save up to 4,000 characters in Notes.
+- In **Projects**, set project instructions for regular on-device prompts. Temporary conversations and remote prompts exclude those instructions. Moving or deleting the final chat can remove its empty project's instructions. Save a separate copy before reorganizing folders.
+- **+ → Tools → Phone actions** prepares a map search, an event, an email or a text for review, or opens the phone's timers. A compatible installed app is required. Check the destination, recipient and account in that app.
+- **+ → Files → Any file** can search supported text inside ZIP, DOCX and XLSX archives. Review excerpts and omissions before insertion. Scanning stops at the documented bounds in the picker. **Scan PDF page** accepts up to eight pages per batch. Large files can be selected without guaranteeing full extraction, upload or inclusion in a model's context.
+
 ## Install and build
 
-Download **Auvia-candidate** from the [private workflow](https://github.com/OmniPy1/Auvia/actions/workflows/android.yml) for the verified source commit. The archive expires after seven days. Check both files against SHA256SUMS. The app uses the release build type, package `dev.auvia.candidate10`, minimum API 26, target 35. It installs alongside 0.9.0 and older candidates. Look for the version under **Studio → System**. Use different synthetic drafts to identify the two installs.
+Download **Auvia-candidate** from the [private workflow](https://github.com/OmniPy1/Auvia/actions/workflows/android.yml) for the verified source commit. The archive expires after seven days. Check both files against SHA256SUMS. The app uses the release build type, package `dev.auvia.candidate11`, minimum API 26, target 35. It installs alongside 0.10.0 and older candidates. Look for the version under **Studio → System**. Use different synthetic drafts to identify the two installs.
 
 **Protect your work.** Keep the previous install. Use **Studio → System → Backups** there and import the encrypted copy here. Verify regular conversations, drafts and notes before removing anything. Credentials, profile, settings, skills, workflows and saved themes do not transfer with text backups. Use Appearance Studio’s separate file transfer for individual themes. Each CI run generates a disposable candidate key. Another candidate signed with a different key cannot update this install in place. Uninstalling erases local data.
 
@@ -33,7 +42,7 @@ Use your device’s normal screenshot or screen recorder. Auvia does not request
 Use the gear at the top of a screen to open Studio. On Studio, choose **Personal → Navigation & layout**. The default bar shows Chat, Notes, Activity and Studio. On a wider window it becomes a floating side rail. On phones the keyboard temporarily hides the bar. Use Android Back to dismiss the keyboard.
 
 - Choose **Add shortcut** to pin a tool. Use the close icon to remove it and the up or down arrows to move it. The app requires two to six distinct destinations. Removing a shortcut leaves the tool and its data intact.
-- **Change icon** selects a symbol independently for each shortcut. You can change icon size and turn off labels. When labels cannot all fit, the dock uses icons with accessibility names. Very narrow windows allow horizontal scrolling to preserve touch targets.
+- **Change icon** selects a symbol independently for each shortcut. You can change icon size and turn labels on. When labels cannot all fit, the dock uses icons with accessibility names. Very narrow windows allow horizontal scrolling to preserve touch targets.
 - Select **Spacing & fields** for side margins, section spacing and field corners. Preview the changes and tap **Apply layout**. **Discard changes** reloads the applied settings. **Restore defaults** stages the original layout and still requires Apply.
 - Under **Personal → Appearance Studio** preview the dock with a different theme, adjust type size and panel padding, or reduce navigation motion. A theme change preserves the saved destinations and their custom icons. The theme file format excludes navigation choices.
 - The layout controls apply consistently across screens. Individual fields cannot be dragged independently. If a particular view still clips, record the screen, theme, font size, orientation and keyboard state without sharing sensitive content.
@@ -88,10 +97,10 @@ Open **Chat → + → Files → Photos** to choose an image, or **Camera** to ta
 | --- | --- | --- |
 | Chat | Threads, pinning, folders, search, edit by branching, regeneration, text import, Markdown export, streaming and stop | History uses up to eight complete prior exchanges within a 12,000-character prompt budget. A cancelled remote request may have reached the server. |
 | Storage | Version 6 workspace in Keystore-protected encrypted DataStore. Reads versions 1–6. Draft saves are delayed while typing. Temporary chat stays in memory. | One local workspace. Unflushed changes can be lost. No guaranteed recovery of in-flight inference. Temporary mode cannot control a remote service's retention. |
-| Live lookup | City or optional coarse location for today and tomorrow via Open-Meteo. Recognized web questions can open a browser after review | Requires network. No background tracking or general browsing by the local model |
+| Live lookup | City or optional coarse location for today and tomorrow via Open-Meteo. Recognized web questions can open a browser or request a separately approved paid search on compatible OpenRouter models | Requires network. No background tracking or general browsing by the local model |
 | Models | On-device by default with Nano or a compatible installed GGUF. Optional OpenRouter, Open WebUI, Ollama and llama.cpp routes with explicit review | Use a trusted, secured deployment with a valid certificate. Ollama and llama.cpp requests carry no access token. Never expose an unauthenticated server publicly. Remote models may forward data. No silent fallback. |
 | Notes and Text Studio | Up to 50 notes. Local text search, explicit insertion, sentence highlights and filters | Deletion excludes independent copies in chats, files and remote systems. No automatic semantic memory. |
-| Appearance and identity | Ten presets, preview, apply, theme transfer, assistant name, greeting and style. Navigation uses selected semantics without a visible indicator. | Check accessibility, large screens and playback continuity on hardware. |
+| Appearance and identity | Ten presets, preview, apply, theme transfer, assistant name, greeting and style. Selected tabs use filled icons and an optional rounded highlight. | Check accessibility, large screens and playback continuity on hardware. |
 | Voice and device | Ten optional English neural voices, Android voices, local dictation where supported and resource snapshots | Android 12+ and a compatible on-device recognizer for speech input. Check audio focus, timing, memory and microphone behavior on the actual phone. |
 | Agent Studio | Define up to 12 roles. Select one to four for sequential local calls, optionally synthesize. One to five calls, three-minute timeout. | One model. No tools, remote effects or delegated account rights. Results are transient unless saved to notes. |
 | Model benchmark | Review four fixed synthetic prompts and compare exact matches and elapsed time to the last full session run | Requires a ready local model. No general accuracy claim or invented scores. |
