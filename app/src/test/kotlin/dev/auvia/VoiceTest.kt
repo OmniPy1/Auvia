@@ -106,4 +106,43 @@ class VoiceTest {
         assertEquals(200, android.previewOutput("system2").speed)
         assertEquals(120, android.previewOutput("system2").pitch)
     }
+
+    @Test fun speakingAndPreviewsKeepAMovingEnvelope() {
+        val quiet = voiceEnergy(VoicePhase.SPEAK, 0f, 0f, 0f)
+        val crest = voiceEnergy(VoicePhase.SPEAK, 1.5707964f, 0f, 0f)
+        assertTrue(crest > quiet)
+        assertTrue(voiceEnergy(VoicePhase.SPEAK, 0f, 1f, 1f) > crest)
+        assertTrue(voiceEnergy(VoicePhase.PREVIEW, 0f, 0f, 0f) != voiceEnergy(VoicePhase.PREVIEW, 1.2f, 0f, 0f))
+        assertTrue(voiceEnergy(VoicePhase.LISTEN, 0f, 2f, 0f) <= 1f)
+    }
+
+    @Test fun speechFileBecomesTheSamplesThatWereStored() {
+        val body = byteArrayOf(0, 0, 0, 64.toByte())
+        val wav = wavFile(16_000, body)
+        val clip = decodeSpeechWav(wav)
+        assertEquals(16_000, clip.rate)
+        assertEquals(2, clip.samples.size)
+        assertEquals(0f, clip.samples[0], 0.001f)
+        assertEquals(0.5f, clip.samples[1], 0.02f)
+        assertEquals(1f, speechLevel(floatArrayOf(0.4f), 0, 1), 0.001f)
+        val wave = rollWave(FloatArray(32) { 0.2f }, 0.9f)
+        assertEquals(32, wave.size)
+        assertEquals(0.2f, wave[0], 0.001f)
+        assertEquals(0.9f, wave[31], 0.001f)
+    }
+
+    private fun wavFile(rate: Int, pcm: ByteArray): ByteArray {
+        val data = ByteArray(44 + pcm.size)
+        fun text(at: Int, value: String) { value.toByteArray().copyInto(data, at) }
+        fun u16(at: Int, value: Int) { data[at] = value.toByte(); data[at + 1] = (value shr 8).toByte() }
+        fun u32(at: Int, value: Int) {
+            data[at] = value.toByte(); data[at + 1] = (value shr 8).toByte()
+            data[at + 2] = (value shr 16).toByte(); data[at + 3] = (value shr 24).toByte()
+        }
+        text(0, "RIFF"); u32(4, 36 + pcm.size); text(8, "WAVE"); text(12, "fmt ")
+        u32(16, 16); u16(20, 1); u16(22, 1); u32(24, rate); u32(28, rate * 2); u16(32, 2); u16(34, 16)
+        text(36, "data"); u32(40, pcm.size)
+        pcm.copyInto(data, 44)
+        return data
+    }
 }

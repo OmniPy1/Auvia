@@ -2,7 +2,9 @@ package dev.auvia
 
 import android.app.Application
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import java.io.ByteArrayOutputStream
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -41,9 +43,11 @@ internal class ScanSession(val app: Application) {
     var target: ScanTarget? = null
     var capture: File? = null
     var review by mutableStateOf<String?>(null)
+    var photo by mutableStateOf<ByteArray?>(null)
     fun discard() {
         target = null
         review = null
+        photo = null
         capture?.delete()
         capture = null
     }
@@ -59,6 +63,21 @@ internal class ScanSession(val app: Application) {
         val oldest = System.currentTimeMillis() - TimeUnit.HOURS.toMillis(1)
         dir.listFiles()?.filter { it.name.startsWith("scan-") && it.lastModified() < oldest }?.forEach { it.delete() }
     }
+}
+
+internal fun shrinkJpeg(bytes: ByteArray): ByteArray {
+    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+    require(opts.outMimeType in listOf("image/jpeg", "image/png", "image/webp"))
+    opts.inSampleSize = profileSample(opts.outWidth, opts.outHeight)
+    opts.inJustDecodeBounds = false
+    val decoded = requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts))
+    val image = orientedImage(bytes, decoded, square = false)
+    val output = ByteArrayOutputStream()
+    check(image.compress(Bitmap.CompressFormat.JPEG, 80, output))
+    val jpeg = output.toByteArray()
+    require(jpeg.size in 32..(900 * 1024))
+    return jpeg
 }
 
 internal fun recognizeImage(bytes: ByteArray): String {
@@ -96,14 +115,16 @@ internal fun scanActions(vm: AuviaModel): ScanActions {
         vm.viewModelScope.launch {
             try {
                 val file = session.capture
-                val recognized = withContext(Dispatchers.IO) {
+                val pair = withContext(Dispatchers.IO) {
                     require(uri.scheme == "content")
                     val bytes = if (file != null) file.inputStream().use { profileBytes(it, 16 * 1024 * 1024) }
                         else requireNotNull(context.contentResolver.openInputStream(uri)).use { profileBytes(it, 16 * 1024 * 1024) }
-                    recognizeImage(bytes)
+                    shrinkJpeg(bytes) to runCatching { recognizeImage(bytes) }.getOrDefault("")
                 }
-                if (target == session.target && target.chat == vm.chat.id) session.review = recognized
-                else session.discard()
+                if (target == session.target && target.chat == vm.chat.id) {
+                    session.photo = pair.first
+                    session.review = pair.second
+                } else session.discard()
             } catch (e: CancellationException) {
                 session.discard()
                 throw e
@@ -140,10 +161,23 @@ internal fun scanActions(vm: AuviaModel): ScanActions {
             title = { Text("Review scanned text") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Check the words and remove unwanted instructions or sensitive details. Only this text will be added. Nothing is sent.")
+                    Text("Check the words and remove unwanted instructions or sensitive details. Only this text will be added. Nothing is sent until you ask a model about the photo.")
                     OutlinedTextField(text, { if (it.length <= 32000) session.review = it },
                         Modifier.fillMaxWidth(), shape = fieldShape(), label = { Text("Recognized text") }, maxLines = 9)
-                    if (combined == null) Text("Use the original draft and fit within 12,000 characters total.")
+                    if (combined == null && text.isNotBlank()) Text("Use the original draft and fit within 12,000 characters total.")
+                    val photo = session.photo
+                    if (photo != null) {
+                        Text("Describe sends a reduced JPEG of this photo and one instruction to the selected online model. The chat is not included.")
+                        Button(enabled = !vm.busy && !vm.importing, onClick = {
+                            vm.describePhoto(photo) { described ->
+                                val current = session.review.orEmpty()
+                                if (session.review != null) {
+                                    val combined = if (current.isBlank()) described else current + "\n\n" + described
+                                    session.review = combined.take(32000)
+                                }
+                            }
+                        }) { Text("Describe this photo") }
+                    }
                 }
             },
             confirmButton = { TextButton(enabled = combined != null && !vm.busy && !vm.importing, onClick = {

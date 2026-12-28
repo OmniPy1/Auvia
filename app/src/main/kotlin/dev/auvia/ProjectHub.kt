@@ -189,10 +189,10 @@ internal fun ProjectHub(vm: AuviaModel, chat: () -> Unit) {
                 shape = fieldShape(), label = { Text(if (folder == null) "Search all projects and notes" else "Search these chats") })
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ProjectScope.entries.filter { it != ProjectScope.NOTES || folder == null }.forEach { mode ->
-                    FilterChip(selected = scope == mode, onClick = {
+                    AuviaChip(scope == mode, {
                         scope = mode
                         if (mode == ProjectScope.NOTES) pinned = false
-                    }, label = { Text(mode.title) })
+                    }, mode.title)
                 }
             }
             if (scope != ProjectScope.NOTES) Row(verticalAlignment = Alignment.CenterVertically) {

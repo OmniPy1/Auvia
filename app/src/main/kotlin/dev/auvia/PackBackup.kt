@@ -1,5 +1,7 @@
 package dev.auvia
 
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -19,7 +21,8 @@ internal data class WorkspacePack(
     val useSummary: Boolean = false,
     val facts: List<MemoryFact> = emptyList(),
     val briefs: Map<String, String> = emptyMap(),
-    val recipes: List<SkillRecipe> = emptyList()
+    val recipes: List<SkillRecipe> = emptyList(),
+    val look: String = ""
 ) {
     init {
         require(summary.length <= 1500)
@@ -35,6 +38,7 @@ internal data class WorkspacePack(
         if (summary.isNotBlank() || facts.isNotEmpty()) add("Personal memory is included. Memory already on this device is kept.")
         if (briefs.isNotEmpty()) add("Project instructions are included. Instructions already stored for a project are kept.")
         if (recipes.isNotEmpty()) add("Local text skills are included. A skill name already on this device is kept.")
+        if (look.isNotBlank()) add("Appearance, voice and layout are included. They replace settings only when this device still has the original ones.")
         add("API keys, GitHub tokens and server addresses are not in this file.")
     }
 
@@ -47,7 +51,7 @@ internal data class WorkspacePack(
         val mergedBriefs = (current.projectBriefs + briefs.filterKeys { it !in current.projectBriefs })
             .filterKeys { it in folders }
         val mergedFacts = current.facts + facts.filter { incoming -> current.facts.none { it.id == incoming.id } }
-        require(mergedFacts.size <= 24)
+        require(mergedFacts.size <= 80)
         val mergedRecipes = (current.recipes + recipes.filter { incoming ->
             current.recipes.none { it.name == incoming.name }
         }).distinctBy { it.name }
@@ -60,8 +64,81 @@ internal data class WorkspacePack(
             else -> false
         }
         return base.copy(summary = summary, useSummary = useSummary, facts = mergedFacts,
-            projectBriefs = mergedBriefs, recipes = mergedRecipes)
+            projectBriefs = mergedBriefs, recipes = mergedRecipes).withImportedLook(look)
     }
+}
+
+internal fun Workspace.settingsAreOriginal() =
+    appearance == Appearance() && voice == VoicePrefs() && dock == DockPrefs() &&
+        palette == Finish.MIDNIGHT.tint && !black && personas.isEmpty() && chosen.isEmpty() &&
+        styles.isEmpty() && agents.isEmpty() && favorites.isEmpty() && callLimit == 3 && synthesize &&
+        localOnly && weightId.isEmpty() && !freeOnly
+
+internal fun Workspace.lookJson(): String {
+    val people = JSONArray().apply { personas.take(24).forEach { put(JSONArray(listOf(it.name, it.greeting, it.style))) } }
+    val roles = JSONArray().apply { agents.take(12).forEach { put(JSONArray(listOf(it.name, it.instructions))) } }
+    val savedStyles = JSONObject()
+    styles.entries.take(40).forEach { (key, value) -> if (value.length <= 600) savedStyles.put(key, value) }
+    val picks = JSONArray()
+    favorites.take(50).forEach { if (it.length in 1..128) picks.put(it) }
+    return JSONObject()
+        .put("appearance", appearance.encode())
+        .put("voice", voice.encode())
+        .put("dock", dock.encode())
+        .put("palette", palette)
+        .put("black", black)
+        .put("chosen", chosen)
+        .put("localOnly", localOnly)
+        .put("weightId", weightId)
+        .put("freeOnly", freeOnly)
+        .put("callLimit", callLimit)
+        .put("synthesize", synthesize)
+        .put("morningHour", morningHour)
+        .put("styles", savedStyles)
+        .put("favorites", picks)
+        .put("personas", people)
+        .put("agents", roles)
+        .toString()
+        .also { require(it.length <= 24000) }
+}
+
+internal fun Workspace.withImportedLook(raw: String): Workspace {
+    if (raw.isBlank() || !settingsAreOriginal()) return this
+    val restored = runCatching {
+        val json = JSONObject(raw)
+        val people = json.optJSONArray("personas") ?: JSONArray()
+        val roles = json.optJSONArray("agents") ?: JSONArray()
+        val savedStyles = json.optJSONObject("styles") ?: JSONObject()
+        val picks = json.optJSONArray("favorites") ?: JSONArray()
+        require(people.length() <= 24 && roles.length() <= 12 && savedStyles.length() <= 40 && picks.length() <= 50)
+        val weight = json.optString("weightId")
+        require(weight.isEmpty() || weight.matches(modelId))
+        copy(
+            appearance = Appearance.decode(json.getJSONObject("appearance")),
+            voice = VoicePrefs.decode(json.getJSONObject("voice")),
+            dock = DockPrefs.decode(json.optJSONObject("dock")),
+            palette = json.optInt("palette", Finish.MIDNIGHT.tint).also { require(it in 0..5) },
+            black = json.optBoolean("black"),
+            chosen = json.optString("chosen").take(80),
+            localOnly = json.optBoolean("localOnly", true),
+            weightId = weight,
+            freeOnly = json.optBoolean("freeOnly"),
+            callLimit = json.optInt("callLimit", 3).also { require(it in 1..5) },
+            synthesize = json.optBoolean("synthesize", true),
+            morningHour = json.optInt("morningHour", -1).also { require(it in -1..23) },
+            styles = savedStyles.keys().asSequence().associateWith { savedStyles.getString(it).also { value -> require(value.length <= 600) } },
+            favorites = List(picks.length()) { picks.getString(it) }.also { ids -> require(ids.all { it.length in 1..128 }) },
+            personas = List(people.length()) { index ->
+                val row = people.getJSONArray(index)
+                Persona(row.getString(0), row.getString(1), row.getString(2))
+            },
+            agents = List(roles.length()) { index ->
+                val row = roles.getJSONArray(index)
+                Specialist(row.getString(0), row.getString(1))
+            }
+        )
+    }
+    return restored.getOrDefault(this)
 }
 
 internal fun Workspace.toPack(transfer: Transfer) = WorkspacePack(
@@ -71,7 +148,8 @@ internal fun Workspace.toPack(transfer: Transfer) = WorkspacePack(
     facts = facts.distinctBy { it.id }.take(24),
     briefs = projectBriefs.filter { (key, value) -> validProjectName(key) && value.length <= 2000 }.entries
         .take(80).associate { it.key to it.value },
-    recipes = recipes.distinctBy { it.name }.take(24)
+    recipes = recipes.distinctBy { it.name }.take(24),
+    look = lookJson()
 )
 
 internal object PackBackup {
@@ -105,7 +183,9 @@ internal object PackBackup {
             out.writeInt(raw.size)
             out.write(raw)
         }
-        out.writeInt(1)
+        val version = if (data.facts.any { it.project.isNotBlank() || it.pinned || it.persona.isNotBlank() }) 3
+            else if (data.look.isBlank()) 1 else 2
+        out.writeInt(version)
         out.writeInt(data.transfer.chats.size)
         data.transfer.chats.forEach { chat ->
             field(chat.title, 90)
@@ -122,6 +202,11 @@ internal object PackBackup {
             field(it.id, 40)
             field(it.text, 280)
             out.writeBoolean(it.enabled)
+            if (version == 3) {
+                field(it.project, 40)
+                out.writeBoolean(it.pinned)
+                field(it.persona, 40)
+            }
         }
         field(data.summary, 1500)
         out.writeBoolean(data.useSummary)
@@ -129,6 +214,7 @@ internal object PackBackup {
         data.briefs.forEach { (key, value) -> field(key, 50); field(value, 2000) }
         out.writeInt(data.recipes.size)
         data.recipes.forEach { field(it.encode().toString(), 2048) }
+        if (version == 2 || version == 3) field(data.look, 24000)
         val salt = ByteArray(16).also(random::nextBytes)
         val nonce = ByteArray(12).also(random::nextBytes)
         val plain = bytes.toByteArray()
@@ -161,7 +247,7 @@ internal object PackBackup {
                 data.readFully(raw)
                 return raw.decodeToString(throwOnInvalidSequence = true).also { require(it.length <= cap) }
             }
-            require(number(1) == 1)
+            val version = number(3).also { require(it in 1..3) }
             val chats = List(number(200)) {
                 val title = field(90)
                 val folder = field(50)
@@ -170,14 +256,21 @@ internal object PackBackup {
                 Conversation(title = title, folder = folder, draft = draft, turns = turns)
             }
             val notes = List(number(50)) { field(4000) }
-            val facts = List(number(24)) { MemoryFact(field(40), field(280), data.readBoolean()) }
+            val facts = List(number(24)) {
+                val id = field(40)
+                val text = field(280)
+                val enabled = data.readBoolean()
+                if (version == 3) MemoryFact(id, text, enabled, field(40), data.readBoolean(), field(40))
+                else MemoryFact(id, text, enabled)
+            }
             val summary = field(1500)
             val useSummary = data.readBoolean()
             val briefs = List(number(80)) { field(50) to field(2000) }.toMap()
             require(briefs.size == briefs.keys.size)
             val recipes = List(number(24)) { SkillRecipe.parse(field(2048)) }
+            val look = if (version == 2 || version == 3) field(24000) else ""
             require(data.read() == -1)
-            val pack = WorkspacePack(Transfer(chats, notes), summary, useSummary, facts, briefs, recipes)
+            val pack = WorkspacePack(Transfer(chats, notes), summary, useSummary, facts, briefs, recipes, look)
             require(pack.transfer.size > 0 || pack.hasExtras())
             return pack
         } finally { plain.fill(0) }

@@ -75,7 +75,7 @@ internal val Mark.vector: ImageVector get() = when (this) {
     Mark.BOLT -> Icons.Rounded.Bolt
 }
 
-private val Mark.outline: ImageVector get() = when (this) {
+internal val Mark.outline: ImageVector get() = when (this) {
     Mark.CHAT -> conversationStroke
     Mark.BOOKMARK -> Icons.Outlined.Bookmarks
     Mark.PULSE -> Icons.Outlined.Timeline
@@ -303,7 +303,7 @@ private fun DockRow(page: Place, prefs: DockPrefs, labels: Boolean, prefix: Stri
     val hover = drag?.roundToInt() ?: selected
     val marker by animateFloatAsState(drag ?: selected.coerceAtLeast(0).toFloat(),
         animationSpec = if (drag != null || ms == 0 || selected == -1) snap()
-            else tween(ms * 3 / 2, easing = FastOutSlowInEasing), label = "Dock position")
+            else spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow), label = "Dock position")
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().testTag(prefix + "row").selectableGroup().then(scrub)
             .drawBehind {

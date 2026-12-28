@@ -37,6 +37,8 @@ class PackBackupTest {
         assertTrue(opened.useSummary)
         assertEquals("Imported copy", opened.transfer.chats.single().turns.single().via)
         assertFalse(opened.transfer.chats.single().pinned)
+        assertFalse(opened.look.contains("private.example.test"))
+        assertFalse(opened.look.contains("secret-model"))
         val again = PackBackup.seal(opened, pass)
         assertFalse(sealed.contentEquals(again))
         assertTrue(runCatching { PackBackup.open(sealed.inputStream(), "Other example phrase".toCharArray()) }.isFailure)
@@ -67,5 +69,21 @@ class PackBackupTest {
         assertFalse(merged.projectBriefs.containsKey("Missing"))
         assertEquals(1, merged.recipes.size)
         assertEquals("Kept", merged.facts.first().text)
+    }
+
+    @Test fun settingsRestoreOnlyOntoAnUntouchedDevice() {
+        val styled = workspace().copy(appearance = Appearance(typePercent = 120), voice = VoicePrefs(speed = 120))
+        val opened = PackBackup.open(PackBackup.seal(styled.toPack(Transfer(styled.chats, styled.notes)), pass).inputStream(), pass)
+        val fresh = opened.addTo(Workspace())
+        assertEquals(120, fresh.appearance.typePercent)
+        assertEquals(120, fresh.voice.speed)
+        assertEquals("", fresh.origin)
+        val kept = opened.addTo(Workspace(appearance = Appearance(typePercent = 110)))
+        assertEquals(110, kept.appearance.typePercent)
+        assertEquals(100, kept.voice.speed)
+        val briefed = workspace().copy(morningHour = 7, appearance = Appearance(typePercent = 120))
+        val restored = PackBackup.open(PackBackup.seal(briefed.toPack(Transfer(emptyList(), emptyList())), pass).inputStream(), pass)
+            .addTo(Workspace())
+        assertEquals(7, restored.morningHour)
     }
 }

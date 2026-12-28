@@ -10,6 +10,7 @@ import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
@@ -20,7 +21,17 @@ internal fun AnswerWithSources(turn: Turn) {
     var show by remember(turn) { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     ResponseText(if (links.isEmpty()) turn.answer else turn.answer.substringBeforeLast(SOURCES))
+    imageFileName(turn.answer)?.let { name ->
+        val file = java.io.File(context.filesDir, "pictures/" + name)
+        val bitmap = remember(name) { android.graphics.BitmapFactory.decodeFile(file.path) }
+        if (bitmap != null) androidx.compose.foundation.Image(
+            bitmap.asImageBitmap(), "Saved image",
+            Modifier.fillMaxWidth().heightIn(max = 280.dp)
+        )
+    }
     if (links.isEmpty()) return
+    Text(links.mapNotNull { runCatching { Uri.parse(it).host }.getOrNull() }.distinct().joinToString(" · "),
+        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
     TextButton(onClick = { show = true }) {
         Text(if (links.size == 1) "1 source" else links.size.toString() + " sources")
     }

@@ -45,8 +45,8 @@ internal fun LocalCatalog(vm: AuviaModel, chat: () -> Unit) {
     }
     Text("Download once, then chat offline", style = MaterialTheme.typography.titleMedium)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(!dolphin, { dolphin = false }, label = { Text("Regular") })
-        FilterChip(dolphin, { dolphin = true }, label = { Text("Uncensored") })
+        AuviaChip(!dolphin, { dolphin = false }, "Regular")
+        AuviaChip(dolphin, { dolphin = true }, "Uncensored")
     }
     if (dolphin) Text("Dolphin is designed for user control. Responses vary and may contain sensitive content.",
         style = MaterialTheme.typography.bodySmall)

@@ -28,8 +28,9 @@ internal fun CommandCenter(vm: AuviaModel, list: LazyListState, go: (Place) -> U
     val stats = remember(state.chats) { sessionStats(state.chats) }
     val selected = when {
         vm.localOnly -> vm.localName + " · " + vm.localStatus
-        vm.origin.isBlank() || vm.model.isBlank() -> state.provider.label + " · setup incomplete"
-        else -> state.provider.label + " · " + vm.model + " · " + vm.origin
+        state.provider != Route.ROUTER -> "API key required"
+        vm.model.isBlank() -> "OpenRouter · setup incomplete"
+        else -> "OpenRouter · " + vm.model
     }
     val now = when {
         vm.benchmark.running -> vm.benchmark.status
@@ -63,7 +64,10 @@ internal fun CommandCenter(vm: AuviaModel, list: LazyListState, go: (Place) -> U
                 Text("${stats.projects} projects · ${stats.drafts} drafts · ${state.notes.size} notes")
                 Text("${stats.answers} answers in ${state.chats.size} regular chats")
                 stats.median?.let { Text("Median response time · $it ms across ${stats.measured} measured answers") }
-                Text("Temporary chats are excluded. No billing data is available.", style = MaterialTheme.typography.bodySmall)
+                Text(if (vm.approvedSends == 0) "No approved online sends recorded on this phone."
+                    else vm.approvedSends.toString() + " approved online sends on this phone. This is not a provider bill.")
+                Text(routeAdvice(state.localOnly, state.freeOnly, false, vm.localStatus == "Ready"),
+                    style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = { go(Place.PROJECTS) }) { Text("Search workspace") }
             }
         }

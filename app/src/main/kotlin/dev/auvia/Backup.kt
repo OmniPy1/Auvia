@@ -201,7 +201,7 @@ fun BackupControls(vm: AuviaModel) {
 
         title = { Text(if (importing) "Import as new copies" else "Export encrypted text") },
         text = {
-            LazyColumn(Modifier.heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyColumn(Modifier.heightIn(max = 440.dp).enterPage(preview?.size ?: 0), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
                     Text(if (importing) "Choose only trusted text. Old copies may include items you deleted. Nothing will be sent or run."
                     else "Select up to 200 chats and 50 notes. The file limit is 4 MiB. Text can include sensitive information.")

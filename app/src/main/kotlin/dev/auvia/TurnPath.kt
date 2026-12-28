@@ -1,6 +1,6 @@
 package dev.auvia
 
-internal enum class TurnPath { CLOCK, WEATHER, WEB, MODEL }
+internal enum class TurnPath { CLOCK, PHONE, REMINDER, IMAGE, MEMORY, WEATHER, WIKI, NEWS, HOURS, SCORE, WEB, MODEL }
 
 internal data class PathPreview(val path: TurnPath, val title: String, val detail: String)
 
@@ -9,9 +9,38 @@ internal fun previewPath(question: String, localOnly: Boolean, provider: Route):
     if (question.isNotBlank() && question.length <= 512 && clockAnswer(question) != null) {
         return PathPreview(TurnPath.CLOCK, "Device clock", "Stays on this phone. No model and no network.")
     }
-    if (question.isNotBlank() && question.length <= 512 && weatherQuery(question) != null) {
+    if (question.length <= 400 && phoneCommand(question) != null) {
+        return PathPreview(TurnPath.PHONE, "Phone action", "Opens a review. Nothing is sent until you confirm.")
+    }
+    if (reminderDraft(question) != null) {
+        return PathPreview(TurnPath.REMINDER, "Reminder", "A notification is queued only after you confirm. The draft is not changed.")
+    }
+    if (imagePrompt(question) != null) {
+        return PathPreview(TurnPath.IMAGE, "Image", "Review the prompt. Your key is charged only after you approve it.")
+    }
+    if (question.length <= 2000 && Regex("(?i)^(?:please\\s+)?remember\\b").containsMatchIn(withoutLead(question)) && memoryCandidates(question).isNotEmpty()) {
+        return PathPreview(TurnPath.MEMORY, "Memory", "Nothing is saved until you confirm. It stays on this phone.")
+    }
+    val asked = if (question.length <= 512) toolInput(question) else question
+    if (question.isNotBlank() && question.length <= 512 && (weatherQuery(question) ?: weatherQuery(asked)) != null) {
         return PathPreview(TurnPath.WEATHER, "Open-Meteo",
             "Only a forecast request is sent, after you confirm the place. Chat and keys stay here.")
+    }
+    if (question.isNotBlank() && question.length <= 512 && (wikiTopic(question) ?: wikiTopic(asked)) != null) {
+        return PathPreview(TurnPath.WIKI, "Wikipedia",
+            "Only the topic is sent to English Wikipedia after you confirm. No model and no key.")
+    }
+    if (question.isNotBlank() && question.length <= 512 && (newsBrief(question) || newsBrief(asked))) {
+        return PathPreview(TurnPath.NEWS, "Wikipedia news",
+            "Today’s In the news is requested after you confirm. No model, no key, and no invented headlines.")
+    }
+    if (question.isNotBlank() && question.length <= 512 && (hoursPlace(question) ?: hoursPlace(asked)) != null) {
+        return PathPreview(TurnPath.HOURS, "OpenStreetMap",
+            "Only the place name is sent after you confirm. Missing hours are not guessed.")
+    }
+    if (question.isNotBlank() && question.length <= 512 && (scoreQuery(question) ?: scoreQuery(asked)) != null) {
+        return PathPreview(TurnPath.SCORE, "Published score",
+            "Only a team name is sent after you confirm. Missing results are not invented.")
     }
     if (question.isNotBlank() && question.length <= 512 && isWebLookup(question)) {
         return PathPreview(TurnPath.WEB, "Web lookup",

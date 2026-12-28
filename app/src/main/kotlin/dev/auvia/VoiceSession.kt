@@ -28,4 +28,9 @@ internal data class SpokenReply(
 
 // Model readiness is irrelevant to phone-clock answers and the separate lookup review.
 internal fun independentQuestion(text: String) = text.length in 1..512 &&
-    (clockAnswer(text) != null || weatherQuery(text) != null || isWebLookup(text))
+    (clockAnswer(text) != null || weatherQuery(text) != null || weatherQuery(toolInput(text)) != null ||
+        wikiTopic(text) != null || wikiTopic(toolInput(text)) != null ||
+        newsBrief(text) || newsBrief(toolInput(text)) || hoursPlace(text) != null || hoursPlace(toolInput(text)) != null ||
+        scoreQuery(text) != null || scoreQuery(toolInput(text)) != null ||
+        phoneCommand(text) != null || isWebLookup(text) || reminderDraft(text) != null || imagePrompt(text) != null ||
+        (Regex("(?i)^(?:please\\s+)?remember\\b").containsMatchIn(withoutLead(text)) && memoryCandidates(text).isNotEmpty()))

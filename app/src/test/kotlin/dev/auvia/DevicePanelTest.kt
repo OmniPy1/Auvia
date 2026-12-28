@@ -28,4 +28,13 @@ class DevicePanelTest {
         assertEquals(Guidance.STANDARD, guidance(low.copy(charging = true)))
         assertEquals(Guidance.POWER, guidance(usual.copy(charging = true, saver = true)))
     }
+
+    @Test fun roomyPhonesUseMoreThreadsAndTightPhonesStayShort() {
+        assertEquals(LocalPace(512, 6), localPace(8_000_000_000L, 3_000_000_000L, false, 8))
+        assertEquals(LocalPace(256, 2), localPace(8_000_000_000L, 3_000_000_000L, true, 8))
+        assertEquals(LocalPace(256, 2), localPace(4_000_000_000L, 800_000_000L, false, 8))
+        assertEquals(LocalPace(512, 3), localPace(4_000_000_000L, 2_000_000_000L, false, 4))
+        assertEquals("Monday\nMorning brief at 8:00.\nPinned tea", writtenBrief("Monday", 8, listOf("Pinned tea")))
+        assertEquals("The morning notification is off.", writtenBrief("", -1, emptyList()))
+    }
 }

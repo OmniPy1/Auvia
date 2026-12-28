@@ -15,6 +15,11 @@ class WeatherTest {
             .forEach { assertEquals(it, WeatherQuery("", 0), weatherQuery(it)) }
         assertEquals(WeatherQuery("", 1), weatherQuery("Tomorrow’s forecast, please?"))
         assertEquals(WeatherQuery("", 1), weatherQuery("Will it snow tomorrow near me?"))
+        assertEquals(WeatherQuery("", 0), weatherQuery("Hey what's the weather"))
+        assertEquals(WeatherQuery("", 0), weatherQuery("Hey, what’s the weather?"))
+        assertEquals(WeatherQuery("", 0), weatherQuery("Hi Auvia, what's the weather"))
+        assertEquals(WeatherQuery("Austin", 0), weatherQuery("Hey what's the weather in Austin"))
+        assertNull(weatherQuery("Hey write a story about the weather"))
     }
 
     @Test fun onlyExtractsTheRequestedPlace() {

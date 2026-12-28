@@ -1,6 +1,13 @@
 package dev.auvia
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.selection.selectable
@@ -29,15 +36,22 @@ internal fun StudioHome(vm: AuviaModel, list: LazyListState, go: (Place) -> Unit
         SearchPill(filter, { filter = it.take(80) }, "Search settings", Modifier.testTag("settings-search"))
         if (filter.isNotBlank()) {
             val matches = Section.entries.flatMap { it.places.toList() }.filter { p ->
-                (p.title + " " + p.summary + if (p == Place.LAYOUT) " navigation" else "").contains(filter.trim(), true)
+                placeSearchText(p).contains(filter.trim(), true)
             }
-            val looks = "Appearance Studio themes typography colors motion".contains(filter.trim(), true)
+            val looks = appearanceSearch(filter)
+            val guides = settingGuides(filter)
             LazyColumn(Modifier.fillMaxWidth()) {
                 if (looks) item { AppearanceControls(vm) }
                 items(matches, key = { it.name }) { p ->
                     PreferenceRow(p.title, p.summary, p.mark, Modifier.testTag("open-" + p.name)) { go(p) }
                 }
-                if (!looks && matches.isEmpty()) item { Text("No matching settings", Modifier.padding(18.dp)) }
+                items(guides, key = { "guide-" + it.title }) { guide ->
+                    PreferenceRow(guide.title, guide.detail, guide.place.mark,
+                        Modifier.testTag("guide-" + guide.place.name)) { go(guide.place) }
+                }
+                if (!looks && matches.isEmpty() && guides.isEmpty()) item {
+                    Text("No matching settings", Modifier.padding(18.dp))
+                }
             }
             return
         }
@@ -62,10 +76,10 @@ internal fun StudioHome(vm: AuviaModel, list: LazyListState, go: (Place) -> Unit
                             PreferenceRow(
                                 title = if (place == Place.LAYOUT) "Navigation & layout" else place.title,
                                 subtitle = when (place) {
-                                    Place.IDENTITY -> vm.state.persona?.name ?: "Auvia"
-                                    Place.MODELS -> if (vm.localOnly) vm.localName + " · on device" else vm.model.ifBlank { "Configure " + vm.state.provider.label }
-                                    Place.LAYOUT -> vm.state.dock.tabs.size.toString() + " shortcuts"
-                                    else -> ""
+                                    Place.IDENTITY -> vm.state.persona?.name ?: place.summary
+                                    Place.MODELS -> if (vm.localOnly) vm.localName + " · on device" else vm.model.ifBlank { place.summary }
+                                    Place.LAYOUT -> vm.state.dock.tabs.size.toString() + " shortcuts · " + place.summary
+                                    else -> place.summary
                                 },
                                 mark = place.mark, modifier = Modifier.testTag("open-" + place.name)
                             ) { go(place) }
@@ -74,9 +88,28 @@ internal fun StudioHome(vm: AuviaModel, list: LazyListState, go: (Place) -> Unit
                 }
             }
             if (group == Section.SYSTEM) item {
-                Text("Private build 0.12.0 · Stored on this device. No cloud sync. Export before uninstalling.",
+                Text("Private build " + BuildConfig.VERSION_NAME + " · Stored on this device. No cloud sync. Export before uninstalling.",
                     Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = .76f))
+                UpdateActions()
+            }
+            val guides = settingCatalog.filter { it.section == group }
+            if (guides.isNotEmpty()) item {
+                Text("Also available", Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.titleSmall)
+                Surface(shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = vm.state.appearance.alpha)) {
+                    Column(Modifier.fillMaxWidth()) {
+                        guides.forEachIndexed { index, guide ->
+                            if (index > 0) HorizontalDivider(
+                                Modifier.padding(start = (vm.state.appearance.padding + 38).dp, end = vm.state.appearance.padding.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant
+                            )
+                            PreferenceRow(guide.title, guide.detail, guide.place.mark,
+                                Modifier.testTag("guide-" + guide.title)) { go(guide.place) }
+                        }
+                    }
+                }
             }
         }
     }
@@ -85,7 +118,7 @@ internal fun StudioHome(vm: AuviaModel, list: LazyListState, go: (Place) -> Unit
 @Composable
 internal fun PreferenceRow(title: String, subtitle: String, mark: Mark, modifier: Modifier = Modifier, open: () -> Unit) {
     val style = LocalStyle.current
-    Row(modifier.fillMaxWidth().softTap(role = Role.Button, onClick = open)
+    Row(modifier.fillMaxWidth().enterPage(title).softTap(role = Role.Button, onClick = open)
         .heightIn(min = 60.dp).padding(horizontal = style.padding.dp, vertical = (LocalDock.current.gap * .78f).dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Icon(mark.vector, null, Modifier.size(21.dp), tint = MaterialTheme.colorScheme.onSurface)
@@ -100,15 +133,29 @@ internal fun PreferenceRow(title: String, subtitle: String, mark: Mark, modifier
 
 @Composable
 private fun LayoutPreview(prefs: DockPrefs, fields: Boolean) {
+    if (LocalStyle.current.reduceMotion) LayoutPreviewBody(prefs, fields, Modifier)
+    else LayoutPreviewLive(prefs, fields)
+}
+
+@Composable
+private fun LayoutPreviewLive(prefs: DockPrefs, fields: Boolean) {
+    val loop = rememberInfiniteTransition(label = "Layout preview")
+    val breathe by loop.animateFloat(0f, 1f, infiniteRepeatable(tween(2200, easing = LinearEasing), RepeatMode.Reverse),
+        label = "Field")
+    LayoutPreviewBody(prefs, fields, Modifier.graphicsLayer { translationY = (-3).dp.toPx() * breathe })
+}
+
+@Composable
+private fun LayoutPreviewBody(prefs: DockPrefs, fields: Boolean, lift: Modifier) {
     if (fields) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = prefs.margin.dp),
+        Column(Modifier.fillMaxWidth().then(lift).padding(horizontal = prefs.margin.dp),
             verticalArrangement = Arrangement.spacedBy(prefs.gap.dp)) {
             Text("Field preview", style = MaterialTheme.typography.labelMedium)
             OutlinedTextField("Sample message", {}, readOnly = true, singleLine = true,
                 modifier = Modifier.fillMaxWidth(), shape = fieldShape(prefs))
         }
     } else {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { DockPreview(prefs) }
+        Box(Modifier.fillMaxWidth().then(lift), contentAlignment = Alignment.Center) { DockPreview(prefs) }
     }
 }
 

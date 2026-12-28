@@ -8,7 +8,7 @@ class ConnectorsTest {
         val rows = connectorCatalog()
         assertEquals(listOf("github"), filterConnectors(rows, "git", "Development").map { it.id })
         assertTrue(filterConnectors(rows, "gmail", "Live").isEmpty())
-        assertEquals(listOf("weather", "clock"), filterConnectors(rows, "", "Live").map { it.id })
+        assertEquals(listOf("weather", "wikipedia", "news", "hours", "clock"), filterConnectors(rows, "", "Live").map { it.id })
     }
 
     @Test fun blockedAccountsNeverLookConnected() {
@@ -17,6 +17,9 @@ class ConnectorsTest {
         assertEquals("Not connected", connectorStatus(rows.first { it.id == "github" }, " "))
         assertEquals("Not connected", connectorStatus(rows.first { it.id == "gmail" }, "octo"))
         assertEquals("Available", connectorStatus(rows.first { it.id == "weather" }, null))
+        assertEquals("Not connected", connectorStatus(rows.first { it.id == "drive" }, null, "a@b.co", emptySet()))
+        assertEquals("Signed in as a@b.co", connectorStatus(rows.first { it.id == "drive" }, null, "a@b.co", setOf(DRIVE_SCOPE)))
+        assertEquals("Not connected", connectorStatus(rows.first { it.id == "gmail" }, "octo", "a@b.co", setOf(DRIVE_SCOPE)))
         assertTrue(rows.filter { it.kind == ConnectorKind.BLOCKED }.all { connectorStatus(it, "octo") == "Not connected" })
     }
 }

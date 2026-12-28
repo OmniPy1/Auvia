@@ -46,8 +46,7 @@ private val nonCity = Regex(
 
 internal fun weatherQuery(text: String): WeatherQuery? {
     if (text.length > 160 || text.any { it == '\n' || it == '\r' }) return null
-    val input = text.trim().trimEnd('?', '!', '.').replace('’', '\'')
-        .replace(Regex("""\s+"""), " ").replace(Regex("(?i),? please$"), "").trim()
+    val input = withoutLead(text)
     val head = weatherHead.find(input)?.value ?: return null
     val days = whenWords.findAll(input).map { it.value.equals("tomorrow", true) }.toSet()
     if (days.size > 1) return null

@@ -18,7 +18,10 @@ enum class DraftStep(val title: String) {
     SORT("Sort lines by Unicode order"),
     BULLETS("Turn lines into a list"),
     UPPER("Uppercase"),
-    LOWER("Lowercase");
+    LOWER("Lowercase"),
+    WRAP("Wrap long lines"),
+    HEADING("Add a heading"),
+    DATES("Keep dated lines");
 
     fun apply(text: String): String = when (this) {
         TRIM -> text.lines().joinToString("\n") { it.trim() }
@@ -28,8 +31,18 @@ enum class DraftStep(val title: String) {
         BULLETS -> text.lines().joinToString("\n") { if (it.isBlank()) it else "• $it" }
         UPPER -> text.uppercase()
         LOWER -> text.lowercase()
+        WRAP -> text.lines().joinToString("\n") { line ->
+            if (line.length <= 72) line else line.chunked(72).joinToString("\n")
+        }
+        HEADING -> if (text.lineSequence().firstOrNull()?.startsWith("# ") == true) text else "# Notes\n$text"
+        DATES -> {
+            val dated = text.lines().filter { dateLine.containsMatchIn(it) }
+            if (dated.isEmpty()) "No dates found" else dated.joinToString("\n")
+        }
     }
 }
+
+private val dateLine = Regex("""\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}/\d{1,2}/\d{2,4}\b""")
 
 data class SkillRecipe(val name: String, val revision: Int, val steps: List<DraftStep>) {
     init {
@@ -163,6 +176,7 @@ private fun SkillEditor(vm: AuviaModel, close: () -> Unit) {
                     OutlinedButton(onClick = { data = current.encode().toString() }) { Text("Export recipe as JSON") }
                 }
                 preview?.takeIf { it.recipe == current && matching && it.before == vm.draft }?.let { change ->
+                    Column(Modifier.fillMaxWidth().enterPage(change.after)) {
                     Text("Proposed draft")
                     SelectionContainer { Text(change.after) }
                     if (change.after == change.before) Text("The draft is already in this format.")
@@ -174,6 +188,7 @@ private fun SkillEditor(vm: AuviaModel, close: () -> Unit) {
                                 preview = null
                             }
                         }) { Text("Apply to draft") }
+                    }
                 }
                 undo?.takeIf { it.canUndo(vm.chat.id, vm.draft) }?.let { change ->
                     Text("Draft updated. Undo is available until you leave this editor or change the draft.")

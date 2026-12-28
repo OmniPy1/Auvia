@@ -10,7 +10,7 @@
 // Runs in an isolated service with a read-only descriptor and no app credentials.
 extern "C" JNIEXPORT jint JNICALL
 Java_dev_auvia_LocalRunner_generate(JNIEnv *env, jobject self, jint fd,
-                                    jbyteArray input, jint limit) {
+                                    jbyteArray input, jint limit, jint threads) {
     try {
         const auto cls = env->GetObjectClass(self);
         const auto publish = env->GetMethodID(cls, "piece", "([B)Z");
@@ -50,7 +50,10 @@ Java_dev_auvia_LocalRunner_generate(JNIEnv *env, jobject self, jint fd,
         cfg.n_ctx = size;
         cfg.n_batch = 128;
         cfg.n_ubatch = 128;
-        cfg.n_threads = cfg.n_threads_batch = 3;
+        long cores = std::max(1L, sysconf(_SC_NPROCESSORS_ONLN));
+        int use = threads < 1 ? 2 : std::min(static_cast<int>(threads), static_cast<int>(cores));
+        if (use > 8) use = 8;
+        cfg.n_threads = cfg.n_threads_batch = use;
         std::unique_ptr<llama_context, decltype(&llama_free)> ctx(
             llama_init_from_model(model.get(), cfg), llama_free);
         if (!ctx) return -1;

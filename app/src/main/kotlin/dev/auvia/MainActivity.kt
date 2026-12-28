@@ -1,13 +1,26 @@
 package dev.auvia
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import kotlinx.coroutines.launch
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -19,6 +32,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextOverflow
@@ -27,14 +41,41 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 
 class MainActivity : ComponentActivity() {
     private val vm: AuviaModel by viewModels()
+    var requestedPlace by mutableStateOf<Place?>(null)
+        private set
+    var requestedAction by mutableStateOf("")
+        private set
+    var requestedChat by mutableStateOf("")
+        private set
+    var requestedDraft by mutableStateOf("")
+        private set
+    private fun readPlace(intent: android.content.Intent?) {
+        requestedPlace = intent?.getStringExtra(ShortcutWidget.PLACE)?.let { name ->
+            Place.entries.firstOrNull { it.name == name }
+        }
+        requestedAction = intent?.getStringExtra(ShortcutWidget.ACTION).orEmpty()
+        requestedChat = intent?.getStringExtra(ShortcutWidget.CHAT).orEmpty()
+        requestedDraft = intent?.getStringExtra(BubbleService.DRAFT).orEmpty()
+        intent?.removeExtra(ShortcutWidget.PLACE)
+        intent?.removeExtra(ShortcutWidget.ACTION)
+        intent?.removeExtra(ShortcutWidget.CHAT)
+        intent?.removeExtra(BubbleService.DRAFT)
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { WorkspaceScreen(vm) }
+        readPlace(intent)
+        setContent { WorkspaceScreen(vm, requestedPlace, requestedAction, requestedChat, requestedDraft) { clearWidgetRequest() } }
+    }
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        readPlace(intent)
     }
     override fun onResume() {
         super.onResume()
@@ -44,6 +85,12 @@ class MainActivity : ComponentActivity() {
         vm.foreground = false
         super.onPause()
     }
+    private fun clearWidgetRequest() {
+        requestedPlace = null
+        requestedAction = ""
+        requestedChat = ""
+        requestedDraft = ""
+    }
     override fun onStop() {
         vm.flush()
         if (!isChangingConfigurations || vm.voice.capturing) vm.stopVoice()
@@ -52,15 +99,57 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun WorkspaceScreen(vm: AuviaModel) {
+private fun WorkspaceScreen(vm: AuviaModel, requested: Place?, action: String, chatId: String, bubbleDraft: String, clearRequest: () -> Unit) {
     val state = vm.state
     var page by rememberSaveable { mutableStateOf(Place.CHAT) }
     var initialized by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(vm.loaded) {
-        if (vm.loaded && !initialized) {
-            page = vm.state.dock.start
-            initialized = true
+    var library by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(vm.loaded, requested, action, chatId, bubbleDraft) {
+        if (!vm.loaded) return@LaunchedEffect
+        if (requested == null && action.isBlank() && chatId.isBlank()) {
+            if (!initialized) {
+                page = vm.state.dock.start
+                initialized = true
+            }
+            return@LaunchedEffect
         }
+        when {
+            chatId.isNotBlank() -> {
+                vm.openSaved(chatId)
+                page = Place.CHAT
+            }
+            action == "projects" -> page = Place.PROJECTS
+            action == "voice" -> page = Place.VOICE
+            action == "chats" -> {
+                page = Place.CHAT
+                library = true
+            }
+            action == "camera" || action == "photos" || action == "files" -> {
+                page = Place.CHAT
+                vm.captureRequest = action
+            }
+            action == "ask" -> {
+                vm.open(null)
+                page = Place.CHAT
+            }
+            action == "bubble" -> {
+                page = Place.CHAT
+                if (bubbleDraft.isNotBlank() && vm.draft.isBlank() && !vm.busy) vm.draft = bubbleDraft
+                else if (bubbleDraft.isNotBlank()) vm.notice = "The bubble text stayed out because a draft is already open."
+            }
+            action == "bubble-ask" -> {
+                page = Place.CHAT
+                if (bubbleDraft.isBlank()) vm.notice = "Type a question in the bubble first."
+                else if (vm.busy || vm.draft.isNotBlank()) vm.notice = "The bubble text stayed out because a draft is already open."
+                else {
+                    vm.draft = bubbleDraft
+                    vm.prepare()
+                }
+            }
+            requested != null -> page = requested
+        }
+        initialized = true
+        clearRequest()
     }
     var fromStudio by rememberSaveable { mutableStateOf(false) }
     var travel by remember { mutableIntStateOf(0) }
@@ -71,7 +160,6 @@ private fun WorkspaceScreen(vm: AuviaModel) {
     val panels = rememberSaveableStateHolder()
     val chatList = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    var library by rememberSaveable { mutableStateOf(false) }
     fun open(next: Place, nested: Boolean = false) {
         focus.clearFocus()
         fromStudio = nested && next != Place.CHAT
@@ -144,7 +232,7 @@ private fun WorkspaceScreen(vm: AuviaModel) {
                                                 Place.TOOLS -> Workbenches(vm) { returnToDraft() }
                                                 Place.CENTER -> CommandCenter(vm, list) { open(it) }
                                                 Place.NOTES -> Notes(vm, list) { returnToDraft() }
-                                                Place.ACTIVITY -> ActivityLog(vm, list)
+                                                Place.ACTIVITY -> ActivityLog(vm, list) { open(Place.CHAT) }
                                                 Place.STUDIO -> StudioHome(vm, list) { open(it, true) }
                                                 Place.LAYOUT -> NavigationEditor(vm, list)
                                                 else -> ToolScreen(vm, list, destination) { open(it) }
@@ -169,6 +257,62 @@ private fun WorkspaceScreen(vm: AuviaModel) {
                 returnToDraft()
             }
             vm.lookup?.let { LookupSheet(vm, it) }
+            if (vm.pendingFacts.isNotEmpty()) ActionSheet(onDismissRequest = { vm.pendingFacts = emptyList() },
+                title = { Text("Save to memory?") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("These stay on this phone. They are added only to new on-device chats and voice. Nothing is sent.")
+                        vm.pendingFacts.forEach { Text(it) }
+                    }
+                },
+                confirmButton = { Button(onClick = { vm.saveFacts(vm.pendingFacts) }) { Text("Save") } },
+                dismissButton = { TextButton(onClick = { vm.pendingFacts = emptyList() }) { Text("Not now") } })
+            val reminderContext = LocalContext.current.applicationContext
+            var queuedReminder by remember { mutableStateOf<ReminderDraft?>(null) }
+            val notifyPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+                val reminder = queuedReminder
+                queuedReminder = null
+                if (reminder == null) return@rememberLauncherForActivityResult
+                if (granted) {
+                    scheduleReminder(reminderContext, reminder)
+                    vm.pendingReminder = null
+                    vm.notice = "Reminder queued on this phone."
+                } else vm.notice = "Notifications are off. The reminder was not queued."
+            }
+            vm.pendingReminder?.let { reminder ->
+                ActionSheet(onDismissRequest = { vm.pendingReminder = null }, title = { Text("Set this reminder?") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(reminder.text + "\n\n" + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
+                                .format(java.util.Date(reminder.at)) + "\n\nAuvia only posts a notification. The draft is not changed. Android may delay it until exact alarms are allowed.")
+                            if (Build.VERSION.SDK_INT >= 31) {
+                                val alarms = reminderContext.getSystemService(android.app.AlarmManager::class.java)
+                                if (alarms != null && !alarms.canScheduleExactAlarms()) {
+                                    val screen = LocalContext.current
+                                    TextButton(onClick = {
+                                        val intent = android.content.Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+                                            .setData(android.net.Uri.parse("package:" + reminderContext.packageName))
+                                        runCatching { screen.startActivity(intent) }
+                                            .onFailure { vm.notice = "Exact alarms stay in Android settings." }
+                                    }) { Text("Allow exact alarms") }
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = { Button(onClick = {
+                        val needs = Build.VERSION.SDK_INT >= 33 &&
+                            reminderContext.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                        if (needs) {
+                            queuedReminder = reminder
+                            notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            scheduleReminder(reminderContext, reminder)
+                            vm.pendingReminder = null
+                            vm.notice = "Reminder queued on this phone."
+                        }
+                    }) { Text("Set reminder") } },
+                    dismissButton = { TextButton(onClick = { vm.pendingReminder = null }) { Text("Cancel") } })
+            }
             vm.pending?.let { request ->
                 ActionSheet(onDismissRequest = vm::dismiss, title = { Text("Review this request") },
                     text = {
@@ -190,12 +334,15 @@ private fun WorkspaceScreen(vm: AuviaModel) {
                             }
                             if (request.route == Route.ROUTER) Text("Review the exact message, including any history and instructions.")
                             else Text("The server receives the exact text below, including any selected history and assistant instructions. Its cost, retention and onward processing are unknown. Only use a trusted server.")
+                            Text(routeAdvice(vm.localOnly, vm.state.freeOnly, looksPrivate(request.prompt), vm.localStatus == "Ready"),
+                                color = MaterialTheme.colorScheme.primary)
                             HorizontalDivider(Modifier.padding(vertical = 12.dp))
                             Text(request.prompt)
                         }
                     }, confirmButton = { Button(onClick = vm::confirm) { Text(if (request.attachmentId != null) "Upload and send once" else if (request.route == Route.ROUTER && vm.offers.find { it.id == request.model }?.free != true) "Approve paid request" else "Send once") } },
                     dismissButton = { TextButton(onClick = vm::dismiss) { Text("Cancel") } })
             }
+            if (vm.loaded && !vm.introduced) FirstRun(vm)
         }
     }
 }
@@ -271,14 +418,23 @@ private fun ConversationFeed(vm: AuviaModel, list: LazyListState, search: Boolea
     }
     LazyColumn(state = list, reverseLayout = true, modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(vm.state.dock.gap.dp, Alignment.Bottom),
-        contentPadding = PaddingValues(vertical = 8.dp)) {
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
         item(key = "stream") {
+            val landed = vm.chat.turns.lastOrNull()?.let { it.question == vm.liveAsk && it.answer.isNotBlank() } == true
+            val asking = vm.liveAsk.isNotBlank() && !landed
             if (vm.benchmark.running) Text(vm.benchmark.status)
             else if (vm.teamBusy) Text(vm.teamStatus)
-            else if (vm.busy || vm.partial.isNotBlank()) Column {
-                if (vm.busy) ThinkingWave(vm.state.voice)
-                else Text("Incomplete · excluded from history", color = MaterialTheme.colorScheme.primary)
-                if (vm.partial.isNotBlank()) ResponseText(vm.partial)
+            else if (asking || (vm.partial.isNotBlank() && !landed)) Column(
+                Modifier.fillMaxWidth().animateContentSize(replyMotion()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (vm.liveAsk.isNotBlank()) UserLine(vm.liveAsk)
+                if (vm.partial.isBlank()) ReplyDots()
+                else {
+                    Text(if (vm.localOnly) vm.localName else vm.model.ifBlank { "Auvia" },
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    StreamingReply(vm.partial)
+                }
             }
         }
         if (turns.isNotEmpty() && (search || vm.finding.isNotEmpty())) item(key = "search") {
@@ -294,10 +450,7 @@ private fun ConversationFeed(vm: AuviaModel, list: LazyListState, search: Boolea
             val index = turns.lastIndex - position
             if (turn.question.contains(vm.finding, true) || turn.answer.contains(vm.finding, true)) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Surface(Modifier.align(Alignment.End).wrapContentWidth(Alignment.End), shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.secondaryContainer) {
-                        SelectionContainer { Text(turn.question, Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) }
-                    }
+                    UserLine(turn.question)
                     Text(turn.via, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     AnswerWithSources(turn)
                     Row {
@@ -306,6 +459,37 @@ private fun ConversationFeed(vm: AuviaModel, list: LazyListState, search: Boolea
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun replyMotion() = if (LocalStyle.current.reduceMotion) androidx.compose.animation.core.snap()
+    else spring<IntSize>(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)
+
+@Composable
+private fun ColumnScope.UserLine(text: String) {
+    Surface(Modifier.align(Alignment.End).widthIn(max = 340.dp),
+        shape = RoundedCornerShape(22.dp, 22.dp, 8.dp, 22.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .78f)) {
+        SelectionContainer {
+            Text(text, Modifier.padding(horizontal = 16.dp, vertical = 11.dp), style = MaterialTheme.typography.bodyLarge)
+        }
+    }
+}
+
+@Composable
+private fun ReplyDots() {
+    val still = LocalStyle.current.reduceMotion
+    val shift = rememberInfiniteTransition(label = "reply").animateFloat(
+        0f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "dots"
+    ).value
+    Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        repeat(3) { index ->
+            val wave = if (still) .55f else kotlin.math.sin(((shift + index * .2f) * 6.2831855f).toDouble()).toFloat().coerceIn(0f, 1f)
+            Box(Modifier.size(8.dp).background(
+                MaterialTheme.colorScheme.primary.copy(alpha = if (still) .55f else .28f + .72f * wave),
+                CircleShape))
         }
     }
 }
@@ -334,12 +518,19 @@ private fun Notes(vm: AuviaModel, list: LazyListState, openChat: () -> Unit) {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     OutlinedTextField(revised, { revised = it.take(4000) }, Modifier.fillMaxWidth(), shape = fieldShape(), label = { Text("Note text") }, maxLines = 7)
                     Text(if (unchanged) "Existing copies in chats and exports stay unchanged." else "Notes have changed. Reopen the note.")
+                    vm.state.notePast.take(5).forEachIndexed { index, past ->
+                        TextButton(onClick = { revised = past }) { Text("Restore previous " + (index + 1)) }
+                    }
                 }
             },
             confirmButton = {
                 TextButton(enabled = unchanged && revised.isNotBlank() && revised.trim() != before, onClick = {
                     if (vm.state.notes == notes && notes.getOrNull(editing) == before) {
-                        vm.update(vm.state.copy(notes = notes.mapIndexed { i, item -> if (i == editing) revised.trim() else item }))
+                        val history = (listOf(before) + vm.state.notePast).distinct().take(40)
+                        vm.update(vm.state.copy(
+                            notes = notes.mapIndexed { i, item -> if (i == editing) revised.trim() else item },
+                            notePast = history
+                        ))
                         editing = -1
                     }
                 }) { Text("Save changes") }
@@ -348,24 +539,26 @@ private fun Notes(vm: AuviaModel, list: LazyListState, openChat: () -> Unit) {
     LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(vm.state.dock.gap.dp)) {
         item { Title("Private notes") }
         item {
-            AuviaPanel {
-                Text("Notes stay on this device. Add one to a prompt to use it with a model.")
-                OutlinedTextField(edit, { edit = it.take(4000) }, Modifier.fillMaxWidth(), shape = fieldShape(),
-                    label = { Text("New note") }, maxLines = 6)
-                Button(enabled = edit.isNotBlank() && notes.size < 50, onClick = {
-                    focus.clearFocus()
-                    search = ""
-                    vm.update(vm.state.copy(notes = listOf(edit.trim()) + notes))
-                    revealNewNote = true
-                    edit = ""
-                }) { Text("Save note  ·  " + notes.size + "/50") }
+            Box(Modifier.enterPage("note-composer")) {
+                AuviaPanel {
+                    Text("Notes stay on this device. Add one to a prompt to use it with a model.")
+                    OutlinedTextField(edit, { edit = it.take(4000) }, Modifier.fillMaxWidth(), shape = fieldShape(),
+                        label = { Text("New note") }, maxLines = 6)
+                    Button(enabled = edit.isNotBlank() && notes.size < 50, onClick = {
+                        focus.clearFocus()
+                        search = ""
+                        vm.update(vm.state.copy(notes = listOf(edit.trim()) + notes))
+                        revealNewNote = true
+                        edit = ""
+                    }) { Text("Save note  ·  " + notes.size + "/50") }
+                }
             }
         }
         if (notes.isNotEmpty()) item {
             SearchPill(search, { search = it.take(160) }, "Search notes")
         }
         itemsIndexed(notes) { i, note ->
-            if (note.contains(search, ignoreCase = true)) AuviaPanel {
+            if (note.contains(search, ignoreCase = true)) Box(Modifier.enterPage("note-$i")) { AuviaPanel {
                 SelectionContainer { Text(note) }
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
                     TextButton(enabled = !vm.busy && vm.draft.length + note.length < 12000, onClick = {
@@ -381,16 +574,19 @@ private fun Notes(vm: AuviaModel, list: LazyListState, openChat: () -> Unit) {
                         vm.update(vm.state.copy(notes = notes.filterIndexed { index, _ -> index != i }))
                     }) { Text("Delete note") }
                 }
-            }
+            } }
         }
     }
 }
 
 @Composable
-private fun ActivityLog(vm: AuviaModel, list: LazyListState) {
-    LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(vm.state.dock.gap.dp)) {
-        item { AuviaPanel { BackgroundSkills(vm) } }
+private fun ActivityLog(vm: AuviaModel, list: LazyListState, openChat: () -> Unit) {
+    LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(vm.state.dock.gap.dp),
+        contentPadding = PaddingValues(bottom = 24.dp)) {
+        item { Box(Modifier.enterPage("forecast")) { ForecastCard(openChat) } }
+        item { Box(Modifier.enterPage("skills")) { AuviaPanel { BackgroundSkills(vm) } } }
         item {
+            Box(Modifier.enterPage("events")) {
             AuviaPanel {
                 Text(if (vm.benchmark.running) vm.benchmark.status else if (vm.teamBusy) "On-device team" else if (vm.busy) "Generating an answer" else "No active request")
                 TeamResults(vm)
@@ -398,6 +594,7 @@ private fun ActivityLog(vm: AuviaModel, list: LazyListState) {
                 if (vm.busy) Button(onClick = vm::stop) { Text("Stop request") }
                 TextButton(enabled = vm.state.events.isNotEmpty() && !vm.busy,
                     onClick = { vm.update(vm.state.copy(events = emptyList())) }) { Text("Clear history") }
+            }
             }
         }
         items(vm.state.events) { Text(it, style = MaterialTheme.typography.bodyMedium) }
@@ -412,6 +609,7 @@ private fun ToolScreen(vm: AuviaModel, list: LazyListState, page: Place, go: (Pl
             if (page == Place.VOICE) VoiceControls(vm) else AuviaPanel {
                 when (page) {
                     Place.MODELS -> ModelControls(vm, { go(Place.VOICE) }) { go(Place.CHAT) }
+                    Place.PROVIDERS -> ProvidersScreen(vm) { go(Place.CHAT) }
                     Place.MEMORY -> PersonalContext(vm, go)
                     Place.IDENTITY -> IdentityControls(vm)
                     Place.AGENTS -> AgentStudio(vm)
@@ -434,6 +632,14 @@ private fun ModelControls(vm: AuviaModel, voice: () -> Unit, chat: () -> Unit) {
         enabled = !vm.busy && !vm.listing && !vm.keyBusy && !vm.deviceModels.installing) {
         if (vm.localOnly != (it == 0)) vm.setLocal(it == 0)
     }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Free listings only", style = MaterialTheme.typography.titleMedium)
+            Text("Paid models stay blocked until you turn this off.", style = MaterialTheme.typography.bodySmall)
+        }
+        Switch(vm.state.freeOnly, { vm.update(vm.state.copy(freeOnly = it)) },
+            enabled = !vm.busy && !vm.listing && !vm.keyBusy)
+    }
     if (vm.localOnly) {
         Text("Offline · No server, sign-in or API key", color = MaterialTheme.colorScheme.primary)
         LocalCatalog(vm, chat)
@@ -451,71 +657,13 @@ private fun ModelControls(vm: AuviaModel, voice: () -> Unit, chat: () -> Unit) {
             Text("AICore may download a large model. Use Wi-Fi and check free space first.")
             Button(enabled = !vm.busy, onClick = { vm.checkDevice(true) }) { Text("Download model") }
         }
+    } else if (vm.state.provider != Route.ROUTER) {
+        Text("Online chat uses an API key kept on this phone. Auvia does not ask you to run a server.")
+        Button(enabled = !vm.busy && !vm.listing && !vm.keyBusy, onClick = { vm.switchProtocol(Route.ROUTER) }) {
+            Text("Use an API key")
+        }
     } else {
-        val enabled = !vm.busy && !vm.listing && !vm.keyBusy && !vm.importing
-        if (vm.state.provider == Route.ROUTER) {
-            RouterMarket(vm, chat, voice)
-            var advanced by remember { mutableStateOf(false) }
-            TextButton(enabled = enabled, onClick = { advanced = true }) { Text("Advanced connections") }
-            if (advanced) AuviaSheet({ advanced = false }) {
-                SheetHeader({ advanced = false }) { Text("Custom connection") }
-                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                    Text("Only for an existing server. Switching clears the current model. Your OpenRouter key stays separate.")
-                    listOf(Route.WEBUI, Route.OLLAMA, Route.LLAMA).forEach { route ->
-                        SheetAction(route.label, Icons.Rounded.Settings, enabled) {
-                            advanced = false
-                            vm.switchProtocol(route)
-                        }
-                    }
-                }
-            }
-            return
-        }
-        Text("Advanced · " + vm.state.provider.label, style = MaterialTheme.typography.titleMedium)
-        Text("Switching clears the server address, session and model.", style = MaterialTheme.typography.bodySmall)
-        OutlinedButton(enabled = enabled, onClick = { vm.switchProtocol(Route.ROUTER) }) {
-            Text("Use OpenRouter instead")
-        }
-        listOf(Route.WEBUI, Route.OLLAMA, Route.LLAMA).forEach { route ->
-            Row(Modifier.fillMaxWidth().softTap(enabled = enabled) { vm.switchProtocol(route) },
-                verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(selected = vm.state.provider == route, onClick = null, modifier = Modifier.padding(12.dp))
-                Text(route.label)
-            }
-        }
-        if (vm.state.provider != Route.WEBUI) Text("Use a trusted private HTTPS server. Changing protocol clears the server and model. No credentials are sent. The endpoint and model are saved after a regular request.")
-        OutlinedTextField(vm.origin, { vm.changeOrigin(it.take(256)) }, Modifier.fillMaxWidth(), shape = fieldShape(),
-            label = { Text("HTTPS origin") }, singleLine = true, enabled = !vm.busy && !vm.listing,
-            placeholder = { Text("https://your-server.example") })
-        if (vm.state.provider == Route.WEBUI) WebKey(vm)
-        OutlinedTextField(vm.model, { vm.model = it.take(128) }, Modifier.fillMaxWidth(), shape = fieldShape(),
-            label = { Text("Installed model name") }, singleLine = true, enabled = !vm.busy && !vm.listing)
-    }
-    if (!vm.localOnly) {
-        if (vm.state.provider == Route.WEBUI) Text("Discovery sends your session key to the selected server. No draft or file is included.")
-        else Text("Discovery contacts this server without sending your draft. Listed models may use cloud processing. A protected server may require a key which this mode cannot supply.")
-        if (vm.state.provider == Route.OLLAMA) {
-            Text("For publisher-described uncensored models, look for dolphin-llama3 or dolphin-mistral on your server. Availability depends on installation.")
-        }
-        OutlinedButton(enabled = !vm.busy && !vm.listing && vm.origin.isNotBlank(), onClick = vm::discover) {
-            Text(if (vm.listing) "Checking…" else "List server models")
-        }
-        if (vm.models.isNotEmpty()) {
-            var menu by remember { mutableStateOf(false) }
-            var search by remember { mutableStateOf("") }
-            var group by remember { mutableStateOf(Listing.ALL) }
-            OutlinedTextField(search, { search = it.take(128) }, Modifier.fillMaxWidth(),
-                shape = fieldShape(), singleLine = true, label = { Text("Search server models") })
-            ListingFilter(group) { group = it }
-            val names = vm.models.filter { it.contains(search.trim(),true) && group.includes(taggedModel(it + " " + vm.descriptions[it].orEmpty())) }
-            Box {
-                Button(onClick = { menu = true }, enabled = !vm.busy && names.isNotEmpty()) { Text("Select model · " + names.size) }
-                DropdownMenu(menu, { menu = false }, Modifier.heightIn(max = 300.dp)) {
-                    names.forEach { name -> DropdownMenuItem(text = { Text(name) },
-                        onClick = { vm.model = name; menu = false }) }
-                }
-            }
-        }
+        RouterMarket(vm, chat, voice)
     }
     ModelGuide(vm, voice)
     Button(onClick = chat) { Text("Back to chat") }

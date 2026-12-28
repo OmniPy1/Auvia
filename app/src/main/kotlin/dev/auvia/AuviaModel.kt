@@ -11,6 +11,7 @@ import java.util.Date
 
 class AuviaModel(application: Application) : AndroidViewModel(application) {
     private val store = WorkspaceStore(application)
+    private val ledger = DeviceLedger(application)
     private val engines = Engines(application)
     internal val deviceModels = DeviceModels(application, viewModelScope)
     val localName get() = if (state.weightId.isEmpty()) "Gemini Nano"
@@ -38,6 +39,16 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         }
     }
     private val vault = SealedRecord(application,"router_key_v1","auvia.router.v1")
+    private val providerVaults = DIRECT_PROVIDERS.associate { it.id to SealedRecord(application, "prov_${it.id}_v1", "auvia.prov.${it.id}.v1") }
+    internal var providerKeys by mutableStateOf<Map<String,String>>(emptyMap())
+        private set
+    internal var providerModels by mutableStateOf<Map<String,List<String>>>(emptyMap())
+        private set
+    internal var customEndpoints by mutableStateOf<List<CustomEndpoint>>(emptyList())
+        private set
+    internal var mcpServers by mutableStateOf<List<McpServer>>(emptyList())
+        private set
+    internal val google = GoogleSession(application, viewModelScope)
     internal var attachment by mutableStateOf<WholeFile?>(null)
     private var sessionKey by mutableStateOf("")
     private var keyHost by mutableStateOf("")
@@ -61,8 +72,115 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         private set
     internal var hasKey by mutableStateOf(false)
         private set
+    internal var picture by mutableStateOf<PictureJob?>(null)
+    internal var pictureBusy by mutableStateOf(false)
+        private set
+    internal var captureRequest by mutableStateOf("")
+    internal fun reviewPicture(model: String, prompt: String) {
+        if (pictureBusy) return
+        if (!hasKey) {
+            notice = "Add an OpenRouter key in Models first."
+            return
+        }
+        val ready = runCatching { imageRequest(model.trim(), prompt.trim()) }
+        if (ready.isFailure) {
+            notice = "Use a model id and a prompt of 1 to 1,000 characters."
+            return
+        }
+        picture = PictureJob(model.trim(), prompt.trim())
+    }
+    internal fun makePicture() {
+        val job = picture ?: return
+        if (pictureBusy || job.path.isNotBlank()) return
+        pictureBusy = true
+        viewModelScope.launch {
+            try {
+                val bytes = withContext(Dispatchers.IO) {
+                    fetchImage(requireNotNull(vault.read()), job.model, job.prompt)
+                }
+                val name = java.util.UUID.randomUUID().toString() + ".png"
+                val dir = java.io.File(getApplication<android.app.Application>().filesDir, "pictures")
+                dir.mkdirs()
+                val file = java.io.File(dir, name)
+                file.writeBytes(bytes)
+                if (!temporary) replace(chat.copy(turns = chat.turns + Turn(job.prompt.take(12000), "Saved on this phone: " + name, "On this phone")))
+                picture = job.copy(path = file.absolutePath, status = "Saved in this chat and on this phone. OpenRouter charged your key.")
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                picture = job.copy(status = "Image was not created. The model, key, or price may have been rejected. Nothing was saved.")
+            } finally {
+                pictureBusy = false
+            }
+        }
+    }
     internal var keyBusy by mutableStateOf(true)
         private set
+    internal fun saveProviderKey(id: String, value: String) {
+        val provider = providerOf(id) ?: return
+        if (busy || keyBusy || listing) return
+        if (value.isNotEmpty() && !validProviderKey(value)) {
+            notice = "Key looks invalid."
+            return
+        }
+        keyBusy = true
+        dismiss()
+        viewModelScope.launch {
+            try {
+                providerVaults[id]?.write(value)
+                providerKeys = providerKeys + (id to value)
+                if (value.isEmpty()) providerModels = providerModels - id
+                notice = if (value.isEmpty()) "${provider.label} key removed." else ""
+            } catch (_: Exception) {
+                notice = "Could not save the key. Check device lock."
+            } finally { keyBusy = false }
+        viewModelScope.launch {
+            val loaded = mutableMapOf<String,String>()
+            providerVaults.forEach { (id, vault) ->
+                runCatching { vault.read() }.getOrNull()?.takeIf { it.isNotBlank() }?.let { loaded[id] = it }
+            }
+            providerKeys = loaded
+        }
+        }
+    }
+
+    internal fun discoverProvider(provider: DirectProvider) {
+        if (busy || listing || keyBusy) return
+        val key = providerKeys[provider.id].takeIf { !it.isNullOrBlank() } ?: return
+        listing = true
+        viewModelScope.launch {
+            try {
+                val (names, _) = engines.providerModels(provider, key)
+                providerModels = providerModels + (provider.id to names)
+                notice = ""
+            } catch (e: HttpFailure) {
+                notice = "${provider.label} returned HTTP ${e.code}."
+            } catch (_: Exception) {
+                notice = "Could not list models from ${provider.label}."
+            } finally { listing = false }
+        }
+    }
+
+    internal fun saveCustomEndpoint(url: String, key: String) {
+        if (busy || keyBusy || listing) return
+        if (!validEndpointUrl(url) || !validProviderKey(key)) { notice = "Invalid URL or key."; return }
+        customEndpoints = customEndpoints + CustomEndpoint(url, key, "Custom ${customEndpoints.size + 1}")
+        notice = "Endpoint saved on this device."
+    }
+
+    internal fun saveMcpServer(url: String, token: String) {
+        if (busy || keyBusy || listing) return
+        if (!validEndpointUrl(url)) { notice = "Invalid MCP URL."; return }
+        mcpServers = mcpServers + McpServer(url, token, "MCP ${mcpServers.size + 1}")
+        notice = "MCP server saved on this device."
+    }
+
+    internal fun selectProviderModel(provider: DirectProvider, modelId: String) {
+        if (busy || listing) return
+        update(state.copy(provider = Route.DIRECT, origin = provider.host, model = modelId, localOnly = false))
+        notice = ""
+    }
+
     internal fun saveKey(value: String) {
         if (busy || keyBusy || listing || localOnly || state.provider != Route.ROUTER) return
         if (value.isNotEmpty() && !validRouterKey(value)) {
@@ -89,6 +207,13 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                 notice = "Could not verify or change the key. Check your connection and device lock."
                 return@launch
             } finally { keyBusy = false }
+        viewModelScope.launch {
+            val loaded = mutableMapOf<String,String>()
+            providerVaults.forEach { (id, vault) ->
+                runCatching { vault.read() }.getOrNull()?.takeIf { it.isNotBlank() }?.let { loaded[id] = it }
+            }
+            providerKeys = loaded
+        }
             if (hasKey && !localOnly && state.provider == Route.ROUTER) discoverForAccount()
         }
     }
@@ -156,6 +281,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     var listing by mutableStateOf(false)
         private set
     var partial by mutableStateOf("")
+    internal var liveAsk by mutableStateOf("")
         private set
     var useHistory by mutableStateOf(true)
     var finding by mutableStateOf("")
@@ -167,6 +293,18 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     var notice by mutableStateOf("")
     var pending by mutableStateOf<Request?>(null)
         private set
+    var introduced by mutableStateOf(true)
+        private set
+    /** Skips a second empty-chat bloom when setup reveals the assistant. */
+    internal var openedFromSetup by mutableStateOf(false)
+    var approvedSends by mutableIntStateOf(0)
+        private set
+    fun finishIntro() {
+        if (introduced) return
+        openedFromSetup = true
+        introduced = true
+        viewModelScope.launch { runCatching { ledger.markIntroduced() } }
+    }
 
     init {
         viewModelScope.launch(Dispatchers.IO) { runCatching { scans.removeAbandoned() } }
@@ -174,6 +312,13 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
             try { hasKey = !vault.read().isNullOrEmpty() }
             catch (_: Exception) { notice = "Could not read the OpenRouter key. Save a replacement before use." }
             finally { keyBusy = false }
+        viewModelScope.launch {
+            val loaded = mutableMapOf<String,String>()
+            providerVaults.forEach { (id, vault) ->
+                runCatching { vault.read() }.getOrNull()?.takeIf { it.isNotBlank() }?.let { loaded[id] = it }
+            }
+            providerKeys = loaded
+        }
         }
         viewModelScope.launch {
             try {
@@ -184,8 +329,12 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                 runCatching { deviceModels.scan() }
                 origin = if (state.provider == Route.ROUTER) ROUTER_HOST else state.origin
                 model = state.model
+                introduced = ledger.introduced()
+                approvedSends = ledger.sends()
                 storage = ""
                 loaded = true
+                writeBrief(getApplication(), state)
+                restoreAlarms(getApplication())
             } catch (_: Exception) {
                 storage = "Unable to open your encrypted workspace. No data was overwritten. Unlock this device and reopen Auvia."
                 return@launch
@@ -194,6 +343,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                 try {
                     store.save(snapshot)
                     if (state == snapshot) storage = ""
+                    ShortcutWidget.publish(getApplication(), snapshot.chats)
                 } catch (_: Exception) {
                     storage = "Changes could not be saved. Keep the app open and retry."
                 }
@@ -230,6 +380,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         state = snapshot.copy(projectBriefs = snapshot.projectBriefs.filterKeys { it in current })
         storage = "Saving locally…"
         saves.trySend(state)
+        runCatching { writeBrief(getApplication(), state) }
     }
 
     fun flush() {
@@ -353,6 +504,11 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         } else replace(next)
     }
 
+    fun openSaved(id: String) {
+        val found = state.chats.find { it.id == id } ?: return
+        open(found)
+    }
+
     fun remove(c: Conversation) {
         if (busy || importing) return
         val isCurrent = state.active == c.id
@@ -461,10 +617,17 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
 
     internal var lookup by mutableStateOf<Lookup?>(null)
         private set
+    internal var pendingPhone by mutableStateOf<PhoneDraft?>(null)
+        private set
+    internal var pendingFacts by mutableStateOf<List<String>>(emptyList())
+    internal var pendingReminder by mutableStateOf<ReminderDraft?>(null)
+    internal var requestPicture by mutableStateOf(false)
+    internal var pictureSeed by mutableStateOf("")
     private var speakPending = false
 
     internal fun currentLookup(item: Lookup) = lookup === item && chat.id == item.thread &&
-        draft == item.question && foreground && !busy && attachment == null && !importing
+        sameAsk(draft, item.question) &&
+        foreground && !busy && attachment == null && !importing
 
     internal fun askWithoutLookup(item: Lookup) {
         if (!currentLookup(item)) return
@@ -473,7 +636,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     }
 
     internal fun searchWeb(item: Lookup, reviewed: Offer) {
-        if (!currentLookup(item) || item.weather != null || localOnly || state.provider != Route.ROUTER ||
+        if (!currentLookup(item) || item.weather != null || item.score != null || localOnly || state.provider != Route.ROUTER ||
             keyBusy || !hasKey || listing || reviewed.id != model || reviewed !in offers ||
             !reviewed.allowed(state.freeOnly, search = true)) return
         val starting = chat
@@ -488,7 +651,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
             try {
                 val result = engines.search(item.question, reviewed, requireNotNull(vault.read()))
                 ensureActive()
-                if (id == epoch && chat.id == starting.id && draft == item.question) {
+                if (id == epoch && chat.id == starting.id && sameAsk(draft, item.question)) {
                     val label = WEB_LABEL + reviewed.id + " · " + java.time.Instant.now() + " · " + result.charge
                     val turn = Turn(starting.draft, result.render(), label)
                     replace(starting.copy(turns = starting.turns + turn, draft = ""))
@@ -515,8 +678,9 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         work = viewModelScope.launch {
             try {
                 val answer = Weather.forecast(place, query.day)
+                withContext(Dispatchers.IO) { ForecastBoard.remember(getApplication(), place, answer) }
                 ensureActive()
-                if (id == epoch && chat.id == starting.id && draft == item.question) {
+                if (id == epoch && chat.id == starting.id && sameAsk(draft, item.question)) {
                     val turn = Turn(starting.draft, answer, "Open-Meteo · https://open-meteo.com/", 0L, 0L)
                     replace(starting.copy(turns = starting.turns + turn, draft = ""))
                     record("Weather lookup")
@@ -532,6 +696,127 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    internal fun readWiki(item: Lookup) {
+        if (!currentLookup(item) || item.weather != null) return
+        val topic = wikiTopic(item.question) ?: return
+        dismiss()
+        stopVoice()
+        val id = ++epoch
+        val starting = chat
+        busy = true
+        partial = ""
+        notice = ""
+        work = viewModelScope.launch {
+            try {
+                val answer = Wiki.summary(topic)
+                ensureActive()
+                if (id == epoch && chat.id == starting.id && sameAsk(draft, item.question)) {
+                    val turn = Turn(starting.draft, answer, "Wikipedia · https://en.wikipedia.org/", 0L, 0L)
+                    replace(starting.copy(turns = starting.turns + turn, draft = ""))
+                    record("Wikipedia lookup")
+                    if (foreground && !temporary && (item.spoken || state.voice.readReplies) && !voice.running) read(answer)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (id == epoch) notice = "Wikipedia unavailable. Your question is saved."
+            } finally {
+                if (id == epoch) busy = false
+            }
+        }
+    }
+
+    internal fun readNews(item: Lookup) {
+        if (!currentLookup(item) || item.weather != null || !newsBrief(item.question)) return
+        dismiss()
+        stopVoice()
+        val id = ++epoch
+        val starting = chat
+        busy = true
+        partial = ""
+        notice = ""
+        work = viewModelScope.launch {
+            try {
+                val answer = News.today()
+                ensureActive()
+                if (id == epoch && chat.id == starting.id && sameAsk(draft, item.question)) {
+                    val turn = Turn(starting.draft, answer, "Wikipedia · https://en.wikipedia.org/", 0L, 0L)
+                    replace(starting.copy(turns = starting.turns + turn, draft = ""))
+                    record("Wikipedia news")
+                    if (foreground && !temporary && (item.spoken || state.voice.readReplies) && !voice.running) read(answer)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (id == epoch) notice = "Wikipedia news is unavailable. Nothing was invented. Your question is saved."
+            } finally {
+                if (id == epoch) busy = false
+            }
+        }
+    }
+
+    internal fun readHours(item: Lookup) {
+        if (!currentLookup(item) || item.weather != null) return
+        val place = hoursPlace(item.question) ?: return
+        dismiss()
+        stopVoice()
+        val id = ++epoch
+        val starting = chat
+        busy = true
+        partial = ""
+        notice = ""
+        work = viewModelScope.launch {
+            try {
+                val answer = Hours.lookup(place)
+                ensureActive()
+                if (id == epoch && chat.id == starting.id && sameAsk(draft, item.question)) {
+                    val turn = Turn(starting.draft, answer, "OpenStreetMap · https://www.openstreetmap.org/", 0L, 0L)
+                    replace(starting.copy(turns = starting.turns + turn, draft = ""))
+                    record("Opening hours")
+                    if (foreground && !temporary && (item.spoken || state.voice.readReplies) && !voice.running) read(answer)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (id == epoch) notice = "Opening hours are unavailable. Nothing was guessed. Your question is saved."
+            } finally {
+                if (id == epoch) busy = false
+            }
+        }
+    }
+
+    internal fun readScore(item: Lookup, team: String) {
+        if (!currentLookup(item) || item.score == null) return
+        val safe = cleanScoreTeam(team) ?: return
+        dismiss()
+        stopVoice()
+        val id = ++epoch
+        val starting = chat
+        busy = true
+        partial = ""
+        notice = ""
+        work = viewModelScope.launch {
+            try {
+                val answer = Scores.latest(safe)
+                ensureActive()
+                if (id == epoch && chat.id == starting.id && sameAsk(draft, item.question)) {
+                    val turn = Turn(starting.draft, answer, "TheSportsDB · https://www.thesportsdb.com/", 0L, 0L)
+                    replace(starting.copy(turns = starting.turns + turn, draft = ""))
+                    record("Score lookup")
+                    if (foreground && !temporary && (item.spoken || state.voice.readReplies) && !voice.running) read(answer)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (id == epoch) notice = "No published score was found. Nothing was invented. Your question is saved."
+            } finally {
+                if (id == epoch) busy = false
+            }
+        }
+    }
+
+    internal fun clearPhone() { pendingPhone = null }
+
     fun prepare(spokenTurn: Boolean = false, skipLookup: Boolean = false) {
         if (busy || listing || importing || !loaded || voice.capturing) return
         if (!temporary && state.chats.sumOf { c -> c.turns.sumOf { it.question.length + it.answer.length } + c.draft.length } > 2000000) {
@@ -539,6 +824,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
             return
         }
         if (!skipLookup && attachment == null && draft.isNotBlank() && draft.length <= 512) {
+            pendingPhone = null
             clockAnswer(draft)?.let { turn ->
                 dismiss()
                 partial = ""
@@ -548,13 +834,55 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                 if (foreground && !temporary && (spokenTurn || state.voice.readReplies) && !voice.running) read(turn.answer)
                 return
             }
-            val weather = weatherQuery(draft)
-            if (weather != null || isWebLookup(draft)) {
+            phoneCommand(draft)?.let { command ->
                 dismiss()
                 stopVoice()
-                lookup = Lookup(chat.id, draft, spokenTurn, weather)
+                pendingPhone = command
                 return
             }
+            reminderDraft(draft)?.let { reminder ->
+                dismiss()
+                stopVoice()
+                pendingReminder = reminder
+                return
+            }
+            imagePrompt(draft)?.let { prompt ->
+                dismiss()
+                stopVoice()
+                if (pictureBusy) {
+                    notice = "An image is already being created."
+                    return
+                }
+                picture = null
+                pictureSeed = prompt
+                requestPicture = true
+                return
+            }
+            if (Regex("(?i)^(?:please\\s+)?remember\\b").containsMatchIn(withoutLead(draft))) {
+                val lines = memoryCandidates(draft)
+                if (lines.isNotEmpty()) {
+                    dismiss()
+                    stopVoice()
+                    pendingFacts = lines
+                    return
+                }
+            }
+            val asked = toolInput(draft)
+            val weather = weatherQuery(draft) ?: weatherQuery(asked)
+            val wiki = if (weather == null) wikiTopic(draft) ?: wikiTopic(asked) else null
+            val news = weather == null && wiki == null && (newsBrief(draft) || newsBrief(asked))
+            val hours = if (weather == null && wiki == null && !news) hoursPlace(draft) ?: hoursPlace(asked) else null
+            val score = if (weather == null && wiki == null && !news && hours == null) scoreQuery(draft) ?: scoreQuery(asked) else null
+            if (weather != null || score != null || wiki != null || news || hours != null || isWebLookup(draft)) {
+                dismiss()
+                stopVoice()
+                lookup = Lookup(chat.id, draft, spokenTurn, weather, score)
+                return
+            }
+        }
+        if (!localOnly && state.provider != Route.ROUTER) {
+            notice = "Online chat uses an API key on this phone. Open Models and choose Use an API key."
+            return
         }
         if (!localOnly && state.provider == Route.ROUTER && (!hasKey || model.isBlank() || keyBusy)) {
             notice = "Open Online models to connect your key and choose an AI."
@@ -582,6 +910,47 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun dismiss() { pending = null; speakPending = false; lookup = null }
+
+    internal fun saveFacts(lines: List<String>) {
+        if (!loaded || busy || lines.isEmpty()) return
+        var next = state
+        for (line in lines) {
+            if (next.facts.size >= FACT_CAP) break
+            if (next.facts.any { it.text.equals(line, true) }) continue
+            next = runCatching { next.withFact(line) }.getOrDefault(next)
+        }
+        if (next.summary.isNotBlank() || next.facts.isNotEmpty()) next = next.copy(useSummary = true)
+        update(next)
+        pendingFacts = emptyList()
+        notice = "Saved to memory on this phone. Online chats do not receive it."
+    }
+
+    private fun offerMemory(text: String) {
+        if (!localOnly || temporary) return
+        val found = memoryCandidates(text).filter { line -> state.facts.none { it.text.equals(line, true) } }
+        if (found.isNotEmpty()) pendingFacts = found
+    }
+
+    internal fun describePhoto(jpeg: ByteArray, onText: (String) -> Unit) {
+        if (busy || importing || localOnly || state.provider != Route.ROUTER || !hasKey || model.isBlank() || state.freeOnly) {
+            notice = "Photo description needs an online model and your key, with free-only mode off."
+            return
+        }
+        val chosen = model
+        importing = true
+        viewModelScope.launch {
+            try {
+                val key = withContext(Dispatchers.IO) { vault.read() } ?: error("missing key")
+                val text = engines.look(jpeg, chosen, key)
+                onText(text)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                notice = "The model did not describe the photo. Nothing was added."
+            } finally { importing = false }
+        }
+    }
+
     fun confirm() {
         val approved = pending ?: return
         val speak = speakPending
@@ -616,12 +985,20 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         busy = true
         notice = ""
         partial = ""
+        liveAsk = starting.draft
+        if (chat.id == starting.id && chat.draft == starting.draft) replace(starting.copy(draft = ""))
         record(if (localOnly) "Device request" else "Approved HTTPS request")
+        if (!localOnly) {
+            val count = (approvedSends + 1).coerceAtMost(1_000_000)
+            approvedSends = count
+            viewModelScope.launch { runCatching { ledger.writeSends(count) } }
+        }
         work = viewModelScope.launch {
             try {
                 val token = when (req.route) {
                     Route.WEBUI -> sessionKey
                     Route.ROUTER -> vault.read()
+                    Route.DIRECT -> providerKeys[DIRECT_PROVIDERS.find { it.host == req.origin }?.id].takeIf { !it.isNullOrBlank() }
                     else -> null
                 }
                 val output = engines.infer(req, localOnly, approval, offer, token, selected) { text ->
@@ -631,27 +1008,39 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                 if (epoch == id && starting.id == chat.id) {
                     val timing = engines.lastTiming
                     val turn = Turn(starting.draft, output, label + if (selected == null) "" else " · file request", timing?.totalMs ?: 0, timing?.firstTextMs ?: 0)
-                    replace(starting.copy(turns = starting.turns + turn, draft = ""))
+                    replace(starting.copy(turns = starting.turns + turn, draft = if (chat.id == starting.id) chat.draft else ""))
                     partial = ""
+                    liveAsk = ""
                     record("Response received")
+                    if (!temporary) runCatching {
+                        java.io.File(getApplication<android.app.Application>().filesDir, "auvia-last.txt").writeText(output.take(500))
+                    }
+                    if (localOnly) offerMemory(starting.draft)
                     if (foreground && (spokenReply || (speakOnCompletion && state.voice.readReplies)) && !voice.running) read(output)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: LocalFailure) {
-                if (epoch == id) notice = e.reason + " Draft kept."
+                if (epoch == id) {
+                    restoreAsk(starting)
+                    notice = e.reason + " Draft kept."
+                }
             } catch (e: HttpFailure) {
-                if (epoch == id) notice = when (e.code) {
-                    413 -> "File or request too large for the server. Use a smaller excerpt."
-                    401, 403 -> if (req.route == Route.WEBUI) "Access denied. Check the Open WebUI key and server permissions."
-                        else if (req.route == Route.ROUTER) "Access denied. Check your OpenRouter key and model permissions."
-                        else "Server requires access. This connection sends no API key. Use an authorized private endpoint."
-                    402 -> "Provider reports insufficient credits. Check billing or choose a free model."
-                    429 -> "Rate limit reached. No automatic retry."
-                    else -> "Server returned HTTP " + e.code + ". Check availability and price limits. Draft kept."
+                if (epoch == id) {
+                    restoreAsk(starting)
+                    notice = when (e.code) {
+                        413 -> "File or request too large for the server. Use a smaller excerpt."
+                        401, 403 -> if (req.route == Route.WEBUI) "Access denied. Check the Open WebUI key and server permissions."
+                            else if (req.route == Route.ROUTER) "Access denied. Check your OpenRouter key and model permissions."
+                            else "Server requires access. This connection sends no API key. Use an authorized private endpoint."
+                        402 -> "Provider reports insufficient credits. Check billing or choose a free model."
+                        429 -> "Rate limit reached. No automatic retry."
+                        else -> "Server returned HTTP " + e.code + ". Check availability and price limits. Draft kept."
+                    }
                 }
             } catch (_: Exception) {
                 if (epoch == id) {
+                    restoreAsk(starting)
                     notice = if (req.route == Route.DEVICE)
                         "No local reply. Tap the model name and choose Download or import to try another offline model. Draft kept."
                     else if (req.route == Route.ROUTER) "OpenRouter didn’t finish. Check your connection or try a different AI. Your message may have reached the provider."
@@ -667,10 +1056,18 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun restoreAsk(starting: Conversation) {
+        if (chat.id == starting.id && liveAsk.isNotBlank() && chat.draft.isBlank()) replace(chat.copy(draft = liveAsk))
+        liveAsk = ""
+        partial = ""
+    }
+
     fun stop() {
         stopVoice()
         dismiss()
         if (!busy) return
+        val ask = liveAsk
+        val thread = chat.id
         epoch++
         if (teamBusy) {
             teamStatus = "Stopped by you. Draft preserved."
@@ -679,6 +1076,9 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         work?.cancel()
         engines.stop()
         busy = false
+        if (ask.isNotBlank() && chat.id == thread && chat.draft.isBlank()) replace(chat.copy(draft = ask))
+        liveAsk = ""
+        partial = ""
         notice = if (localOnly) "Stopped. Your draft is preserved." else "Stopped waiting. The server may still finish."
         record("Stopped locally")
     }

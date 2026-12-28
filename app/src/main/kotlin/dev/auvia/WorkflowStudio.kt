@@ -222,7 +222,7 @@ internal fun WorkflowStudio(vm: AuviaModel) {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         (0..result.results.size).forEach { i ->
-                            FilterChip(page == i, onClick = { page = i }, label = { Text(if (i == 0) "Original" else "Step $i") })
+                            AuviaChip(page == i, { page = i }, if (i == 0) "Original" else "Step $i")
                         }
                     }
                     Text(if (page == 0) "Original draft" else result.plan.stages[page - 1].name)

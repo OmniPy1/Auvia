@@ -107,12 +107,22 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
     val scans = scanActions(vm)
     val anyFile = anyFilePicker(vm)
     val choosePdf = pdfPicker(vm)
-    val upload = webFilePicker(vm)
+    LaunchedEffect(vm.captureRequest) {
+        val request = vm.captureRequest
+        if (request.isBlank()) return@LaunchedEffect
+        vm.captureRequest = ""
+        when (request) {
+            "camera" -> scans.camera()
+            "photos" -> scans.photos()
+            "files" -> anyFile()
+        }
+    }
     var expanded by rememberSaveable { mutableStateOf(false) }
     val window = vm.window()
     val canEdit = !vm.busy && !vm.importing
     var showHighlights by remember { mutableStateOf(false) }
     var phoneActions by remember(vm.chat.id, vm.draft, vm.foreground, canEdit) { mutableStateOf(false) }
+    var showPicture by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val focus = LocalFocusManager.current
@@ -121,9 +131,9 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
     var typing by remember { mutableStateOf(false) }
     val expandedLayout = typing || expanded || vm.draft.isNotBlank() || vm.attachment != null
     Surface(Modifier.fillMaxWidth().animateContentSize(tween(ms)),
-        color = colors.surfaceContainerHigh,
-        shape = if (dock.fieldRadius < 0) RoundedCornerShape(if (expandedLayout) 24.dp else 30.dp) else fieldShape(),
-        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = if (LocalStyle.current.highContrast) 1f else .56f))) {
+        color = colors.surfaceContainer,
+        shape = if (dock.fieldRadius < 0) RoundedCornerShape(if (expandedLayout) 28.dp else 32.dp) else fieldShape(),
+        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = if (typing) .62f else .22f))) {
         Column(Modifier.padding(horizontal = 5.dp, vertical = 6.dp)) {
             ComposerLayout(typing || expanded || vm.draft.length > 18 || '\n' in vm.draft) {
                 Box(Modifier.size(48.dp).softTap(enabled = canEdit) { focus.clearFocus(); menu = true },
@@ -186,10 +196,10 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
                 }
                 if (vm.attachment == null && vm.draft.isNotBlank() && vm.draft.length <= 512) {
                     val path = previewPath(vm.draft, vm.localOnly, vm.state.provider)
-                    if (path.path != TurnPath.MODEL) {
-                        Text(path.title + " · " + path.detail, style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary)
-                    }
+                    val hint = if (path.path == TurnPath.MODEL)
+                        routeAdvice(vm.localOnly, vm.state.freeOnly, looksPrivate(vm.draft), vm.localStatus == "Ready")
+                    else path.title + " · " + path.detail
+                    Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 }
                 if (vm.chat.turns.isNotEmpty() && vm.draft.isNotBlank()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -235,17 +245,13 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
                     }
                     SheetAction("Any file", Icons.Rounded.AttachFile) { menu = false; anyFile() }
                     SheetAction("Scan PDF page", Icons.Rounded.PictureAsPdf) { menu = false; choosePdf() }
-                    SheetAction(if (vm.canAttach) "Upload whole file" else "Set up whole-file uploads",
-                        Icons.Rounded.CloudUpload) {
-                        menu = false
-                        if (vm.canAttach) upload() else go(Place.MODELS)
-                    }
-                    Text("Preview ZIPs and excerpts locally. Whole files require a trusted Open WebUI server and its size limits.",
+                    Text("Files stay on this phone until you insert an excerpt. Auvia does not upload a whole file to a server.",
                         Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     Text("Scan Latin text on device. Use trusted PDFs only. ML Kit sends diagnostics and usage to Google.",
                         Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 } else {
                     SheetAction("Insert a note", Icons.Rounded.Description) { menu = false; go(Place.NOTES) }
+                    SheetAction("Create an image", Icons.Rounded.Palette) { menu = false; showPicture = true }
                     SheetAction("Phone actions", Icons.Rounded.OpenInNew, !vm.voice.running) {
                         menu = false
                         phoneActions = true
@@ -264,7 +270,12 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
             }
         }
     }
-    if (phoneActions) PhoneActions(vm) { phoneActions = false }
+    val commanded = vm.pendingPhone
+    if (phoneActions || commanded != null) PhoneActions(vm, commanded) {
+        phoneActions = false
+        vm.clearPhone()
+    }
+    if (showPicture || vm.requestPicture) PictureSheet(vm) { showPicture = false; vm.requestPicture = false; vm.pictureSeed = "" }
     if (showHighlights && vm.draft.isNotBlank() && !vm.temporary) AuviaSheet({ showHighlights = false }) {
         SheetHeader({ showHighlights = false }) { Text("Key sentences") }
         Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -331,11 +342,13 @@ internal fun ConversationLibrary(vm: AuviaModel, close: () -> Unit, go: (Place) 
     Dialog(onDismissRequest = { dismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false,
         decorFitsSystemWindows = false)) {
         val direction = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1f else -1f
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val width = (maxWidth * .87f).coerceAtMost(416.dp)
-            val widthPx = with(androidx.compose.ui.platform.LocalDensity.current) { width.toPx().coerceAtLeast(1f) }
+        Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                 indication = null, onClickLabel = "Dismiss drawer") { dismiss() })
+            BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(horizontal = 12.dp, vertical = 10.dp)) {
+            val width = (maxWidth * .94f).coerceAtMost(420.dp).coerceAtMost(maxWidth)
+            val widthPx = with(androidx.compose.ui.platform.LocalDensity.current) { width.toPx().coerceAtLeast(1f) }
             Surface(Modifier.fillMaxHeight().width(width)
                 .graphicsLayer { translationX = (slide - 1f) * size.width * direction }
                 .draggable(orientation = Orientation.Horizontal, enabled = !closing,
@@ -347,10 +360,10 @@ internal fun ConversationLibrary(vm: AuviaModel, close: () -> Unit, go: (Place) 
                             if (velocity < -1.5f || (velocity < 1.5f && slide < .68f)) dismiss() else settle(1f)
                         }
                     }),
-                color = colors.onSurface.copy(alpha = .026f).compositeOver(colors.surface),
-                border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .5f)),
-                shape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp)) {
-                Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                color = colors.surfaceContainer,
+                border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .72f)),
+                shape = RoundedCornerShape(28.dp)) {
+                Column(Modifier.imePadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
                     var search by rememberSaveable { mutableStateOf(searchOnOpen || vm.searchChats.isNotEmpty()) }
                     var pinnedOnly by rememberSaveable { mutableStateOf(false) }
                     var showAll by rememberSaveable { mutableStateOf(false) }
@@ -452,6 +465,7 @@ internal fun ConversationLibrary(vm: AuviaModel, close: () -> Unit, go: (Place) 
                     }
                 }
             }
+        }
         }
     }
     deleting?.let { c ->

@@ -1,8 +1,10 @@
 package dev.auvia
 
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.*
 import androidx.compose.foundation.layout.*
@@ -20,6 +22,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -34,7 +37,8 @@ private fun Modifier.touchFeedback(action: (MutableInteractionSource) -> Modifie
     val focused by source.collectIsFocusedAsState()
     val ms = LocalStyle.current.transitionMs
     val amount by animateFloatAsState(if (pressed) 1f else 0f,
-        tween(if (pressed) ms / 3 else ms, easing = LinearOutSlowInEasing), label = "Press")
+        if (ms == 0) snap() else if (pressed) tween((ms / 4).coerceAtLeast(1))
+        else spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium), label = "Press")
     val focus = if (focused) Modifier.border(2.dp, MaterialTheme.colorScheme.primary,
         MaterialTheme.shapes.medium) else Modifier
     this.then(focus).then(action(source)).graphicsLayer {
@@ -55,6 +59,45 @@ internal fun Modifier.softChoice(selected: Boolean, role: Role, enabled: Boolean
 internal fun Modifier.softSwitch(value: Boolean, onValueChange: (Boolean) -> Unit) =
     touchFeedback { Modifier.toggleable(value, interactionSource = it, indication = null,
         role = Role.Switch, onValueChange = onValueChange) }
+
+@Composable
+internal fun AuviaChip(
+    selected: Boolean,
+    onClick: () -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    toggle: Boolean = false
+) {
+    val colors = MaterialTheme.colorScheme
+    val ms = LocalStyle.current.transitionMs
+    val lift by animateFloatAsState(
+        if (selected) 1f else 0f,
+        if (ms == 0 || !enabled) snap() else spring(dampingRatio = .82f, stiffness = Spring.StiffnessMediumLow),
+        label = "Chip"
+    )
+    Surface(
+        modifier.graphicsLayer {
+            if (ms > 0) {
+                val scale = 1f + .018f * lift
+                scaleX = scale
+                scaleY = scale
+            }
+        }.softChoice(selected, if (toggle) Role.Checkbox else Role.RadioButton, enabled, onClick),
+        shape = RoundedCornerShape(50),
+        color = if (selected) colors.primaryContainer else colors.surfaceContainerLow,
+        border = BorderStroke(1.dp, if (selected) colors.primary else colors.outlineVariant.copy(alpha = .55f))
+    ) {
+        Text(
+            label,
+            Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            color = if (selected) colors.primary else colors.onSurface,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            maxLines = 1
+        )
+    }
+}
 
 @Composable
 internal fun SectionTabs(labels: List<String>, selected: Int, enabled: Boolean = true, select: (Int) -> Unit) {
@@ -88,7 +131,8 @@ internal fun SectionTabs(labels: List<String>, selected: Int, enabled: Boolean =
                         Box(Modifier.weight(sizes[i].toFloat()).heightIn(min = 48.dp)
                             .softChoice(active, Role.Tab, enabled) { select(i) },
                             contentAlignment = Alignment.Center) {
-                            Text(labels[i], style = style, textAlign = TextAlign.Center,
+                            Text(labels[i], Modifier.padding(horizontal = 4.dp), style = style, textAlign = TextAlign.Center,
+                                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                                 color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
                         }
@@ -115,8 +159,9 @@ internal fun AuviaSheet(onDismissRequest: () -> Unit, allowClose: Boolean = true
             if (canClose && !state.isVisible) close()
         }
     }
+    val corner = LocalStyle.current.corner.dp
     ModalBottomSheet(onDismissRequest = onDismissRequest, sheetState = state,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = RoundedCornerShape(topStart = corner, topEnd = corner),
         containerColor = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 0.dp,
         dragHandle = null) {
         CompositionLocalProvider(LocalCloseSheet provides hide) {

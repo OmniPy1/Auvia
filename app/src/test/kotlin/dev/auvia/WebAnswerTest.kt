@@ -64,6 +64,8 @@ class LocalClockTest {
         assertTrue(independentQuestion("What time is it?"))
         assertTrue(independentQuestion("What's the weather?"))
         assertTrue(independentQuestion("Search the web for Mars missions"))
+        assertTrue(independentQuestion("please remember that I take tea at four"))
+        assertTrue(independentQuestion("remember that I take tea at four"))
         assertFalse(independentQuestion("Write a haiku"))
         assertFalse(independentQuestion("Search " + "x".repeat(510)))
     }

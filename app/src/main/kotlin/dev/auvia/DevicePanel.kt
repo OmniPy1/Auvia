@@ -43,7 +43,30 @@ internal enum class Guidance(val description: String) {
     STANDARD("No immediate resource warning in this snapshot. Check model support separately.")
 }
 
-/** Recommendations only. No change to model choice, permissions, data routing or spend. */
+internal data class LocalPace(val tokens: Int, val threads: Int)
+
+/** Shorter answers when memory is tight. More CPU threads when the phone has room. Never above 512 tokens. */
+internal fun localPace(totalRam: Long, freeRam: Long, lowMemory: Boolean, cores: Int): LocalPace {
+    val low = lowMemory || freeRam in 1 until 1_200_000_000L
+    val roomy = !low && totalRam >= 6_000_000_000L && freeRam >= 2_000_000_000L
+    val safeCores = cores.coerceAtLeast(1)
+    val threads = when {
+        low -> minOf(2, safeCores)
+        roomy -> minOf(6, safeCores)
+        else -> minOf(4, maxOf(2, safeCores - 1))
+    }.coerceIn(1, 8)
+    return LocalPace(if (low) 256 else 512, threads)
+}
+
+internal fun localPace(context: Context): LocalPace {
+    val memory = runCatching {
+        context.getSystemService(ActivityManager::class.java)?.let { manager ->
+            ActivityManager.MemoryInfo().also { manager.getMemoryInfo(it) }
+        }
+    }.getOrNull()
+    return localPace(memory?.totalMem ?: 0L, memory?.availMem ?: 0L, memory?.lowMemory == true,
+        Runtime.getRuntime().availableProcessors())
+}
 internal fun guidance(s: DeviceSignals): Guidance = when {
     s.heat != null && s.heat >= Heat.SEVERE -> Guidance.COOL
     s.lowMemory == true -> Guidance.MEMORY
@@ -99,6 +122,8 @@ private fun snapshot(context: Context, rate: Float?): DeviceSnapshot {
         "Chip" to chip,
         "CPU" to "${Runtime.getRuntime().availableProcessors()} processors available to this app",
         "System RAM" to memory?.let { "${bytes(it.availMem)} available of ${bytes(it.totalMem)}" },
+        "Local pace" to localPace(memory?.totalMem ?: 0L, memory?.availMem ?: 0L, memory?.lowMemory == true,
+            Runtime.getRuntime().availableProcessors()).let { "${it.threads} threads · ${it.tokens} tokens" },
         "Storage" to free?.let { "${bytes(it)} available on app volume" },
         "Temperature status" to signals.heat?.label,
         "Battery" to signals.battery?.let { value ->

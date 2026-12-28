@@ -1,6 +1,9 @@
 package dev.auvia
 
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -41,7 +44,8 @@ internal fun PageSurface(page: Place, dock: DockPrefs, hover: Shortcut?, enabled
     val move by rememberUpdatedState(open)
     val reveal by rememberUpdatedState(drawer)
     var drag by remember(page) { mutableFloatStateOf(0f) }
-    val settle by animateFloatAsState(drag, tween(if (drag == 0f) ms else 0), label = "Page return")
+    val settle by animateFloatAsState(drag, if (ms == 0 || drag != 0f) snap() else spring(
+        dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow), label = "Page return")
     val shade by animateFloatAsState(if (hover == null) 0f else 1f, tween(ms / 2), label = "Tab preview")
     var last by remember { mutableStateOf<Shortcut?>(null) }
     if (hover != null) SideEffect { last = hover }
@@ -80,7 +84,7 @@ internal fun PageSurface(page: Place, dock: DockPrefs, hover: Shortcut?, enabled
                             active = true
                         }
                         change.consume()
-                        drag = delta.x.coerceIn(-width, width) * .24f
+                        drag = delta.x.coerceIn(-width, width) * .62f
                     }
                 } finally { drag = 0f }
             }

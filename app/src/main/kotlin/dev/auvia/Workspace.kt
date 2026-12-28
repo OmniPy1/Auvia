@@ -30,13 +30,17 @@ data class Workspace(
     val favorites: List<String> = emptyList(),
     val projectBriefs: Map<String,String> = emptyMap(),
     val styles: Map<String,String> = emptyMap(),
-    val facts: List<MemoryFact> = emptyList()
+    val facts: List<MemoryFact> = emptyList(),
+    val notePast: List<String> = emptyList(),
+    val morningHour: Int = -1
 ) {
     val persona get() = personas.firstOrNull { it.name == chosen }
-    fun encode(): String = JSONObject().put("version", 8).put("styles",JSONObject(styles)).put("provider",provider.name).put("dock", dock.encode())
+    fun encode(): String = JSONObject().put("version", 10).put("styles",JSONObject(styles)).put("provider",provider.name).put("dock", dock.encode())
         .put("freeOnly",freeOnly).put("favorites",JSONArray(favorites)).put("briefs",JSONObject(projectBriefs))
         .put("summary",summary).put("useSummary",useSummary)
-        .put("facts", JSONArray().apply { facts.forEach { put(JSONArray(listOf(it.id, it.text, it.enabled))) } })
+        .put("facts", JSONArray().apply { facts.forEach { put(JSONArray(listOf(it.id, it.text, it.enabled, it.project, it.pinned, it.persona))) } })
+        .put("morningHour", morningHour)
+        .put("notePast", JSONArray(notePast))
         .put("chats", JSONArray().apply {
             chats.forEach { c ->
                 put(JSONObject().put("id", c.id).put("title", c.title).put("folder", c.folder)
@@ -59,7 +63,7 @@ data class Workspace(
         fun decode(data: String): Workspace {
             val json = JSONObject(data)
             val version = json.getInt("version")
-            require(version in 1..8)
+            require(version in 1..10)
             fun strings(name: String) = json.getJSONArray(name).let { a -> List(a.length()) { a.getString(it) } }
             fun turn(a: JSONArray) = Turn(a.getString(0), a.getString(1), a.getString(2), a.optLong(3), a.optLong(4))
             val common = Workspace(notes = strings("notes"),
@@ -112,13 +116,26 @@ data class Workspace(
                 summary = if (version >= 5) json.getString("summary").also { require(it.length <= 1500) } else "",
                 useSummary = version >= 5 && json.opt("useSummary") == true,
                 facts = if (version < 8) emptyList() else json.getJSONArray("facts").let { rows ->
-                    require(rows.length() <= 24)
+                    require(rows.length() <= 80)
                     List(rows.length()) { i ->
                         val row = rows.getJSONArray(i)
-                        require(row.length() == 3)
-                        MemoryFact(row.getString(0), row.getString(1), row.getBoolean(2))
+                        require(row.length() == 3 || (version >= 9 && row.length() == 4) || (version >= 10 && row.length() == 6))
+                        MemoryFact(row.getString(0), row.getString(1), row.getBoolean(2),
+                            if (row.length() >= 4) row.getString(3) else "",
+                            pinned = row.length() >= 6 && row.getBoolean(4),
+                            persona = if (row.length() >= 6) row.getString(5) else "")
                     }.also { decoded -> require(decoded.map { it.id }.distinct().size == decoded.size) }
                 },
+                notePast = if (version < 9) emptyList() else json.optJSONArray("notePast")?.let { rows ->
+                    require(rows.length() <= 40)
+                    List(rows.length()) { index ->
+                        rows.getString(index).also { text ->
+                            require(text.length <= 4000)
+                            require(text.none { it.isISOControl() && it != '\n' && it != '\r' && it != '\t' })
+                        }
+                    }
+                }.orEmpty(),
+                morningHour = if (version < 10) -1 else json.getInt("morningHour").also { require(it in -1..23) },
                 dock = if (version >= 4) DockPrefs.decode(json.optJSONObject("dock")) else DockPrefs(),
                 recipes = List(recipes.length()) { i -> SkillRecipe.decode(recipes.getJSONObject(i)) })
         }

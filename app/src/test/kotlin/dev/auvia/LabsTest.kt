@@ -13,6 +13,11 @@ class LabsTest {
         assertEquals(recipe, SkillRecipe.parse(recipe.encode().toString()))
         assertEquals("é", DraftStep.LOWER.apply("É"))
         assertEquals("HELLO", DraftStep.UPPER.apply("hello"))
+        assertEquals("a".repeat(72) + "\na", DraftStep.WRAP.apply("a".repeat(73)))
+        assertEquals("# Notes\nhello", DraftStep.HEADING.apply("hello"))
+        assertEquals("# Notes\nhello", DraftStep.HEADING.apply("# Notes\nhello"))
+        assertEquals("Meet 2026-12-28", DraftStep.DATES.apply("Meet 2026-12-28\nNo date here"))
+        assertEquals("No dates found", DraftStep.DATES.apply("No date here"))
     }
 
     @Test fun rejectUnexpectedAuthorityAndUnknownSteps() {

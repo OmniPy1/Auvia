@@ -8,6 +8,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
@@ -20,8 +29,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -99,9 +110,9 @@ data class Appearance(
 }
 
 internal val LocalStyle = compositionLocalOf { Appearance() }
-private val accentNames = listOf("Dusty lavender", "Mauve", "Powder blue", "Sage", "Teal", "Terracotta")
-private val pastels = listOf(0xFFC2B3DC, 0xFFD4A8BA, 0xFFA8C8E1, 0xFFB1C8B1, 0xFF8FCAC0, 0xFFF0A17E)
-private val inks = listOf(0xFF594273, 0xFF713D54, 0xFF2F536F, 0xFF39513A, 0xFF215752, 0xFF963E21)
+internal val accentNames = listOf("Dusty lavender", "Mauve", "Powder blue", "Sage", "Teal", "Terracotta")
+internal val pastels = listOf(0xFFC2B3DC, 0xFFD4A8BA, 0xFFA8C8E1, 0xFFB1C8B1, 0xFF8FCAC0, 0xFFF0A17E)
+internal val inks = listOf(0xFF594273, 0xFF713D54, 0xFF2F536F, 0xFF39513A, 0xFF215752, 0xFF963E21)
 
 internal fun staticColors(finish: Finish, black: Boolean, palette: Int): ColorScheme {
     val canvas = if (black) Color.Black else Color(finish.base)
@@ -288,8 +299,10 @@ private fun ThemePreview(draft: ThemeDraft, section: Int) {
         val colors = MaterialTheme.colorScheme
         val dock = LocalDock.current
         Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = colors.background) {
-            Column(Modifier.padding(vertical = 8.dp, horizontal = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box {
+                ThemeWash(Modifier.matchParentSize())
+                Column(Modifier.padding(vertical = 8.dp, horizontal = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Preview • " + options.finish.title, color = colors.primary,
                     style = MaterialTheme.typography.titleMedium)
                 when (section) {
@@ -321,8 +334,60 @@ private fun ThemePreview(draft: ThemeDraft, section: Int) {
                         DockPreview(dock)
                     }
                 }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun ThemeWash(modifier: Modifier) {
+    val style = LocalStyle.current
+    val colors = MaterialTheme.colorScheme
+    val loop = rememberInfiniteTransition(label = "Theme preview")
+    val shift by loop.animateFloat(
+        0f, 1f,
+        infiniteRepeatable(tween(8400, easing = LinearEasing), RepeatMode.Reverse),
+        label = "Theme wash"
+    )
+    if (style.reduceMotion || style.highContrast) return
+    Canvas(modifier) {
+        val radius = size.minDimension * .55f
+        drawCircle(colors.primary.copy(alpha = .12f), radius,
+            Offset(size.width * (.15f + .7f * shift), size.height * .32f))
+        drawCircle(colors.secondary.copy(alpha = .10f), radius * .72f,
+            Offset(size.width * (.82f - .5f * shift), size.height * .72f))
+    }
+}
+
+@Composable
+private fun MotionSample(reduced: Boolean) {
+    var play by remember { mutableIntStateOf(0) }
+    val progress = remember { Animatable(1f) }
+    LaunchedEffect(play, reduced) {
+        if (reduced) progress.snapTo(1f)
+        else {
+            progress.snapTo(0f)
+            progress.animateTo(1f, spring(dampingRatio = .75f, stiffness = Spring.StiffnessMedium))
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Surface(
+            Modifier.fillMaxWidth().graphicsLayer {
+                val left = 1f - progress.value
+                translationY = 18.dp.toPx() * left
+                alpha = 1f - left * .45f
+                scaleX = 1f - .04f * left
+                scaleY = scaleX
+            },
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.primary.copy(alpha = .12f)
+        ) {
+            Text("Page motion", Modifier.padding(horizontal = 16.dp, vertical = 18.dp),
+                style = MaterialTheme.typography.titleMedium)
+        }
+        if (reduced) Text("Held still while reduce motion is on.")
+        else TextButton(onClick = { play++ }) { Text("Replay motion") }
     }
 }
 
@@ -415,6 +480,7 @@ private fun StyleEditor(active: ThemeDraft, cancel: () -> Unit, apply: (ThemeDra
                                     }
                                 }
                                 Text("Navigation speed affects the icon and label transitions. Android also controls animation scaling.")
+                                MotionSample(options.reduceMotion)
                             }
                             4 -> ThemeFiles(encoded) { encoded = it }
                             5 -> ThemeLibrary(draft) { encoded = it.encode() }

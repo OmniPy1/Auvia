@@ -3,7 +3,9 @@ package dev.auvia
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import android.util.Base64
@@ -59,4 +61,17 @@ class WorkspaceStore(context: Context) {
         (record.read() ?: alternate.read())?.let { Workspace.decode(it) } ?: Workspace()
     }
     suspend fun save(snapshot: Workspace) = withContext(Dispatchers.IO) { record.write(snapshot.encode()) }
+}
+
+private val introducedKey = booleanPreferencesKey("introduced_v3")
+private val sendsKey = intPreferencesKey("approved_sends_v1")
+
+/** Non-secret device flags. Not part of the encrypted workspace and not included in backups. */
+internal class DeviceLedger(private val context: Context) {
+    suspend fun introduced(): Boolean = context.localStore.data.first()[introducedKey] == true
+    suspend fun markIntroduced() { context.localStore.edit { it[introducedKey] = true } }
+    suspend fun sends(): Int = (context.localStore.data.first()[sendsKey] ?: 0).coerceIn(0, 1_000_000)
+    suspend fun writeSends(count: Int) {
+        context.localStore.edit { it[sendsKey] = count.coerceIn(0, 1_000_000) }
+    }
 }

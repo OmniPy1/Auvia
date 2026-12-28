@@ -38,6 +38,22 @@ class DesignTest {
         assertEquals(Appearance(), Appearance.decode(style.encode().put("version", 99)))
     }
 
+    @Test fun setupBackdropFollowsMotionSetting() {
+        assertEquals(0, setupCycleMs(0))
+        assertEquals(0, setupCycleMs(-1))
+        assertEquals(18000, setupCycleMs(180))
+        assertEquals(12000, setupCycleMs(1))
+        assertEquals(24000, setupCycleMs(10_000))
+        assertEquals(listOf("Welcome", "Look", "Dock", "Voice", "Stay", "Begin"), setupTabs)
+        assertEquals(640, arrivalMs(0))
+        assertEquals(640, arrivalMs(-4))
+        assertEquals(2760, arrivalMs(180))
+        assertEquals("Good evening", openingLine("Good evening", "Ada"))
+        assertEquals("Warm wishes, Ada", openingLine(null, " Ada "))
+        assertEquals("Warm wishes, Ada", openingLine("  ", "Ada"))
+        assertEquals(openingLine(null, ""), openingLine(" ", "  "))
+    }
+
     @Test fun malformedImportsAreRejected() {
         assertTrue(runCatching { ThemeDraft.decode("{}") }.isFailure)
         val template = JSONObject(ThemeDraft(Appearance(), 1).encode())

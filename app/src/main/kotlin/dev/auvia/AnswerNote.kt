@@ -28,7 +28,7 @@ internal fun AnswerNote(vm: AuviaModel, turn: Turn, close: () -> Unit) {
             }
         } else {
             SectionTabs(listOf("Edit", "Preview"), if (preview) 1 else 0) { preview = it == 1 }
-            Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+            Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()).enterPage(preview)) {
                 if (preview) ResponseText(text) else OutlinedTextField(
                     text, { if (it.length <= maxOf(4000, turn.answer.length)) text = it },
                     modifier = Modifier.fillMaxWidth(), shape = fieldShape(), minLines = 4, maxLines = 10,

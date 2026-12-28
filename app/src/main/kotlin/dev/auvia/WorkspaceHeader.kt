@@ -53,7 +53,7 @@ internal fun WorkspaceHeader(vm: AuviaModel, page: Place, compact: Boolean, back
             overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Row(Modifier.clip(RoundedCornerShape(50)), horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            if (chat) Box(Modifier.background(fill, RoundedCornerShape(6.dp))) {
+            if (chat) Box(Modifier.background(fill, CircleShape)) {
                 if (active) button(Icons.Rounded.MoreVert, "Conversation menu") { menu = true }
                 else button(Icons.Rounded.Search, "Search conversations", ready) { library(true) }
                 DropdownMenu(menu, { menu = false }, shape = MaterialTheme.shapes.large) {
@@ -76,10 +76,10 @@ internal fun WorkspaceHeader(vm: AuviaModel, page: Place, compact: Boolean, back
                 }
             }
             if (!chat && vm.busy) button(Icons.Rounded.Stop, "Stop request") { vm.stop() }
-            if (page != Place.STUDIO) Box(Modifier.background(fill, RoundedCornerShape(6.dp))) {
+            if (page != Place.STUDIO) Box(Modifier.background(fill, CircleShape)) {
                 button(Icons.Rounded.Settings, "All tools and settings", vm.loaded) { open(Place.STUDIO) }
             }
-            if (chat || page == Place.STUDIO) Box(Modifier.background(fill, RoundedCornerShape(6.dp))) {
+            if (chat || page == Place.STUDIO) Box(Modifier.background(fill, CircleShape)) {
                 ProfileMenu(vm, open)
             }
         }

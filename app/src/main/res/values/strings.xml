@@ -1,1 +1,4 @@
-<resources><string name="app_name">Auvia</string></resources>
+<resources>
+    <string name="app_name">Auvia</string>
+    <string name="widget_desc">Ask Auvia, voice, camera, photos, files, projects and recent chats</string>
+</resources>

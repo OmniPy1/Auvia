@@ -143,14 +143,13 @@ internal fun RouterMarket(vm: AuviaModel, chat: () -> Unit, voice: () -> Unit) {
     Text("Prices cover listed text rates. Availability and other fees can vary.",style = MaterialTheme.typography.bodySmall)
     SearchPill(query, { query = it.take(100); count = 8 }, "Find a model or publisher")
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(pinned, { pinned = !pinned; count = 8 }, label = { Text("Favorites") })
-        FilterChip(tools, { tools = !tools; count = 8 }, label = { Text("Web tools") })
+        AuviaChip(pinned, { pinned = !pinned; count = 8 }, "Favorites", toggle = true)
+        AuviaChip(tools, { tools = !tools; count = 8 }, "Web tools", toggle = true)
         if (!prefs.freeOnly) Tier.entries.forEach { t ->
-            FilterChip(tier == t, {
+            AuviaChip(tier == t, {
                 tier = t
                 count = 8
-
-            }, enabled = enabled, label = { Text(t.title) })
+            }, t.title, enabled = enabled)
         }
     }
     val families = remember(vm.offers) {
@@ -159,10 +158,10 @@ internal fun RouterMarket(vm: AuviaModel, chat: () -> Unit, voice: () -> Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         families.forEach { family ->
             val term = family + "/"
-            FilterChip(query == term, {
+            AuviaChip(query == term, {
                 query = if (query == term) "" else term
                 count = 8
-            }, label = { Text(family) })
+            }, family, toggle = true)
         }
     }
     ListingFilter(group) { group = it; count = 8 }

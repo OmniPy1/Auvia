@@ -2,9 +2,10 @@ package dev.auvia
 
 import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
-import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -27,6 +28,20 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import kotlin.math.sin
 import android.provider.Settings
 import android.net.Uri
 import androidx.compose.ui.graphics.graphicsLayer
@@ -55,7 +70,8 @@ import java.util.Locale
 fun VoiceStatus(vm: AuviaModel) {
     val voice = vm.voice
     if (voice.status.isBlank() || voice.capturing || voice.sessionVisible) return
-    if (voice.speaking) VoiceGraphic(vm.effectiveVoice(), VoicePhase.SPEAK, level = voice.level, beat = voice.speechBeat, height = 42.dp)
+    if (voice.speaking) VoiceGraphic(vm.effectiveVoice(), VoicePhase.SPEAK, level = voice.level,
+        beat = voice.speechBeat, trace = voice.trace, height = 76.dp)
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Text(voice.status, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
             style = MaterialTheme.typography.bodySmall)
@@ -78,7 +94,8 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
     var original by remember(thread) { mutableStateOf("") }
 
     fun available() = vm.foreground && vm.loaded && !vm.busy && !vm.importing && !vm.listing &&
-        vm.chat.id == thread && vm.lookup == null && vm.pending == null
+        vm.chat.id == thread && vm.lookup == null && vm.pending == null && vm.pendingPhone == null &&
+        vm.pendingReminder == null && vm.pendingFacts.isEmpty() && !vm.requestPicture
     fun localReady() = vm.localOnly && vm.localStatus == "Ready" && !vm.temporary &&
         vm.attachment == null && !vm.keyBusy
     val direct = localReady() && vm.draft.isBlank()
@@ -131,7 +148,23 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
             sent()
             // Keep cloud review and live lookup approvals in their normal sheets.
             vm.prepare(spokenTurn = true)
-            if (vm.lookup != null || vm.pending != null || (!vm.busy && !voice.running)) closeSheet()
+            if (vm.lookup != null || vm.pending != null || vm.pendingPhone != null || vm.pendingReminder != null ||
+                vm.pendingFacts.isNotEmpty() || vm.requestPicture || (!vm.busy && !voice.running)) closeSheet()
+        }
+    }
+    LaunchedEffect(voice.cutIn) {
+        if (voice.cutIn) {
+            voice.consumeCut()
+            if (voice.sessionVisible && handsFree) listen()
+        }
+    }
+    val headset = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= 31 &&
+            context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED &&
+            !context.getSharedPreferences("auvia.voice", android.content.Context.MODE_PRIVATE).getBoolean("askedBt", false)) {
+            context.getSharedPreferences("auvia.voice", android.content.Context.MODE_PRIVATE).edit().putBoolean("askedBt", true).apply()
+            headset.launch(Manifest.permission.BLUETOOTH_CONNECT)
         }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
@@ -236,7 +269,7 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     if (!inactive) VoiceGraphic(vm.effectiveVoice(), phase, level = voice.level,
-                        beat = voice.speechBeat, height = 104.dp)
+                        beat = voice.speechBeat, trace = voice.trace, height = 104.dp)
                     if (showText && turn != null && !interrupted) {
                         Surface(Modifier.align(Alignment.End), shape = MaterialTheme.shapes.large,
                             color = MaterialTheme.colorScheme.surfaceContainerHigh) {
@@ -332,19 +365,29 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
 private fun VoiceGlow(phase: VoicePhase, inactive: Boolean, voice: VoiceController) {
     val style = LocalStyle.current
     if (style.highContrast) return
+    val colors = MaterialTheme.colorScheme
     val color by animateColorAsState(when (phase) {
-        VoicePhase.LISTEN -> Color(0xff789bd8)
-        VoicePhase.SPEAK -> Color(0xffde805f)
-        else -> MaterialTheme.colorScheme.primary
+        VoicePhase.LISTEN -> colors.secondary
+        VoicePhase.SPEAK -> colors.tertiary
+        else -> colors.primary
     }, tween(style.transitionMs), label = "Voice light")
-    val power = animateFloatAsState(when {
-        inactive -> 0f
-        style.reduceMotion -> .35f
-        else -> .35f + voice.level * .65f
-    }, tween(style.transitionMs), label = "Voice energy")
+    val level by animateFloatAsState(if (inactive) 0f else voice.level,
+        if (style.reduceMotion) snap() else tween(style.transitionMs), label = "Voice energy")
+    val loop = rememberInfiniteTransition(label = "Voice glow")
+    val cycle by loop.animateFloat(0f, 1f, infiniteRepeatable(tween(
+        if (phase == VoicePhase.SPEAK) 1600 else 2800, easing = LinearEasing)), label = "Glow cycle")
+    val breathe = if (inactive || style.reduceMotion) 0f else sin(cycle * 6.2831855f)
     Canvas(Modifier.fillMaxSize()) {
-        drawRect(Brush.radialGradient(listOf(color.copy(alpha = .46f * power.value), Color.Transparent),
-            Offset(center.x, size.height), minOf(size.width, size.height) * (.57f + power.value * .25f)))
+        val speaking = phase == VoicePhase.SPEAK && !inactive
+        val energy = when {
+            inactive -> 0f
+            style.reduceMotion -> .35f
+            speaking -> .42f + level * .40f + .16f * breathe
+            phase == VoicePhase.LISTEN -> .12f + level * .16f
+            else -> .18f + level * .20f + .04f * breathe
+        }
+        drawRect(Brush.radialGradient(listOf(color.copy(alpha = .50f * energy), Color.Transparent),
+            Offset(center.x, size.height * .42f), minOf(size.width, size.height) * (.48f + energy * .34f)))
     }
 }
 
@@ -371,9 +414,16 @@ private fun VoiceRow(title: String, detail: String = "", action: () -> Unit) {
         Row(Modifier.fillMaxWidth().softTap(onClick = action).heightIn(min = 58.dp).padding(12.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            if (detail.isNotBlank()) Text(detail, Modifier.weight(1f), maxLines = 2,
-                textAlign = TextAlign.End, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (detail.isNotBlank()) {
+                val motion = LocalStyle.current.transitionMs
+                AnimatedContent(detail, Modifier.weight(1f), transitionSpec = {
+                    fadeIn(tween(motion)) togetherWith fadeOut(tween(motion))
+                }, label = "Voice choice") { value ->
+                    Text(value, Modifier.fillMaxWidth(), maxLines = 2, textAlign = TextAlign.End,
+                        overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             Icon(Icons.Rounded.ChevronRight, contentDescription = null)
         }
     }
@@ -443,7 +493,7 @@ fun VoiceControls(vm: AuviaModel) {
                     }
                     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
                         Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                            Text(if (LocalStyle.current.reduceMotion) "Preview · reduced motion" else "Visual preview · silent",
+                            Text(if (LocalStyle.current.reduceMotion) "Preview · reduced motion" else "Silent preview · keeps moving",
                                 style = MaterialTheme.typography.labelMedium)
                             VoiceGraphic(vm.effectiveVoice(), VoicePhase.PREVIEW)
                         }
@@ -490,7 +540,7 @@ fun VoiceControls(vm: AuviaModel) {
                     }
                     fun choose(id: String) = changeOutput(output.previewOutput(id))
                     if (voice.packReady || available.isNotEmpty()) androidx.compose.runtime.key(vm.currentSpeakerKey(), ids) {
-                        SpeakerDeck(names, ids.indexOf(output.voiceName), voice,
+                        SpeakerDeck(names, ids.indexOf(output.voiceName), output, voice,
                             { index -> voice.read("Hello, this is Auvia. How can I help today?", output.previewOutput(ids[index])) },
                             { index -> choose(ids[index]) })
                     }
@@ -557,14 +607,15 @@ fun VoiceControls(vm: AuviaModel) {
 }
 
 @Composable
-private fun SpeakerDeck(names: List<String>, selected: Int, voice: VoiceController,
+private fun SpeakerDeck(names: List<String>, selected: Int, sample: VoicePrefs, voice: VoiceController,
                         preview: (Int) -> Unit, select: (Int) -> Unit) {
     val pager = rememberPagerState(initialPage = selected.coerceAtLeast(0)) { names.size }
     val scope = rememberCoroutineScope()
     val reduced = LocalStyle.current.reduceMotion
     val colors = MaterialTheme.colorScheme
     LaunchedEffect(selected) {
-        if (selected >= 0 && selected != pager.currentPage) pager.scrollToPage(selected)
+        if (selected < 0 || selected == pager.currentPage) return@LaunchedEffect
+        if (reduced) pager.scrollToPage(selected) else pager.animateScrollToPage(selected)
     }
     LaunchedEffect(pager.isScrollInProgress) { if (pager.isScrollInProgress) voice.stop() }
     Text("Voice mode", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
@@ -573,21 +624,40 @@ private fun SpeakerDeck(names: List<String>, selected: Int, voice: VoiceControll
         HorizontalPager(state = pager, contentPadding = PaddingValues(horizontal = (maxWidth - edge) / 2),
             pageSpacing = 14.dp, modifier = Modifier.fillMaxWidth()) { page ->
             val active = pager.currentPage == page
+            val ring by animateFloatAsState(when {
+                selected == page -> 1f
+                active -> .55f
+                else -> .16f
+            }, if (reduced) snap() else spring(dampingRatio = .82f, stiffness = Spring.StiffnessMediumLow),
+                label = "Voice ring")
             Surface(Modifier.size(edge).graphicsLayer {
-                val delta = (pager.currentPage - page + pager.currentPageOffsetFraction).absoluteValue.coerceAtMost(1f)
-                if (!reduced) { scaleX = 1f - delta * .25f; scaleY = scaleX }
-                alpha = 1f - .20f * delta
+                val delta = pager.currentPage - page + pager.currentPageOffsetFraction
+                val distance = delta.absoluteValue.coerceAtMost(1f)
+                if (!reduced) {
+                    val scale = 1f - distance * .18f
+                    scaleX = scale
+                    scaleY = scale
+                    translationY = distance * 14.dp.toPx()
+                }
+                alpha = 1f - .22f * distance
             }.softTap(onClickLabel = if (active) "Preview voice" else "Center voice") {
                 if (active) preview(page)
                 else scope.launch { if (reduced) pager.scrollToPage(page) else pager.animateScrollToPage(page) }
             }, shape = RoundedCornerShape(20), color = colors.surfaceContainer,
-                border = BorderStroke(1.dp, colors.onSurface.copy(alpha = if (active) .27f else .12f))) {
+                border = BorderStroke((1f + ring).dp, colors.primary.copy(alpha = .14f + .46f * ring))) {
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
                     0f to Color.Transparent, .72f to Color.Transparent,
                     1f to colors.primary.copy(alpha = if (active) .16f else .02f)
-                )).padding(12.dp), contentAlignment = Alignment.Center) {
-                    Text(names[page].substringBefore(" · "), style = MaterialTheme.typography.titleMedium,
-                        textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                ))) {
+                    if (sample.showVisual) VoiceGraphic(sample.copy(pitch = (sample.pitch + page * 3).coerceIn(70, 130)),
+                        if (active && voice.speaking) VoicePhase.SPEAK else VoicePhase.PREVIEW,
+                        level = if (active) voice.level else 0f, beat = if (active) voice.speechBeat else 0,
+                        trace = if (active && voice.speaking) voice.trace else FloatArray(0),
+                        height = edge * .68f)
+                    Text(names[page].substringBefore(" · "),
+                        Modifier.align(if (sample.showVisual) Alignment.BottomCenter else Alignment.Center).padding(12.dp),
+                        style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -597,11 +667,23 @@ private fun SpeakerDeck(names: List<String>, selected: Int, voice: VoiceControll
     val first = (page - count / 2).coerceIn(0, names.size - count)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
         repeat(count) {
-            Box(Modifier.size(6.dp).background(colors.onSurface.copy(alpha = if (it + first == page) 1f else .24f), CircleShape))
+            val here = it + first == page
+            val grow by animateFloatAsState(if (here) 1f else 0f,
+                if (reduced) snap() else spring(dampingRatio = .8f, stiffness = Spring.StiffnessMedium),
+                label = "Voice page")
+            Box(Modifier.size(width = (6 + 10 * grow).dp, height = 6.dp)
+                .background(colors.onSurface.copy(alpha = .24f + .76f * grow), CircleShape))
         }
     }
-    Text(names[page].substringAfter(" · "), Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
-        color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+    val detail = names[page].substringAfter(" · ")
+    AnimatedContent(detail, Modifier.fillMaxWidth(), transitionSpec = {
+        if (reduced) fadeIn(snap()) togetherWith fadeOut(snap())
+        else (fadeIn(tween(180)) + slideInVertically { it / 5 }) togetherWith
+            (fadeOut(tween(120)) + slideOutVertically { -it / 5 })
+    }, label = "Voice detail") { line ->
+        Text(line, Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+            color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+    }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceEvenly) {
         Text("${page + 1} / ${names.size}", style = MaterialTheme.typography.labelMedium)

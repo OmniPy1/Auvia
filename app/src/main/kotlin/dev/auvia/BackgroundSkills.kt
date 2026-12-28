@@ -1,6 +1,14 @@
 package dev.auvia
 
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -115,6 +123,16 @@ fun BackgroundSkills(vm: AuviaModel) {
     var reviewing by remember { mutableStateOf<UUID?>(null) }
     Text("Background skill check", style = MaterialTheme.typography.titleMedium)
     Text("Check a saved skill against this draft on device. The job never changes your draft. Android may delay it, especially after a force-stop.")
+    val notifyPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) queueReminder(manager, vm) { report = it }
+        else report = "Notifications are off. The draft was not changed."
+    }
+    OutlinedButton(enabled = !vm.busy && !vm.importing && !vm.temporary && vm.draft.isNotBlank(), onClick = {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else queueReminder(manager, vm) { report = it }
+    }) { Text("Remind me in 15 minutes") }
     if (running != null) {
         Text(when (running.state) {
             WorkInfo.State.RUNNING -> "Checking the saved draft"
@@ -209,5 +227,45 @@ fun BackgroundSkills(vm: AuviaModel) {
             },
             dismissButton = { TextButton(onClick = { reviewing = null }) { Text("Keep current") } }
         )
+    }
+}
+
+private const val REMIND = "auvia.remind.draft.v1"
+
+private fun queueReminder(manager: WorkManager, vm: AuviaModel, report: (String) -> Unit) {
+    if (vm.temporary || vm.draft.isBlank()) {
+        report("The draft was not changed.")
+        return
+    }
+    val job = OneTimeWorkRequestBuilder<SkillReminderWorker>()
+        .setInitialDelay(15, TimeUnit.MINUTES)
+        .setInputData(workDataOf("text" to "Your draft was not changed. Open Auvia when you want to review it."))
+        .build()
+    manager.enqueueUniqueWork(REMIND, ExistingWorkPolicy.REPLACE, job)
+    report("Reminder queued for about 15 minutes. Android may delay it. The draft was not changed.")
+}
+
+class SkillReminderWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
+    override suspend fun doWork(): Result {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            applicationContext.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            return Result.failure()
+        }
+        val text = inputData.getString("text") ?: return Result.failure()
+        val channel = "auvia.reminders"
+        val notifications = applicationContext.getSystemService(NotificationManager::class.java) ?: return Result.failure()
+        notifications.createNotificationChannel(
+            NotificationChannel(channel, "Auvia reminders", NotificationManager.IMPORTANCE_DEFAULT)
+        )
+        val notice = Notification.Builder(applicationContext, channel)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle("Auvia reminder")
+            .setContentText(text.take(140))
+            .setAutoCancel(true)
+            .build()
+        return runCatching {
+            notifications.notify(715, notice)
+            Result.success()
+        }.getOrDefault(Result.failure())
     }
 }

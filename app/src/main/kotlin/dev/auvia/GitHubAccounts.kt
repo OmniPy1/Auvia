@@ -64,7 +64,7 @@ class GitHubAccounts(app: Application, private val scope: CoroutineScope) {
         val request = okhttp3.Request.Builder().url("https://api.github.com/" + path)
             .header("Authorization","Bearer " + token)
             .header("Accept","application/vnd.github+json")
-            .header("User-Agent","Auvia-private-Android")
+            .header("User-Agent", "Auvia/" + BuildConfig.VERSION_NAME + " (private Android)")
             .header("X-GitHub-Api-Version","2026-03-10").build()
         return http.newCall(request).execute().use {
             check(it.isSuccessful)

@@ -41,6 +41,6 @@ class DockPrefsTest {
             recipes = listOf(SkillRecipe("Trim",1,listOf(DraftStep.TRIM))))
         val old = JSONObject(saved.encode()).put("version",3).apply { remove("dock") }
         assertEquals(saved,Workspace.decode(old.toString()))
-        assertTrue(runCatching { Workspace.decode(old.put("version",9).toString()) }.isFailure)
+        assertTrue(runCatching { Workspace.decode(old.put("version",11).toString()) }.isFailure)
     }
 }

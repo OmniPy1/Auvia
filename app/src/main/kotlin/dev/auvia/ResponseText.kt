@@ -110,7 +110,35 @@ internal fun responseBlocks(text: String): List<ReplyBlock> {
     return blocks.ifEmpty { literal() }
 }
 
-// Annotated strings never receive clickable URI annotations. Raw HTML remains visible Unicode text.
+internal fun settledReply(text: String): String {
+    var out = text.replace("\r\n", "\n")
+    val fence = "```"
+    var fences = 0
+    var from = 0
+    while (true) {
+        val at = out.indexOf(fence, from)
+        if (at < 0) break
+        fences++
+        from = at + fence.length
+    }
+    if (fences % 2 == 1) {
+        val cut = out.lastIndexOf(fence)
+        if (cut >= 0) out = out.substring(0, cut).trimEnd()
+    }
+    var open = false
+    var i = 0
+    while (i < out.length - 1) {
+        if (out[i] == '*' && out[i + 1] == '*') {
+            open = !open
+            i += 2
+        } else i++
+    }
+    if (open) {
+        val cut = out.lastIndexOf("**")
+        if (cut >= 0) out = out.removeRange(cut, cut + 2)
+    }
+    return out.trimEnd()
+}
 private val inlinePattern = Regex("""`([^`\r\n]{1,512})`|\*\*([^*\r\n]{1,512})\*\*""")
 
 internal fun inlineText(source: String, accent: Color): AnnotatedString = buildAnnotatedString {
@@ -142,6 +170,32 @@ internal fun coloredCode(source: String, primary: Color, secondary: Color): Anno
             addStyle(SpanStyle(color = color), match.range.first, match.range.last + 1)
         }
     }
+
+@Composable
+internal fun StreamingReply(text: String) {
+    val quiet = remember(text) { settledReply(text) }
+    val reduce = LocalStyle.current.reduceMotion
+    var shown by remember { mutableStateOf("") }
+    LaunchedEffect(quiet, reduce) {
+        if (reduce) {
+            shown = quiet
+            return@LaunchedEffect
+        }
+        if (!quiet.startsWith(shown)) shown = ""
+        while (shown.length < quiet.length) {
+            val rest = quiet.substring(shown.length)
+            val sentence = rest.indexOfAny(charArrayOf('.', '!', '?', '\n'))
+            val step = when {
+                sentence in 24..180 -> sentence + 1
+                rest.length > 96 -> rest.indexOf(' ', 72).let { if (it <= 0) 96 else it + 1 }
+                else -> rest.length
+            }
+            shown = quiet.substring(0, (shown.length + step).coerceAtMost(quiet.length))
+            if (shown.length < quiet.length) delay(90)
+        }
+    }
+    if (shown.isNotEmpty()) ResponseText(shown)
+}
 
 @Composable
 fun ResponseText(text: String) {

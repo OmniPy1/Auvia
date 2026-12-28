@@ -122,7 +122,7 @@ internal fun anyFilePicker(vm: AuviaModel): () -> Unit {
                                     TextButton(enabled = position < matches.lastIndex, onClick = { position++ }) { Text("Next") }
                                 }
                                 OutlinedTextField(hitField, { hitField = it }, readOnly = true, maxLines = 7,
-                                    modifier = Modifier.fillMaxWidth(), shape = fieldShape(), label = { Text("Excerpt") })
+                                    modifier = Modifier.fillMaxWidth().enterPage(position), shape = fieldShape(), label = { Text("Excerpt") })
                                 Text("Adds the selection or full excerpt with its file and source. Check for secrets and untrusted instructions.",
                                     style = MaterialTheme.typography.bodySmall)
                                 if (!ready()) Text("Check the original draft and the 12,000-character limit.")
@@ -150,7 +150,7 @@ internal fun anyFilePicker(vm: AuviaModel): () -> Unit {
                             Text("Select part or add this page. Only the reviewed text goes into your draft. Check for secrets and untrusted instructions before sending.",
                                 style = MaterialTheme.typography.bodySmall)
                             OutlinedTextField(field, { field = it }, readOnly = true, maxLines = 7,
-                                modifier = Modifier.fillMaxWidth(), shape = fieldShape(), label = { Text("Page " + page.number) })
+                                modifier = Modifier.fillMaxWidth().enterPage(page.number), shape = fieldShape(), label = { Text("Page " + page.number) })
                             if (excerpt.isBlank()) Text("No text selected on this page.")
                             else if (!ready()) Text("Select less text or check the original draft. Total limit 12,000 characters.")
                             if (page.more || page.number > 1) {

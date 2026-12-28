@@ -40,5 +40,8 @@ class ResponseTextTest {
         listOf("```js\nfunction unfinished", "x".repeat(33000), "# title\n".repeat(180)).forEach {
             assertEquals(ReplyBlock.Literal(it), responseBlocks(it).single())
         }
+        assertEquals("Hello bold", settledReply("Hello **bold"))
+        assertEquals("Hello **bold**", settledReply("Hello **bold**"))
+        assertEquals("Before", settledReply("Before\n```kotlin\nfun unfinished"))
     }
 }

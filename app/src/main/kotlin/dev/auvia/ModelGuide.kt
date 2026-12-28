@@ -17,7 +17,7 @@ internal enum class Listing(val title: String) {
 internal fun ListingFilter(group: Listing, change: (Listing) -> Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Listing.entries.forEach { item ->
-            FilterChip(group == item, { change(item) }, label = { Text(item.title) })
+            AuviaChip(group == item, { change(item) }, item.title)
         }
     }
     Text("Matches use listing language and known model names. Unmarked models have unknown moderation. Hosts can still restrict answers.",
@@ -60,7 +60,7 @@ internal fun ModelGuide(vm: AuviaModel, voice: () -> Unit) {
     Text(if (vm.localOnly) vm.localName else vm.model,style = MaterialTheme.typography.titleMedium)
     val row = vm.offers.firstOrNull { it.id == vm.model }
     when {
-        vm.localOnly && vm.state.weightId.isNotEmpty() -> Text("Offline text chat · CPU · up to 4,096 tokens including up to 512 generated tokens. Chat stays on this device.")
+        vm.localOnly && vm.state.weightId.isNotEmpty() -> Text("Offline text chat · CPU · up to 4,096 tokens. Answers use up to 512 tokens, or 256 when memory is tight, and more CPU threads when the phone has room. Chat stays on this device.")
         vm.localOnly -> Text("On-device text generation for short questions, summaries and rewrites. Auvia checks readiness and can request the Android download where offered.")
         vm.state.provider == Route.ROUTER -> {
             if (row == null) Text("Refresh the catalog to verify the current listing and access rates.")
@@ -72,8 +72,8 @@ internal fun ModelGuide(vm: AuviaModel, voice: () -> Unit) {
             }
         }
         else -> {
-            Text(vm.descriptions[vm.model] ?: "Text chat requested. This server supplied no model description. Check its model card before relying on specialist abilities.")
-            Text(if (vm.webReady) "File retrieval is handled by this Open WebUI server." else "Text requests only. Your server controls generation defaults.")
+            Text("This saved server connection is not used.")
+            Text("Choose Use an API key. Auvia does not send the chat to a private server.")
         }
     }
     Text("Settings for this model", style = MaterialTheme.typography.titleSmall)

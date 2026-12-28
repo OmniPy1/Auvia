@@ -34,7 +34,7 @@ class VoiceController(private val app: Application) {
     private var player: AudioTrack? = null
     internal var paused by mutableStateOf(false)
         private set
-    internal val canPause get() = neuralJob != null && (speaking || paused)
+    internal val canPause get() = player != null && (speaking || paused)
     internal var packReady by mutableStateOf(false)
         private set
     internal var packProgress by mutableIntStateOf(-1)
@@ -90,7 +90,13 @@ class VoiceController(private val app: Application) {
         private set
     internal var speaking by mutableStateOf(false)
         private set
+    internal var cutIn by mutableStateOf(false)
+        private set
+    private var barge: Job? = null
+    private var routed = false
     internal var level by mutableFloatStateOf(0f)
+        private set
+    internal var trace by mutableStateOf(FloatArray(32))
         private set
     internal var speechBeat by mutableIntStateOf(0)
         private set
@@ -112,11 +118,14 @@ class VoiceController(private val app: Application) {
     internal fun supportsDictation(): Boolean = Build.VERSION.SDK_INT >= 31 &&
         runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(app) }.getOrDefault(false)
 
+    internal fun consumeCut() { cutIn = false }
+
     fun stop() {
         generation++
         playbackCompleted = false
         caption = ""
         unfinished = ""
+        clearRoute()
         neuralJob?.cancel()
         neuralJob = null
         player?.let { track -> runCatching { track.pause(); track.flush() } }
@@ -136,6 +145,7 @@ class VoiceController(private val app: Application) {
             runCatching { it.shutdown() }
         }
         tts = null
+        runCatching { java.io.File(app.cacheDir, "speech").listFiles()?.forEach { it.delete() } }
         receiver?.let { runCatching { app.unregisterReceiver(it) } }
         receiver = null
         focus?.let { runCatching { audio.abandonAudioFocusRequest(it) } }
@@ -144,6 +154,7 @@ class VoiceController(private val app: Application) {
         listening = false
         speaking = false
         level = 0f
+        trace = FloatArray(32)
         speechBeat = 0
         capturing = false
         ending = false
@@ -255,7 +266,7 @@ class VoiceController(private val app: Application) {
                             if (written == 0L) {
                                 requestFocus(session)
                                 track.play()
-                                status = "Speaking"
+                                status = armPlayback(track, session)
                                 speaking = true
                             }
                             var start = 0
@@ -270,6 +281,7 @@ class VoiceController(private val app: Application) {
                                 var peak = 0f
                                 for (i in start until start + size step 4) peak = maxOf(peak, kotlin.math.abs(samples[i]))
                                 level = (peak * 3f).coerceIn(0f, 1f)
+                                trace = rollWave(trace, level)
                                 written += size
                                 start += size
                                 timeout(120000)
@@ -280,6 +292,7 @@ class VoiceController(private val app: Application) {
                     }
                 } finally {
                     if (session == generation) player = null
+                    clearRoute()
                     track.release()
                 }
                 if (session == generation) {
@@ -354,10 +367,9 @@ class VoiceController(private val app: Application) {
     private fun speak(engine: TextToSpeech, text: String, session: Long) {
         val parts = speechParts(text, minOf(800, TextToSpeech.getMaxSpeechInputLength()))
             .filter { it.isNotBlank() }
+        val dir = java.io.File(app.cacheDir, "speech").apply { mkdirs() }
         var index = 0
-        var lines = emptyList<String>()
-        var line = 0
-        var lineEnd = 0
+        fun file() = java.io.File(dir, "part-$session-$index.wav")
         fun next() {
             if (session != generation) return
             if (index == parts.size) {
@@ -370,46 +382,37 @@ class VoiceController(private val app: Application) {
             }
             speaking = false
             status = "Preparing voice…"
-            lines = speechParts(parts[index], 150)
-            line = 0
-            lineEnd = lines.first().length
-            caption = lines.first()
+            caption = parts[index].take(150)
+            file().delete()
             timeout(240000)
             val result = runCatching {
-                engine.speak(parts[index], TextToSpeech.QUEUE_FLUSH, null, index.toString())
+                engine.synthesizeToFile(parts[index], null, file(), index.toString())
             }.getOrNull()
             if (result != TextToSpeech.SUCCESS) fail("Playback failed. Check the selected voice.")
         }
         val listener = object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) {
-                main.post {
-                    if (session == generation && utteranceId == index.toString()) {
-                        speaking = true
-                        status = "Speaking"
-                    }
-                }
-            }
-            // Some engines only expose start and end. Range callbacks mark word boundaries,
-            // not an audio amplitude measurement.
+            override fun onStart(utteranceId: String?) = Unit
+            override fun onAudioAvailable(utteranceId: String?, audio: ByteArray?) = Unit
             override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
                 main.post {
-                    if (session == generation && utteranceId == index.toString() && speaking) {
-                        speechBeat++
-                        while (start >= lineEnd && line < lines.lastIndex) {
-                            caption = lines[++line]
-                            lineEnd += caption.length
-                        }
+                    if (session == generation && utteranceId == index.toString() && start >= 0 && end > start) {
+                        caption = parts[index].substring(start, minOf(end, parts[index].length)).ifBlank { caption }
                     }
                 }
             }
             override fun onStop(utteranceId: String?, interrupted: Boolean) {
-                main.post {
-                    if (session == generation && utteranceId == index.toString()) stop()
-                }
+                main.post { if (session == generation && utteranceId == index.toString()) stop() }
             }
             override fun onDone(utteranceId: String?) {
                 main.post {
-                    if (session == generation && utteranceId == index.toString()) {
+                    if (session != generation || utteranceId != index.toString()) return@post
+                    val clip = runCatching { decodeSpeechWav(file().readBytes()) }.getOrNull()
+                    file().delete()
+                    if (clip == null || clip.samples.isEmpty()) {
+                        fail("This voice did not produce playable audio.")
+                        return@post
+                    }
+                    playClip(session, clip) {
                         index++
                         next()
                     }
@@ -424,6 +427,134 @@ class VoiceController(private val app: Application) {
         }
         check(engine.setOnUtteranceProgressListener(listener) == TextToSpeech.SUCCESS)
         next()
+    }
+
+    private fun speechOutput(): AudioDeviceInfo? {
+        val outputs = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        val types = buildList {
+            add(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
+            add(AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
+            add(AudioDeviceInfo.TYPE_WIRED_HEADSET)
+            add(AudioDeviceInfo.TYPE_WIRED_HEADPHONES)
+            add(AudioDeviceInfo.TYPE_USB_HEADSET)
+            if (Build.VERSION.SDK_INT >= 31) add(AudioDeviceInfo.TYPE_BLE_HEADSET)
+        }
+        return types.firstNotNullOfOrNull { type -> outputs.firstOrNull { it.isSink && it.type == type } }
+    }
+
+    private fun armPlayback(track: AudioTrack, session: Long): String {
+        val device = runCatching { speechOutput() }.getOrNull()
+        val headset = device != null && runCatching { track.setPreferredDevice(device) }.getOrDefault(false)
+        if (headset && Build.VERSION.SDK_INT >= 31) {
+            routed = runCatching { audio.setCommunicationDevice(device) }.getOrDefault(false)
+        }
+        if (sessionVisible) armBarge(session)
+        return if (headset) "Speaking on headset" else "Speaking"
+    }
+
+    private fun clearRoute() {
+        barge?.cancel()
+        barge = null
+        if (routed && Build.VERSION.SDK_INT >= 31) runCatching { audio.clearCommunicationDevice() }
+        routed = false
+    }
+
+    // A loud, sustained voice cuts playback. The threshold stays high so speaker echo does not.
+    private fun armBarge(session: Long) {
+        barge?.cancel()
+        if (app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
+        barge = scope.launch(Dispatchers.IO) {
+            delay(600)
+            val rate = 16000
+            val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            if (min <= 0) return@launch
+            val recorder = try {
+                AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, rate, AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT, maxOf(min * 2, 3200))
+            } catch (_: Exception) { return@launch }
+            if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+                recorder.release()
+                return@launch
+            }
+            val buffer = ShortArray(1600)
+            try {
+                recorder.startRecording()
+                var hot = 0
+                while (isActive && session == generation) {
+                    val count = recorder.read(buffer, 0, buffer.size)
+                    if (count <= 0 || paused || !speaking) { hot = 0; delay(40); continue }
+                    var sum = 0.0
+                    for (index in 0 until count) {
+                        val sample = buffer[index] / 32768.0
+                        sum += sample * sample
+                    }
+                    val rms = kotlin.math.sqrt(sum / count)
+                    hot = if (rms > 0.35) hot + 1 else 0
+                    if (hot >= 5) {
+                        scope.launch(Dispatchers.Main.immediate) {
+                            if (session == generation && speaking) {
+                                cutIn = true
+                                stop()
+                            }
+                        }
+                        return@launch
+                    }
+                }
+            } catch (_: Exception) {
+                return@launch
+            } finally {
+                runCatching { recorder.stop() }
+                recorder.release()
+            }
+        }
+    }
+
+    private fun playClip(session: Long, clip: SpeechClip, done: () -> Unit) {
+        neuralJob?.cancel()
+        neuralJob = scope.launch {
+            try {
+            val track = AudioTrack.Builder().setAudioAttributes(attributes)
+                .setAudioFormat(AudioFormat.Builder().setSampleRate(clip.rate)
+                    .setEncoding(AudioFormat.ENCODING_PCM_FLOAT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                .setBufferSizeInBytes(maxOf(clip.rate, AudioTrack.getMinBufferSize(clip.rate,
+                    AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT)))
+                .setTransferMode(AudioTrack.MODE_STREAM).build()
+            try {
+                player = track
+                track.play()
+                speaking = true
+                status = armPlayback(track, session)
+                var start = 0
+                val samples = clip.samples
+                while (start < samples.size) {
+                    ensureActive()
+                    if (session != generation) return@launch
+                    if (paused) { delay(40); continue }
+                    val count = minOf(maxOf(1, clip.rate / 20), samples.size - start)
+                    val size = track.write(samples, start, count, AudioTrack.WRITE_NON_BLOCKING)
+                    check(size >= 0)
+                    if (size == 0) { delay(16); continue }
+                    level = speechLevel(samples, start, size)
+                    trace = rollWave(trace, level)
+                    start += size
+                    timeout(120000)
+                }
+                while ((track.playbackHeadPosition.toLong() and 0xffffffffL) < start) {
+                    if (session != generation) return@launch
+                    delay(25)
+                }
+            } finally {
+                if (player === track) player = null
+                clearRoute()
+                runCatching { track.release() }
+            }
+            if (session == generation) done()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (session == generation) fail("Playback failed. Check the selected voice.")
+            }
+        }
     }
 
     private fun finishRecognition(final: String?, result: ((String) -> Unit)? = null) {
@@ -549,4 +680,62 @@ class VoiceController(private val app: Application) {
 
     private fun firstResult(bundle: Bundle?): String =
         bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+}
+
+internal class SpeechClip(val rate: Int, val samples: FloatArray)
+
+internal fun speechLevel(samples: FloatArray, start: Int, count: Int): Float {
+    if (count <= 0) return 0f
+    var peak = 0f
+    var index = start
+    val end = minOf(samples.size, start + count)
+    while (index < end) {
+        peak = maxOf(peak, kotlin.math.abs(samples[index]))
+        index += 8
+    }
+    return (peak * 3f).coerceIn(0f, 1f)
+}
+
+internal fun rollWave(previous: FloatArray, next: Float): FloatArray {
+    val out = FloatArray(32)
+    if (previous.size == 32) previous.copyInto(out, 0, 1, 32)
+    out[31] = next.coerceIn(0f, 1f)
+    return out
+}
+
+internal fun decodeSpeechWav(bytes: ByteArray): SpeechClip {
+    require(bytes.size > 44)
+    fun text(at: Int) = String(bytes, at, 4, Charsets.US_ASCII)
+    require(text(0) == "RIFF" && text(8) == "WAVE")
+    fun u32(at: Int) = (bytes[at].toInt() and 255) or ((bytes[at + 1].toInt() and 255) shl 8) or
+        ((bytes[at + 2].toInt() and 255) shl 16) or ((bytes[at + 3].toInt() and 255) shl 24)
+    fun u16(at: Int) = (bytes[at].toInt() and 255) or ((bytes[at + 1].toInt() and 255) shl 8)
+    var pos = 12
+    var rate = 0
+    var channels = 0
+    var bits = 0
+    var data: ByteArray? = null
+    while (pos + 8 <= bytes.size) {
+        val id = text(pos)
+        val size = u32(pos + 4)
+        val start = pos + 8
+        require(size >= 0 && start + size <= bytes.size)
+        if (id == "fmt " && size >= 16) {
+            channels = u16(start + 2)
+            rate = u32(start + 4)
+            bits = u16(start + 14)
+        } else if (id == "data") data = bytes.copyOfRange(start, start + size)
+        pos = start + size + (size and 1)
+    }
+    val pcm = requireNotNull(data)
+    require(rate in 8000..48000 && channels in 1..2 && bits == 16 && pcm.size >= 2)
+    val frames = pcm.size / (2 * channels)
+    val samples = FloatArray(frames)
+    for (frame in 0 until frames) {
+        val at = frame * 2 * channels
+        val lo = pcm[at].toInt() and 255
+        val hi = pcm[at + 1].toInt()
+        samples[frame] = ((hi shl 8) or lo).toShort() / 32768f
+    }
+    return SpeechClip(rate, samples)
 }

@@ -30,7 +30,7 @@ internal class LocalRunner(private val reply: Messenger) {
         }
         running()
     }.getOrDefault(false)
-    external fun generate(fd: Int, prompt: ByteArray, limit: Int): Int
+    external fun generate(fd: Int, prompt: ByteArray, limit: Int, threads: Int): Int
 }
 
 // No storage, Internet or app identity. Only the supplied read-only FD is needed.
@@ -46,6 +46,7 @@ class LocalInferenceService : Service() {
                 val reply = msg.replyTo
                 val prompt = msg.data.getString("text").orEmpty()
                 val limit = msg.arg1
+                val threads = msg.arg2.coerceIn(1, 8)
                 active?.cancelled?.set(true)
                 val runner = LocalRunner(reply)
                 active = runner
@@ -53,7 +54,7 @@ class LocalInferenceService : Service() {
                     val code = file.use {
                         runCatching {
                             System.loadLibrary("auvia_local")
-                            runner.generate(it.fd, prompt.toByteArray(), limit)
+                            runner.generate(it.fd, prompt.toByteArray(), limit, threads)
                         }.getOrDefault(-1)
                     }
                     runCatching { reply.send(Message.obtain(null, DONE, code, 0)) }
@@ -72,9 +73,9 @@ class LocalInferenceService : Service() {
 
 internal class LocalFailure(val reason: String) : Exception(reason)
 
-internal suspend fun runGguf(context: Context, file: File, prompt: String, limit: Int = 512,
+internal suspend fun runGguf(context: Context, file: File, prompt: String, limit: Int = 512, threads: Int = 3,
                              append: suspend (String) -> Unit = {}) {
-    require(limit in 0..512 && prompt.length <= 12000 && file.isFile)
+    require(limit in 0..512 && threads in 1..8 && prompt.length <= 12000 && file.isFile)
     val app = context.applicationContext
     val stream = callbackFlow<String> {
         val closed = AtomicBoolean()
@@ -100,7 +101,7 @@ internal suspend fun runGguf(context: Context, file: File, prompt: String, limit
                     val server = Messenger(binder)
                     remote = server
                     ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
-                        server.send(Message.obtain(null, START, limit, 0).apply {
+                        server.send(Message.obtain(null, START, limit, threads.coerceIn(1, 8)).apply {
                             replyTo = listener
                             data = Bundle().apply { putParcelable("file", fd); putString("text", prompt) }
                         })

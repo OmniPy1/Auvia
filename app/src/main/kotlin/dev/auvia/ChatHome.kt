@@ -3,6 +3,8 @@ package dev.auvia
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
@@ -115,19 +117,25 @@ private fun ModelChoice(name: String, info: String, chosen: Boolean, enabled: Bo
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .4f))
 }
 
+internal fun openingLine(greeting: String?, name: String): String =
+    greeting?.takeIf { it.isNotBlank() }
+        ?: name.trim().takeIf { it.isNotBlank() }?.let { "Warm wishes, " + it }
+        ?: "What’s on your mind?"
+
 @Composable
 internal fun Welcome(vm: AuviaModel, go: (Place) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val greeting = vm.state.persona?.greeting?.takeIf { it.isNotBlank() }
-        ?: vm.profile.name.trim().takeIf { it.isNotBlank() }?.let { "Warm wishes, " + it }
-        ?: "What’s on your mind?"
+    val greeting = openingLine(vm.state.persona?.greeting, vm.profile.name)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         val ms = LocalStyle.current.transitionMs
-        val bloom = remember { androidx.compose.animation.core.Animatable(if (ms > 0) 0f else 1f) }
-        LaunchedEffect(ms) {
-            if (ms == 0) bloom.snapTo(1f)
-            else bloom.animateTo(1f, androidx.compose.animation.core.tween(ms * 2))
+        val carried = vm.openedFromSetup
+        val bloom = remember { androidx.compose.animation.core.Animatable(if (carried || ms == 0) 1f else 0f) }
+        LaunchedEffect(ms, carried) {
+            if (carried || ms == 0) {
+                if (carried) vm.openedFromSetup = false
+                bloom.snapTo(1f)
+            } else bloom.animateTo(1f, androidx.compose.animation.core.tween(ms * 2))
         }
         val defaultInk = LocalStyle.current.finish == Finish.MIDNIGHT &&
             vm.state.palette == Finish.MIDNIGHT.tint && !LocalStyle.current.highContrast
@@ -161,7 +169,12 @@ internal fun Welcome(vm: AuviaModel, go: (Place) -> Unit) {
                     Spacer(Modifier.width(8.dp))
                     Text("Give me ideas", style = MaterialTheme.typography.labelLarge)
                 }
-                DropdownMenu(ideas, { ideas = false }) {
+                DropdownMenu(expanded = ideas, onDismissRequest = { ideas = false },
+                    offset = DpOffset(0.dp, 8.dp),
+                    shape = RoundedCornerShape(percent = 50),
+                    containerColor = colors.surfaceContainerHigh,
+                    tonalElevation = 0.dp, shadowElevation = 8.dp,
+                    border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .45f))) {
                     listOf("Plan my week" to "Help me plan this week. My priorities are ",
                         "Refine a draft" to "Make this draft clear and warm while preserving my meaning.\n",
                         "Explore an idea" to "Give me three approaches to this problem and explain the tradeoffs.\n"

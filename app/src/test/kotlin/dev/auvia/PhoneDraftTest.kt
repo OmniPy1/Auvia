@@ -41,4 +41,18 @@ class PhoneDraftTest {
         assertEquals("", fields.body)
         assertNull(fields.problem)
     }
+
+    @Test fun alarmIgnoresTheDraftAndRejectsABadTime() {
+        val fields = PhoneAction.ALARM.preview("Private chat material")
+        assertEquals("07:30", fields.heading)
+        assertEquals("", fields.body)
+        assertNull(fields.problem)
+        assertNotNull(alarmDraft(24, 0, "").problem)
+        assertNotNull(alarmDraft(8, 15, "a\nb").problem)
+        assertNull(alarmDraft(8, 15, "Library").problem)
+        val saved = alarmFields("08:15", "Library")
+        assertEquals(8, saved.hour)
+        assertEquals(15, saved.minute)
+        assertTrue(saved.skipUi)
+    }
 }
