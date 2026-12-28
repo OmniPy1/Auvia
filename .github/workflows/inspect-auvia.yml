@@ -1,4 +1,4 @@
-name: Check published Auvia package
+name: Inspect private Auvia source
 on:
   push:
     branches: [fix/direct-provider-chat]
@@ -9,22 +9,37 @@ jobs:
   inspect:
     if: github.event.repository.private == true
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
-      - name: Verify pinned release, package, certificate and presence of provider strings
+      - name: Verify pinned 0.13.20 source archive
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api -H 'Accept: application/octet-stream' repos/OmniPy1/Auvia/releases/assets/961427266 > release.apk
-          echo 'c0e9d0a80234a6ee6a544a3b88a5a398d921e243b42f94276aa388f12d9585f0  release.apk' | sha256sum -c -
-          tools="$ANDROID_HOME/build-tools/35.0.0"
-          "$tools/apksigner" verify --print-certs release.apk | grep 'certificate SHA-256'
-          "$tools/aapt" dump badging release.apk > manifest.txt
-          grep -E '^package:|^uses-permission:' manifest.txt
+          gh api -H 'Accept: application/octet-stream' repos/OmniPy1/Auvia/releases/assets/961486104 > source.zip
+          echo '2e74ced48ec5033cddd13bb027e12c5ea5d0dc03cbeb826f849d9e625d99afd4  source.zip' | sha256sum -c -
+      - name: Inventory project files without executing the archive
+        run: |
           python3 - <<'PY'
           from zipfile import ZipFile
-          with ZipFile('release.apk') as z:
-              code = b''.join(z.read(n) for n in z.namelist() if n.startswith('classes') and n.endswith('.dex'))
-          for label in ('OpenRouter API key', 'openrouter.ai','One OpenRouter key', 'Free listings only', 'api.openai.com', 'api.anthropic.com', 'generativelanguage.googleapis.com', 'api.x.ai','api.groq.com','api.mistral.ai','api.deepseek.com','api.together.xyz','api.together.ai','Providers','MCP'):
-              print(label, label.encode() in code)
+          from pathlib import PurePosixPath,Path
+          from collections import Counter
+          with ZipFile('source.zip') as z:
+              print('Entries:',len(z.namelist()))
+              print(Counter('/'.join(x.split('/')[:2]) for x in z.namelist()).most_common(30))
+              for item in z.infolist():
+                  p = PurePosixPath(item.filename)
+                  if p.is_absolute() or '..' in p.parts or any(x in p.parts for x in ['build','.git','.gradle','.cxx','.idea','node_modules','.kotlin','out']): continue
+                  if item.file_size > 2000000 or p.name=='settings.gradle.kts':
+                      print(p,item.file_size)
+                  if p.suffix in ['.kt','.kts','.xml','.java','.cpp','.h','.sh','.yml'] or p.name in ['CMakeLists.txt','gradle.properties','gradle-wrapper.properties','libs.versions.toml','AGENTS.md']:
+                      if item.file_size > 512000 or len(p.parts)>15 or any(a in str(p).lower() for a in ['secret','credential','keystore','private_key','local.properties','google-services','third_party','llama.cpp/']): continue
+                      out = Path('review') / p
+                      out.parent.mkdir(parents=True,exist_ok=True)
+                      out.write_bytes(z.read(item))
           PY
+          du -sh review
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: project-review
+          path: review
+          retention-days: 1
