@@ -1,5 +1,9 @@
 # Change history
 
+## 2026-12-28 · feature/stable-migration
+
+Added planning/MIGRATION.md (one-time candidate → stable path, no automatic uninstall, no raw secrets) and planning/FEATURE-MATRIX.md mapping the Master Completion Directive to current source. Expanded backup remains chats+notes only until v2 schema is implemented. Permanent signing still requires owner-controlled key outside the repository.
+
 ## 2026-12-28 · 0.11.0 private candidate
 
 Redesigned the chat header, drawer, expanding composer, grouped settings, search fields and tab bar. Added drag previews, page swipes, optional haptics, startup destination, full-screen chat, conversation outline and editable answer copies. Added a foreground voice session, partial recovery, a voice carousel and transcript controls. Added model favorites, free-only controls, paid web search review, phone time, project instructions, Android action drafts, archive search and PDF batches. See [usage and limits](PREVIEW.md) and [verification](planning/VERIFICATION.md).
