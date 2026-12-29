@@ -75,14 +75,48 @@ internal suspend fun pacedReply(
     reader.await()
 }
 
-internal fun spokenText(raw: String): String = raw.substringBeforeLast(SOURCES)
-    .replace(Regex("(?ms)^\u0060\u0060\u0060.*?^\u0060\u0060\u0060"), "Code is shown in chat.")
-    .replace(Regex("""!?\[([^\]\n]{0,140})]\(https://[^)\s]+\)"""), "$1")
-    .replace(Regex("""https?://[^\s]+"""), "")
-    .replace(Regex("""(?m)^\s*(?:#{1,6}\s+|[-*+>•]\s+|[-_*]{3,}$)"""), "")
-    .replace("**", "").replace("__", "").replace("\u0060", "")
-    .replace(Regex("""(?<=\S)\[\d{1,3}]"""), "")
-    .trim()
+private val spokenFence = Regex("""(?ms)^ {0,3}(```|~~~)[^\n]*\n.*?^ {0,3}\1[ \t]*(?=\n|$)""")
+private val spokenLink = Regex("""!?\[([^\]\n]{1,140})]\(https?://[^)\s]+\)""")
+private val spokenUrl = Regex("""https?://[^\s]+""")
+private val spokenEmphasis = Regex("""(?<!\w)(\*\*|__|\*)([^\n*]{1,320}?)\1(?!\w)""")
+private val speechUnit = Regex("""(?<![\w.])(-?\d+(?:\.\d+)?)[ \t]*(°F|°C|km/h|mph|mi|km|%)(?![\w%])""")
+private val spokenCitation = Regex("""(?<=\S)\[\d{1,3}](?=[\s,.!?;:]|$)""")
+
+internal fun spokenText(raw: String): String {
+    val weather = weatherPresentation(raw)
+    val body = weather?.speech ?: sourceFreeAnswer(raw)
+    return conversationalProse(body)
+        .replace(spokenFence, "Code is shown in chat.")
+        .replace(spokenLink, "$1")
+        // Known standalone metadata and attribution lines do not belong in the spoken answer.
+        // Attribution stays on screen and in the original transcript.
+        .replace(Regex("""(?m)^© OpenStreetMap contributors[ \t]*$"""), "")
+        .replace(Regex("""(?m)^Source: https?://[^\n]*$"""), "")
+        .replace(spokenUrl) { match -> match.value.takeLastWhile { it in ".,!?" } }
+        .replace(Regex("""(?m)^[ \t]*(?:#{1,6}[ \t]+|[-*+>•][ \t]+|[-_*]{3,}$)"""), "")
+        .replace(spokenEmphasis, "$2")
+        .replace(Regex("""`([^`\n]+)`"""), "$1")
+        .replace(spokenCitation, "")
+        .replace(speechUnit) { match ->
+            val number = match.groupValues[1]
+            val unit = match.groupValues[2]
+            val singular = number.toDoubleOrNull()?.let { kotlin.math.abs(it) == 1.0 } ?: false
+            val normalized = if (number.startsWith('-')) "minus " + number.drop(1) else number
+            "$normalized " + when (unit) {
+                "°F" -> if (singular) "degree Fahrenheit" else "degrees Fahrenheit"
+                "°C" -> if (singular) "degree Celsius" else "degrees Celsius"
+                "mph" -> if (singular) "mile per hour" else "miles per hour"
+                "km/h" -> if (singular) "kilometer per hour" else "kilometers per hour"
+                "mi" -> if (singular) "mile" else "miles"
+                "km" -> if (singular) "kilometer" else "kilometers"
+                else -> "percent"
+            }
+        }
+        .replace(Regex("""[ \t]*·[ \t]*"""), ". ")
+        .replace(Regex("""[ \t]+"""), " ")
+        .replace(Regex("""[ \t]+([,.!?;:])"""), "$1")
+        .trim()
+}
 
 internal fun shortSource(via: String): String =
     via.substringBefore(" · ").substringBefore("https://").trim().take(60).ifEmpty { "Auvia" }

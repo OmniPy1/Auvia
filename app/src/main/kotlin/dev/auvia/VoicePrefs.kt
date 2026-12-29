@@ -1,6 +1,7 @@
 package dev.auvia
 
 import org.json.JSONObject
+import org.json.JSONArray
 import java.util.Locale
 import java.security.MessageDigest
 
@@ -47,7 +48,9 @@ data class VoicePrefs(
     val soundEffects: Boolean = false,
     val voiceAutoSend: Boolean = true,
     val voiceBrowser: Boolean = true,
-    val chatWake: Boolean = false
+    val chatWake: Boolean = false,
+    val favoriteSpeakers: List<String> = emptyList(),
+    val recentSpeakers: List<String> = emptyList()
 ) {
     init {
         require(speed in 50..200 && pitch in 70..130)
@@ -67,6 +70,15 @@ data class VoicePrefs(
         if (key == null) copy(voiceName = output.voiceName, speed = output.speed, pitch = output.pitch)
         else copy(modelVoices = modelVoices + (key to VoiceOutput(output.voiceName, output.speed, output.pitch)))
 
+    internal fun usedSpeaker(id: String): VoicePrefs =
+        if (!validSpeakerId(id) || id.isEmpty()) this
+        else copy(recentSpeakers = (listOf(id) + recentSpeakers).distinct().take(12))
+
+    internal fun toggleFavoriteSpeaker(id: String): VoicePrefs =
+        if (!validSpeakerId(id) || id.isEmpty()) this
+        else copy(favoriteSpeakers = if (id in favoriteSpeakers) favoriteSpeakers - id
+            else (listOf(id) + favoriteSpeakers).distinct().take(24))
+
     fun encode(): JSONObject = JSONObject()
         .put("voice", voiceName).put("input", inputTag)
         .put("speed", speed).put("pitch", pitch)
@@ -76,6 +88,8 @@ data class VoicePrefs(
         .put("liveTranscript", liveTranscript).put("soundEffects", soundEffects).put("voiceAutoSend", voiceAutoSend)
         .put("voiceBrowser", voiceBrowser)
         .put("chatWake", chatWake)
+        .put("favoriteSpeakers", JSONArray(favoriteSpeakers))
+        .put("recentSpeakers", JSONArray(recentSpeakers))
         .put("byModel", JSONObject().also { map ->
             modelVoices.forEach { (key, v) ->
                 map.put(key, JSONObject().put("voice", v.id).put("speed", v.speed).put("pitch", v.pitch))
@@ -99,10 +113,18 @@ data class VoicePrefs(
             soundEffects = json.opt("soundEffects") == true,
             voiceAutoSend = json.optBoolean("voiceAutoSend", true),
             voiceBrowser = json.optBoolean("voiceBrowser", true),
-            chatWake = json.opt("chatWake") == true
+            chatWake = json.opt("chatWake") == true,
+            favoriteSpeakers = speakerIds(json.optJSONArray("favoriteSpeakers"), 24),
+            recentSpeakers = speakerIds(json.optJSONArray("recentSpeakers"), 12)
         )
     }
 }
+
+internal fun validSpeakerId(id: String) = id.length <= 128 && id.none { it.isISOControl() }
+
+private fun speakerIds(array: JSONArray?, max: Int) = if (array == null) emptyList() else
+    (0 until minOf(array.length(), max * 2)).mapNotNull { array.opt(it) as? String }
+        .filter { it.isNotEmpty() && validSpeakerId(it) }.distinct().take(max)
 
 internal data class Speaker(val id: String, val locale: Locale, val quality: Int = 0, val latency: Int = 0)
 

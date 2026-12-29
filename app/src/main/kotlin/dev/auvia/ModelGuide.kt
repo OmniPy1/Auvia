@@ -6,7 +6,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import org.json.JSONObject
 
 internal enum class Listing(val title: String) {
     ALL("All"), STANDARD("Regular / unknown"), TAGGED("Uncensored matches");
@@ -25,17 +24,17 @@ internal fun ListingFilter(group: Listing, change: (Listing) -> Unit) {
 }
 
 internal fun serverDescriptions(raw: String, route: Route): Map<String,String> {
-    val data = JSONObject(raw).getJSONArray(if (route == Route.OLLAMA) "models" else "data")
     return buildMap {
-        for (i in 0 until minOf(data.length(),1024)) {
-            val row = data.optJSONObject(i) ?: continue
-            val id = if (route == Route.OLLAMA) row.optString("name",row.optString("model")) else row.optString("id")
+        for ((id, row) in catalogRows(raw, route)) {
             val info = row.optJSONObject("info")?.optJSONObject("meta")
             val details = row.optJSONObject("details")
             val about = listOfNotNull(
                 row.opt("description") as? String ?: info?.opt("description") as? String,
                 details?.opt("family") as? String, details?.opt("parameter_size") as? String,
-                details?.opt("quantization_level") as? String, row.opt("owned_by") as? String
+                details?.opt("quantization_level") as? String, row.opt("owned_by") as? String,
+                if (route == Route.COHERE) (row.opt("context_length") as? Number)?.let { "Context " + it.toLong() + " tokens" } else null,
+                if (route == Route.FIREWORKS && row.has("supportsServerless") && !row.optBoolean("supportsServerless"))
+                    "May require deployment" else null
             ).filter(String::isNotBlank)
             if (about.isNotEmpty()) put(id,about.joinToString(" · ").take(900))
         }

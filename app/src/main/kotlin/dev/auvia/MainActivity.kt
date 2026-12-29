@@ -46,6 +46,45 @@ import androidx.compose.ui.unit.dp
 
 class MainActivity : ComponentActivity() {
     private val vm: AuviaModel by viewModels()
+    private var privacyLocked by mutableStateOf(false)
+    private var credentialOpen = false
+    private var unlockAction: (() -> Unit)? = null
+    internal var privacyError by mutableStateOf("")
+        private set
+    private val credentials = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        credentialOpen = false
+        val action = unlockAction
+        unlockAction = null
+        if (result.resultCode == RESULT_OK && action != null) {
+            action()
+            privacyLocked = false
+            vm.foreground = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        }
+    }
+    @Suppress("DEPRECATION")
+    internal fun authenticate(action: () -> Unit = {}) {
+        if (credentialOpen) return
+        val manager = getSystemService(android.app.KeyguardManager::class.java)
+        val intent = manager?.createConfirmDeviceCredentialIntent("Unlock Auvia", "Use your phone’s screen lock")
+        if (intent == null) {
+            privacyError = "Set up a secure screen lock in Android Settings first."
+            return
+        }
+        privacyError = ""
+        unlockAction = action
+        credentialOpen = true
+        runCatching { credentials.launch(intent) }.onFailure {
+            credentialOpen = false
+            unlockAction = null
+            privacyError = "Device authentication is unavailable."
+        }
+    }
+    internal fun refreshScreenProtection() {
+        if (PrivacySettings.protected(this) || PrivacySettings.locked(this))
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+    }
+
     var requestedPlace by mutableStateOf<Place?>(null)
         private set
     var requestedAction by mutableStateOf("")
@@ -70,8 +109,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         readPlace(intent)
+        privacyLocked = PrivacySettings.locked(this)
+        refreshScreenProtection()
         setContent {
-            SetupHost(vm) {
+            if (privacyLocked) AuviaTheme(vm.state) { LockedAuvia(privacyError) { authenticate() } }
+            else SetupHost(vm) {
                 WorkspaceScreen(vm, requestedPlace, requestedAction, requestedChat, requestedDraft) { clearWidgetRequest() }
             }
         }
@@ -83,7 +125,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun onResume() {
         super.onResume()
-        vm.foreground = true
+        vm.foreground = !privacyLocked
     }
     override fun onPause() {
         vm.foreground = false
@@ -96,6 +138,11 @@ class MainActivity : ComponentActivity() {
         requestedDraft = ""
     }
     override fun onStop() {
+        if (PrivacySettings.locked(this) && !credentialOpen) {
+            privacyLocked = true
+            vm.foreground = false
+            vm.stop()
+        }
         vm.flush()
         if (!isChangingConfigurations || vm.voice.capturing) vm.stopVoice()
         super.onStop()
@@ -642,6 +689,7 @@ private fun ToolScreen(vm: AuviaModel, list: LazyListState, page: Place, go: (Pl
                     Place.CONNECTORS -> ConnectorsDirectory(vm, go)
                     Place.BENCHMARK -> BenchmarkControls(vm)
                     Place.BACKUPS -> BackupControls(vm)
+                    Place.PRIVACY -> PrivacyControls()
                     Place.DEVICE -> DevicePanel()
                     else -> error("Unexpected tool")
                 }

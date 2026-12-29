@@ -219,3 +219,37 @@ internal fun forecastText(raw: String, place: WeatherPlace, day: Int, days: Int 
         append("Open-Meteo · Model time $time $zone")
     }
 }
+
+/** Interpret short, unambiguous follow-ups only after a completed app weather lookup. */
+internal fun followupWeather(text: String, previous: Turn?): WeatherQuery? {
+    if (previous == null || !previous.via.startsWith("Open-Meteo") || text.length !in 1..100 ||
+        text.any { it.isISOControl() }) return null
+    val prior = weatherPresentation(previous.answer) ?: return null
+    // The prior selected location is more trustworthy than a guessed location from prose.
+    val city = when {
+        prior.place == "Nearby" -> ""
+        validCity(prior.place.removeSuffix(", United States")) -> prior.place.removeSuffix(", United States")
+        else -> weatherQuery(previous.question)?.city?.takeIf { it.isNotBlank() } ?: return null
+    }
+    val request = withoutLead(text)
+    val unqualified = weatherQuery(request)
+    if (unqualified != null && unqualified.city.isBlank()) {
+        // An explicitly local request belongs to the user's current approximate position.
+        if (Regex("(?i)\\b(?:here|outside|near me|around me|where i am|my location|my area)\\b").containsMatchIn(request)) return null
+        if (Regex("(?i)\\b(?:today|tomorrow|rain|snow|storm|precipitation|days?)\\b").containsMatchIn(request))
+            return unqualified.copy(city = city)
+    }
+    val day = when {
+        request.equals("tomorrow", true) || request.equals("what about tomorrow", true) ||
+            request.equals("how about tomorrow", true) -> 1
+        request.equals("today", true) || request.equals("what about today", true) ||
+            request.equals("how about today", true) -> 0
+        else -> null
+    }
+    if (day != null) return WeatherQuery(city, day)
+    val span = Regex("""(?i)^(?:(?:show|give|tell) me |what about |how about )?(?:the )?(?:next )?([2-9]|1[0-6]|\p{L}+)[ -]days?(?: forecast)?$""").matchEntire(request)
+        ?: return null
+    val count = span.groupValues[1].lowercase().let { it.toIntOrNull() ?: (dayNames.indexOf(it) + 2) }
+    if (count !in 2..16) return null
+    return WeatherQuery(city, 0, count)
+}

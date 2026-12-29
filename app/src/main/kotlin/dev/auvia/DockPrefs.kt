@@ -22,6 +22,7 @@ enum class Place(val title: String, val summary: String, val mark: Mark) {
     GITHUB("GitHub", "Connections and read-only repository lists", Mark.CODE),
     CONNECTORS("Connectors", "Directory of accounts and live tools", Mark.GEAR),
     BACKUPS("Backups", "Export or restore encrypted copies", Mark.LOCK),
+    PRIVACY("Privacy", "Device authentication and screenshot protection", Mark.LOCK),
     DEVICE("Device", "Battery, thermal and memory readings", Mark.PHONE),
     MEMORY("Personal intelligence", "Memory summary and personal preferences", Mark.SPARK),
     LAYOUT("Layout", "Floating bar, icons, spacing and fields", Mark.GRID)
@@ -80,7 +81,7 @@ internal enum class Section(val title: String, vararg val places: Place) {
     PERSONAL("Personal", Place.LAYOUT, Place.MEMORY, Place.IDENTITY, Place.VOICE),
     WORK("Workspace", Place.PROJECTS, Place.CENTER, Place.CHAT, Place.NOTES, Place.ACTIVITY),
     AI("AI tools", Place.MODELS, Place.PROVIDERS, Place.TOOLS, Place.AGENTS, Place.LABS, Place.WORKFLOWS, Place.BENCHMARK),
-    SYSTEM("System", Place.GITHUB, Place.CONNECTORS, Place.BACKUPS, Place.DEVICE)
+    SYSTEM("System", Place.GITHUB, Place.CONNECTORS, Place.BACKUPS, Place.PRIVACY, Place.DEVICE)
 }
 
 // Logical slot coordinates are centered on whole numbers, including in RTL layouts.

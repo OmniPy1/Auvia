@@ -175,7 +175,10 @@ internal fun cleanProse(text: String): String {
     }
 }
 
-internal fun streamingDisplay(text: String): String {
+internal fun streamingDisplay(raw: String): String {
+    val weather = weatherPresentation(raw)
+    if (weather != null) return weather.title + "\n\n" + weather.body
+    val text = conversationalProse(sourceFreeAnswer(raw))
     val fence = "```"
     val count = Regex(fence).findAll(text).count()
     if (count % 2 != 0) {

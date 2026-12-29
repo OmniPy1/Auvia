@@ -445,15 +445,27 @@ class VoiceController(private val app: Application) {
             override fun onDone(utteranceId: String?) {
                 main.post {
                     if (session != generation || utteranceId != index.toString()) return@post
-                    val clip = runCatching { decodeSpeechWav(file().readBytes()) }.getOrNull()
-                    file().delete()
-                    if (clip == null || clip.samples.isEmpty()) {
-                        fail("This voice did not produce playable audio.")
-                        return@post
-                    }
-                    playClip(session, clip) {
-                        index++
-                        next()
+                    val audioFile = file()
+                    scope.launch {
+                        val clip = withContext(Dispatchers.IO) {
+                            try {
+                                runCatching {
+                                    require(audioFile.length() in 45L..MAX_SPEECH_WAV.toLong())
+                                    decodeSpeechWav(audioFile.readBytes())
+                                }.getOrNull()
+                            } finally {
+                                audioFile.delete()
+                            }
+                        }
+                        if (session != generation || utteranceId != index.toString()) return@launch
+                        if (clip == null || clip.samples.isEmpty()) {
+                            fail("This voice did not produce playable audio.")
+                            return@launch
+                        }
+                        playClip(session, clip) {
+                            index++
+                            next()
+                        }
                     }
                 }
             }
@@ -767,8 +779,11 @@ internal fun rollWave(previous: FloatArray, next: Float): FloatArray {
     return out
 }
 
+private const val MAX_SPEECH_WAV = 32 * 1024 * 1024
+
+/** Decode bounded Android TTS WAV output, including stereo and float PCM. */
 internal fun decodeSpeechWav(bytes: ByteArray): SpeechClip {
-    require(bytes.size > 44)
+    require(bytes.size in 45..MAX_SPEECH_WAV)
     fun text(at: Int) = String(bytes, at, 4, Charsets.US_ASCII)
     require(text(0) == "RIFF" && text(8) == "WAVE")
     fun u32(at: Int) = (bytes[at].toInt() and 255) or ((bytes[at + 1].toInt() and 255) shl 8) or
@@ -778,28 +793,42 @@ internal fun decodeSpeechWav(bytes: ByteArray): SpeechClip {
     var rate = 0
     var channels = 0
     var bits = 0
-    var data: ByteArray? = null
+    var format = 0
+    var alignment = 0
+    var dataStart = 0
+    var dataSize = 0
     while (pos + 8 <= bytes.size) {
         val id = text(pos)
         val size = u32(pos + 4)
         val start = pos + 8
-        require(size >= 0 && start + size <= bytes.size)
+        require(size >= 0 && size <= bytes.size - start)
         if (id == "fmt " && size >= 16) {
+            format = u16(start)
             channels = u16(start + 2)
             rate = u32(start + 4)
+            alignment = u16(start + 12)
             bits = u16(start + 14)
-        } else if (id == "data") data = bytes.copyOfRange(start, start + size)
+        } else if (id == "data") {
+            dataStart = start
+            dataSize = size
+        }
         pos = start + size + (size and 1)
     }
-    val pcm = requireNotNull(data)
-    require(rate in 8000..48000 && channels in 1..2 && bits == 16 && pcm.size >= 2)
-    val frames = pcm.size / (2 * channels)
-    val samples = FloatArray(frames)
-    for (frame in 0 until frames) {
-        val at = frame * 2 * channels
-        val lo = pcm[at].toInt() and 255
-        val hi = pcm[at + 1].toInt()
-        samples[frame] = ((hi shl 8) or lo).toShort() / 32768f
+    require(rate in 8000..48000 && channels in 1..2)
+    require((format == 1 && bits in listOf(8, 16, 24, 32)) || (format == 3 && bits == 32))
+    val width = bits / 8
+    require(alignment == width * channels && dataSize >= alignment && dataSize % alignment == 0)
+    val frames = dataSize / alignment
+    require(frames in 1..rate * 300)
+    fun sample(at: Int): Float = when {
+        format == 3 -> Float.fromBits(u32(at)).let { require(it.isFinite()); it.coerceIn(-1f, 1f) }
+        bits == 8 -> ((bytes[at].toInt() and 255) - 128) / 128f
+        bits == 16 -> u16(at).toShort() / 32768f
+        bits == 24 -> ((u16(at) or (bytes[at + 2].toInt() shl 16))) / 8388608f
+        else -> (u32(at) / 2147483648.0).toFloat()
     }
-    return SpeechClip(rate, samples)
+    return SpeechClip(rate, FloatArray(frames) { frame ->
+        val at = dataStart + frame * alignment
+        if (channels == 1) sample(at) else (sample(at) + sample(at + width)) * .5f
+    })
 }

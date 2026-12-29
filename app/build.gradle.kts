@@ -18,9 +18,9 @@ android {
         if (candidateBuild) testInstrumentationRunnerArguments["auviaVoicePack"] = "1"
         testInstrumentationRunner = "dev.auvia.AuviaTestRunner"
         targetSdk = 35
-        versionCode = 36
-        versionName = "0.13.22"
-        manifestPlaceholders["auviaLabel"] = if (candidateBuild) "Auvia Test 22" else "@string/app_name"
+        versionCode = 37
+        versionName = "0.14.0"
+        manifestPlaceholders["auviaLabel"] = if (candidateBuild) "Auvia Test 23" else "@string/app_name"
     }
     if (candidateBuild) {
         signingConfigs.create("privateCandidate") {
@@ -43,7 +43,7 @@ android {
         getByName("release") {
             isDebuggable = false
             if (candidateBuild) {
-                applicationIdSuffix = ".candidate13"
+                applicationIdSuffix = ".candidate14"
                 signingConfig = signingConfigs.getByName("privateCandidate")
             } else if (!ownerStore.isNullOrBlank()) {
                 signingConfig = signingConfigs.getByName("owner")

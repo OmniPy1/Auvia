@@ -84,18 +84,32 @@ internal suspend fun readOllama(source: BufferedSource, append: suspend (String)
     check(done) { "Incomplete server response" }
 }
 
-internal fun modelNames(raw: String, route: Route = Route.OLLAMA): List<String> {
+internal fun catalogRows(raw: String, route: Route): List<Pair<String, JSONObject>> {
     val result = JSONObject(raw)
     require(!result.has("error"))
-    val models = result.getJSONArray(if (route == Route.LLAMA) "data" else "models")
+    val named = route in setOf(Route.OLLAMA, Route.COHERE, Route.FIREWORKS)
+    val models = result.getJSONArray(if (named) "models" else "data")
     require(models.length() <= 1024)
     val allowed = Regex("[a-zA-Z0-9._:/~-]{1,128}")
     return (0 until models.length()).mapNotNull { i ->
         val item = models.optJSONObject(i) ?: return@mapNotNull null
-        val name = if (route == Route.LLAMA) item.opt("id") as? String else item.opt("name") as? String ?: item.opt("model") as? String
-        name?.takeIf { allowed.matches(it) }
-    }.distinct().sorted()
+        val name = if (named) item.opt("name") as? String ?: (if (route == Route.OLLAMA) item.opt("model") as? String else null)
+            else item.opt("id") as? String
+        if (name == null || !allowed.matches(name)) return@mapNotNull null
+        // Auvia's Perplexity connection is for its own hosted models, without an
+        // accidental switch to a different vendor through its orchestration API.
+        if (route == Route.PERPLEXITY && !name.startsWith("perplexity/")) return@mapNotNull null
+        if (route == Route.COHERE) {
+            val endpoints = item.optJSONArray("endpoints")
+            if (item.optBoolean("is_deprecated") || endpoints == null ||
+                (0 until endpoints.length()).none { endpoints.optString(it) == "chat" }) return@mapNotNull null
+        }
+        name to item
+    }
 }
+
+internal fun modelNames(raw: String, route: Route = Route.OLLAMA): List<String> =
+    catalogRows(raw, route).map { it.first }.distinct().sorted()
 
 // The supported llama.cpp subset is single-choice text SSE. Ignore keepalives and
 // usage-only chunks, never interpret tools, partial completions or reasoning as answers.
@@ -170,4 +184,89 @@ internal suspend fun readMessages(source: BufferedSource, append: suspend (Strin
         }
     }
     require(stopped)
+}
+
+
+/** Cohere v2 text-only chat SSE. Reasoning and unexpected tool content are never rendered as answers. */
+internal suspend fun readCohere(source: BufferedSource, append: suspend (String) -> Unit) {
+    var budget = MAX_STREAM
+    var started = false
+    var completed = false
+    val textBlocks = mutableSetOf<Int>()
+    val ignoredBlocks = mutableSetOf<Int>()
+    while (!source.exhausted()) {
+        currentCoroutineContext().ensureActive()
+        val line = source.readUtf8LineStrict(minOf(MAX_LINE, budget))
+        budget -= line.toByteArray().size + 1L
+        require(budget >= 0)
+        if (line.isBlank() || line.startsWith(':') || line.startsWith("event:")) continue
+        require(!completed && line.startsWith("data:"))
+        val event = JSONObject(line.substring(5).trim())
+        require(!event.has("error"))
+        val delta = event.optJSONObject("delta")
+        when(event.getString("type")) {
+            "message-start" -> {
+                require(!started && delta?.getJSONObject("message")?.getString("role") == "assistant")
+                started = true
+            }
+            "content-start" -> {
+                require(started)
+                val index = event.getInt("index")
+                val content = checkNotNull(delta).getJSONObject("message").getJSONObject("content")
+                require(index in 0..127 && index !in textBlocks && index !in ignoredBlocks)
+                when (content.getString("type")) {
+                    "text" -> { textBlocks.add(index); append(content.optString("text")) }
+                    "thinking" -> ignoredBlocks.add(index)
+                    else -> error("Unexpected content")
+                }
+            }
+            "content-delta" -> {
+                require(started)
+                val index = event.getInt("index")
+                require(index in textBlocks || index in ignoredBlocks)
+                if (index in textBlocks) append(checkNotNull(delta).getJSONObject("message").getJSONObject("content").getString("text"))
+            }
+            "content-end" -> {
+                require(started)
+                val index = event.getInt("index")
+                require(textBlocks.remove(index) || ignoredBlocks.remove(index))
+            }
+            "message-end" -> {
+                require(started && textBlocks.isEmpty() && ignoredBlocks.isEmpty())
+                require(delta?.getString("finish_reason") == "COMPLETE")
+                completed = true
+            }
+            else -> error("Unexpected Cohere stream event")
+        }
+    }
+    require(completed) { "Incomplete Cohere response" }
+}
+
+/** Perplexity Responses API text SSE. Verify terminal status and never display reasoning. */
+internal suspend fun readPerplexity(source: BufferedSource, append: suspend (String) -> Unit) {
+    var budget = MAX_STREAM
+    var completed = false
+    while (!source.exhausted()) {
+        currentCoroutineContext().ensureActive()
+        val line = source.readUtf8LineStrict(minOf(MAX_LINE, budget))
+        budget -= line.toByteArray().size + 1L
+        require(budget >= 0)
+        if (line.isBlank() || line.startsWith(':') || line.startsWith("event:")) continue
+        require(line.startsWith("data:"))
+        val data = line.substring(5).trim()
+        if (data == "[DONE]") { require(completed); continue }
+        require(!completed)
+        val event = JSONObject(data)
+        require(!event.has("error"))
+        when (event.getString("type")) {
+            "response.output_text.delta" -> append(event.getString("delta"))
+            "response.completed" -> {
+                require(event.getJSONObject("response").getString("status") == "completed")
+                completed = true
+            }
+            "response.failed", "response.incomplete", "error" -> error("Incomplete provider response")
+            else -> Unit // metadata, reasoning and other non-text events remain hidden
+        }
+    }
+    require(completed) { "Missing provider completion" }
 }

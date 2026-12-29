@@ -9,9 +9,9 @@ import org.junit.Test
 class MarketTest {
     @Test fun destinationsAndConsentMatchForAllProviders() {
         val fixed = Route.entries.filter { it.fixedOrigin.isNotEmpty() }
-        assertEquals(8, fixed.size)
+        assertEquals(12, fixed.size)
         for (route in fixed) {
-            val req = Request(route, route.fixedOrigin, "example/one", "Hello")
+            val req = Request(route, route.fixedOrigin, if (route == Route.PERPLEXITY) "perplexity/one" else "example/one", "Hello")
             assertTrue(req.authorized(false, req))
             assertFalse(req.authorized(true, req))
             assertFalse(req.authorized(false, null))

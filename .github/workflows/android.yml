@@ -1,7 +1,7 @@
 name: Android verification
 on:
   push:
-    branches: [main, fix/direct-provider-chat]
+    branches: [main, fix/direct-provider-chat, feature/auvia-0.14]
     paths: ['app/**', 'scripts/prepare-models.sh', '.github/check-capture.sh', 'gradle/**', 'core/**', '*.kts', 'gradle.properties', '.github/workflows/android.yml']
   workflow_dispatch:
     inputs:
@@ -62,7 +62,7 @@ jobs:
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/apksigner" verify --verbose --print-certs Auvia-candidate.apk
           "$tools/aapt" dump badging Auvia-candidate.apk > "$RUNNER_TEMP/manifest.txt"
-          grep -q "package: name='dev.auvia.candidate13'" "$RUNNER_TEMP/manifest.txt"
+          grep -q "package: name='dev.auvia.candidate14'" "$RUNNER_TEMP/manifest.txt"
           if grep -q application-debuggable "$RUNNER_TEMP/manifest.txt"; then exit 1; fi
           sha256sum Auvia-candidate.apk Auvia-candidate.cdx.json > SHA256SUMS
       - name: Allow runner access to its Android emulator

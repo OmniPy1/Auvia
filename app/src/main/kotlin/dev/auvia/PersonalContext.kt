@@ -221,8 +221,9 @@ internal fun PersonalContext(vm: AuviaModel, go: (Place) -> Unit) {
     HorizontalDivider()
     Text("Bubble over other apps", style = MaterialTheme.typography.titleMedium)
     Text("A small bubble can stay on screen so you can open Auvia or voice without leaving the other app. Android asks for permission to draw over apps.")
+    if (PrivacySettings.locked(context)) Text("The floating bubble is unavailable while the app lock is enabled.")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = {
+        Button(enabled = !PrivacySettings.locked(context), onClick = {
             if (!android.provider.Settings.canDrawOverlays(context)) {
                 runCatching {
                     context.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,

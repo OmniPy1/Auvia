@@ -131,7 +131,20 @@ class VoiceTest {
         assertEquals(0.9f, wave[31], 0.001f)
     }
 
-    private fun wavFile(rate: Int, pcm: ByteArray): ByteArray {
+    @Test fun speechFileValidatesFormatAndDownmixesStereo() {
+        val stereo = wavFile(24000, byteArrayOf(0, 64, 0, 0), channels = 2)
+        val mixed = decodeSpeechWav(stereo)
+        assertEquals(1, mixed.samples.size)
+        assertEquals(0.25f, mixed.samples[0], .001f)
+        val floats = wavFile(24000, byteArrayOf(0, 0, 0, 63), bits = 32, format = 3)
+        assertEquals(.5f, decodeSpeechWav(floats).samples.single(), .001f)
+        val invalid = wavFile(24000, byteArrayOf(0, 0, 0, 63), bits = 32, format = 7)
+        assertTrue(runCatching { decodeSpeechWav(invalid) }.isFailure)
+        assertTrue(runCatching { decodeSpeechWav(stereo.copyOf(46)) }.isFailure)
+    }
+
+    private fun wavFile(rate: Int, pcm: ByteArray, channels: Int = 1, bits: Int = 16,
+                        format: Int = 1): ByteArray {
         val data = ByteArray(44 + pcm.size)
         fun text(at: Int, value: String) { value.toByteArray().copyInto(data, at) }
         fun u16(at: Int, value: Int) { data[at] = value.toByte(); data[at + 1] = (value shr 8).toByte() }
@@ -140,7 +153,9 @@ class VoiceTest {
             data[at + 2] = (value shr 16).toByte(); data[at + 3] = (value shr 24).toByte()
         }
         text(0, "RIFF"); u32(4, 36 + pcm.size); text(8, "WAVE"); text(12, "fmt ")
-        u32(16, 16); u16(20, 1); u16(22, 1); u32(24, rate); u32(28, rate * 2); u16(32, 2); u16(34, 16)
+        val block = channels * (bits / 8)
+        u32(16, 16); u16(20, format); u16(22, channels); u32(24, rate)
+        u32(28, rate * block); u16(32, block); u16(34, bits)
         text(36, "data"); u32(40, pcm.size)
         pcm.copyInto(data, 44)
         return data

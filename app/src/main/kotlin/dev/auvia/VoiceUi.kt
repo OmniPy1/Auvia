@@ -540,7 +540,10 @@ fun VoiceControls(vm: AuviaModel) {
                         }
                         it.locale.displayName + " · " + rating + " · " + it.id
                     }
-                    fun choose(id: String) = changeOutput(output.previewOutput(id))
+                    fun choose(id: String) {
+                        val now = vm.state.voice
+                        apply(now.withOutput(if (custom) key else null, output.previewOutput(id)).usedSpeaker(id))
+                    }
                     fun preview(index: Int) {
                         if (vm.foreground && !voice.sessionVisible && !voice.capturing) {
                             voice.preview("Hello, this is Auvia. How can I help today?", output.previewOutput(ids[index]))
@@ -564,9 +567,16 @@ fun VoiceControls(vm: AuviaModel) {
                             else "Auto selected · " + names[ids.indexOf(auto.id)], style = MaterialTheme.typography.bodySmall)
                     }
                 }
+                var libraryOpen by remember { mutableStateOf(false) }
+                OutlinedButton(onClick = { libraryOpen = true }) { Text("Browse voice library") }
+                if (libraryOpen) VoiceLibrarySheet(vm, output, { libraryOpen = false }) { id ->
+                    val now = vm.state.voice
+                    apply(now.withOutput(if (custom) key else null, output.previewOutput(id)).usedSpeaker(id))
+                }
                 VoiceStep("Speed", output.speed, if (neural) 70..160 else 50..200) { changeOutput(output.copy(speed = it)) }
                 if (!neural) VoiceStep("Pitch", output.pitch, 70..130) { changeOutput(output.copy(pitch = it)) }
                 VoicePack(vm, key.takeIf { custom })
+                AdditionalSpeechEngines(vm)
                 if (key != null) {
                     val model = if (vm.localOnly) vm.localName else vm.state.provider.label + " · " + vm.model
                     VoiceOption("Customize for this model", model + if (custom)

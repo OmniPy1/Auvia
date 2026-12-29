@@ -12,7 +12,7 @@ internal data class VoiceQuery(val text: String, val weather: WeatherQuery?, val
 }
 
 internal data class VoiceResult(val text: String, val source: String)
-internal val Route.canSearch get() = this == Route.OPENAI || this == Route.XAI || this == Route.ANTHROPIC
+internal val Route.canSearch get() = this == Route.OPENAI || this == Route.XAI || this == Route.ANTHROPIC || this == Route.PERPLEXITY
 
 internal fun webQueryBody(req: Request): String {
     require(req.route.canSearch && req.route.accepts(req.origin) && req.prompt.length in 1..512)
@@ -22,6 +22,12 @@ internal fun webQueryBody(req: Request): String {
         body.put("max_tokens",1200).put("messages",JSONArray().put(
             JSONObject().put("role","user").put("content",req.prompt)))
         search.put("type","web_search_20250305").put("name","web_search").put("max_uses",1)
+    } else if (req.route == Route.PERPLEXITY) {
+        require(req.model.startsWith("perplexity/"))
+        body.put("store", false).put("input", req.prompt)
+            .put("max_output_tokens", 1200).put("max_steps", 3)
+            .put("instructions", "Search the web before answering. Use the sources returned by the tool.")
+        search.put("type", "web_search")
     } else {
         body.put("store",false).put("input",req.prompt).put("tool_choice","required")
         search.put("type","web_search")
@@ -57,6 +63,13 @@ internal fun readSearchResult(raw: String, route: Route): VoiceResult {
         for (i in 0 until minOf(96,items.length())) {
             val item = items.getJSONObject(i)
             if (item.optString("type") == "web_search_call" && item.optString("status") == "completed") searched = true
+            if (route == Route.PERPLEXITY && item.optString("type") == "search_results") {
+                val results = item.optJSONArray("results")
+                if (results != null) for (j in 0 until minOf(64, results.length())) {
+                    val url = results.optJSONObject(j)?.optString("url") ?: continue
+                    if (safeWebLink(url)) { urls.add(url); searched = true }
+                }
+            }
             if (item.optString("type") != "message" || item.optString("role") != "assistant") continue
             val content = item.getJSONArray("content")
             for (j in 0 until minOf(64,content.length())) {

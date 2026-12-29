@@ -1,0 +1,42 @@
+package dev.auvia
+
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.lifecycle.ViewModelProvider
+import org.junit.Rule
+import org.junit.Test
+import org.junit.Assert.*
+
+class VoiceLibraryUiTest {
+    @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+
+    @Test fun libraryFiltersAndFavoritesWithoutDownloading() {
+        val vm = ui.runOnIdle { ViewModelProvider(ui.activity)[AuviaModel::class.java] }
+        ui.waitUntil(15000) { vm.loaded }
+        ui.onNodeWithContentDescription("Open profile").performClick()
+        ui.onNodeWithText("Voice").performScrollTo().performClick()
+        ui.onNodeWithText("Voices").performScrollTo().performClick()
+        ui.onNodeWithText("Browse voice library").performScrollTo().performClick()
+        ui.onNodeWithText("Search voices").performTextInput("Supertonic 3 M5")
+        val id = "supertonic3:M5"
+        if (id in vm.state.voice.favoriteSpeakers) {
+            ui.onNodeWithContentDescription("Remove favorite Supertonic 3 M5").performScrollTo().performClick()
+        }
+        ui.onNodeWithContentDescription("Favorite Supertonic 3 M5").performScrollTo().performClick()
+        ui.runOnIdle { assertTrue(id in vm.state.voice.favoriteSpeakers) }
+        if (SpeechPack.STUDIO !in vm.voice.installedPacks) {
+            ui.onNodeWithText("Use voice").assertIsNotEnabled()
+            ui.onNodeWithText("Preview").assertIsNotEnabled()
+        }
+        ui.onNodeWithText("All ▾").performScrollTo().performClick()
+        ui.onNodeWithText("Favorites").performClick()
+        ui.onNodeWithText("Supertonic 3 M5").assertExists()
+        ui.onNodeWithContentDescription("Remove favorite Supertonic 3 M5").performScrollTo().performClick()
+        ui.onNodeWithText("No voices match. Try another filter.").assertExists()
+        ui.onNodeWithText("Done").performClick()
+        ui.runOnIdle {
+            assertFalse(id in vm.state.voice.favoriteSpeakers)
+            assertEquals(-1, vm.voice.packProgress)
+        }
+    }
+}

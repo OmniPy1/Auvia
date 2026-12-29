@@ -23,7 +23,11 @@ private val keyPages = linkedMapOf(
     Route.GROQ to "https://console.groq.com/keys",
     Route.MISTRAL to "https://console.mistral.ai/api-keys",
     Route.DEEPSEEK to "https://platform.deepseek.com/api_keys",
-    Route.TOGETHER to "https://api.together.ai/settings/api-keys"
+    Route.TOGETHER to "https://api.together.ai/settings/api-keys",
+    Route.COHERE to "https://dashboard.cohere.com/api-keys",
+    Route.PERPLEXITY to "https://www.perplexity.ai/settings/api",
+    Route.FIREWORKS to "https://fireworks.ai",
+    Route.CEREBRAS to "https://cloud.cerebras.ai"
 )
 
 @Composable
@@ -33,6 +37,18 @@ internal fun OnlineControls(vm: AuviaModel) {
     val host = vm.serverHost
     val colors = MaterialTheme.colorScheme
     var picker by remember { mutableStateOf(false) }
+    if (!vm.temporary && vm.attachment == null) {
+        val recommendation = recommendLocalModel(vm.draft, vm.state.freeOnly, vm.availability == "Ready", vm.deviceModels.installed)
+        if (recommendation != null) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Suggested · " + recommendation.name, style = MaterialTheme.typography.titleSmall)
+                    Text(recommendation.reason, style = MaterialTheme.typography.bodySmall)
+                }
+                TextButton(enabled = enabled, onClick = { vm.useDevice(recommendation.id) }) { Text("Use offline") }
+            }
+        }
+    }
     Text("Provider", style = MaterialTheme.typography.labelLarge, color = colors.primary)
     Surface(onClick = { picker = true }, enabled = enabled, shape = MaterialTheme.shapes.large,
         color = colors.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
@@ -93,7 +109,12 @@ internal fun OnlineControls(vm: AuviaModel) {
         HorizontalDivider()
         OutlinedTextField(vm.model, vm::chooseModel, Modifier.fillMaxWidth(), enabled = enabled && canList,
             shape = fieldShape(), label = { Text("Text model ID") }, singleLine = true)
-        Text("Enter an ID or load the provider’s list. Some listed models may not support chat.",
+        Text(when (route) {
+            Route.PERPLEXITY -> "Choose a Perplexity model (perplexity/…). Requests use your Perplexity account."
+            Route.FIREWORKS -> "Browse the public catalog or enter a deployed model ID. Some listed models require deployment."
+            Route.COHERE -> "Browse compatible chat models or enter an ID from your account."
+            else -> "Enter an ID or load the provider’s list. Some listed models may not support chat."
+        },
             style = MaterialTheme.typography.bodySmall)
         OutlinedButton(onClick = { review = true }, enabled = enabled && canList) {
             Text(if (vm.listing) "Loading…" else "Load models")
@@ -102,7 +123,7 @@ internal fun OnlineControls(vm: AuviaModel) {
             title = { Text("Load models from " + route.label + "?") },
             text = {
                 Column {
-                    Text(host + route.catalogPath)
+                    Text(runCatching { catalogEndpoint(host, route).toString() }.getOrDefault(host + route.catalogPath))
                     Text(if (route.direct || route == Route.WEBUI) "One request with this provider’s key. No chat or files."
                         else "One request without a key, chat or files.")
                 }
@@ -121,6 +142,9 @@ internal fun OnlineControls(vm: AuviaModel) {
                     shape = fieldShape(), singleLine = true, label = { Text("Search models") })
                 val matches = vm.models.filter { it.contains(search.trim(), true) }
                 if (matches.isEmpty()) Text("No matches. Try another search or enter the ID manually.")
+                if (route == Route.COHERE || route == Route.FIREWORKS) Text(
+                    "One catalog page is loaded. Use the official provider catalog for additional models.",
+                    style = MaterialTheme.typography.bodySmall)
                 androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth()) {
                     items(matches.size) { i ->
                         val id = matches[i]
@@ -149,6 +173,8 @@ private fun ProviderKey(vm: AuviaModel, route: Route, host: String, enabled: Boo
             visualTransformation = PasswordVisualTransformation())
         Text(if (route == Route.CUSTOM) "Saving replaces the previous custom key. This key is used only for this exact origin."
             else "Saved encrypted on this phone. Saving sends nothing.", style = MaterialTheme.typography.bodySmall)
+        if (route != Route.CUSTOM) Text("Use an API key from your own provider account. A chat subscription may not include API access.",
+            style = MaterialTheme.typography.bodySmall)
         Button(enabled = enabled && route.accepts(host) && validProviderKey(draft), onClick = {
             vm.saveKey(draft)
             draft = ""

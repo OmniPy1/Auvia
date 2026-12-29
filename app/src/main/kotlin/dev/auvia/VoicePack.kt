@@ -62,7 +62,7 @@ private fun PackPanel(vm: AuviaModel, overrideKey: String?, pack: SpeechPack) {
                         if (remove) vm.update(vm.state.copy(voice = now.withoutNeuralVoices(pack)))
                         else if (now == before) {
                             val first = now.forModel(overrideKey).copy(voiceName = pack.prefix + "F1", speed = 100, pitch = 100)
-                            vm.update(vm.state.copy(voice = now.withOutput(overrideKey, first)))
+                            vm.update(vm.state.copy(voice = now.withOutput(overrideKey, first).usedSpeaker(first.voiceName)))
                         } else vm.notice = "Voices installed. Select one in Voice settings."
                     }
                 }) { Text(if (remove) "Remove" else "Agree and download") }

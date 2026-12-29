@@ -120,6 +120,7 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
         }
     }
     var expanded by rememberSaveable { mutableStateOf(false) }
+    var details by rememberSaveable { mutableStateOf(false) }
     val window = vm.window()
     val canEdit = !vm.busy && !vm.importing && !vm.pictureBusy
     var showHighlights by remember { mutableStateOf(false) }
@@ -269,22 +270,37 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
                         }
                     }
                 }
-                if (vm.localOnly && !vm.temporary && vm.state.useSummary && vm.draft.isNotBlank()) {
-                    TextButton(onClick = { go(Place.MEMORY) }) { Text("Personal memory on") }
-                }
-                if (vm.attachment == null && vm.draft.isNotBlank() && vm.draft.length <= 512) {
-                    val path = previewPath(vm.draft, vm.localOnly, vm.state.provider)
-                    val hint = if (path.path == TurnPath.MODEL)
-                        routeAdvice(vm.localOnly, vm.state.freeOnly, looksPrivate(vm.draft), vm.localStatus == "Ready")
-                    else path.title + " · " + path.detail
-                    Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                }
-                if (vm.chat.turns.isNotEmpty() && vm.draft.isNotBlank()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(vm.useHistory, { vm.useHistory = it }, enabled = canEdit)
-                        Text("Include recent context" + if (window == null) "" else
-                            " · " + window.count + " included, " + window.omitted + " omitted",
-                            style = MaterialTheme.typography.bodySmall)
+                if (vm.draft.isNotBlank()) {
+                    Row(Modifier.fillMaxWidth().softTap { details = !details }.padding(8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Icon(if (vm.localOnly) Icons.Rounded.Lock else Icons.Rounded.CloudQueue, null, Modifier.size(16.dp))
+                        Text(if (vm.attachment == null && vm.draft.length <= 512 && previewPath(vm.draft, vm.localOnly, vm.state.provider).path != TurnPath.MODEL)
+                            previewPath(vm.draft, vm.localOnly, vm.state.provider).title
+                            else if (vm.localOnly) "On device" else vm.state.provider.label,
+                            Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.labelMedium)
+                        Text(if (details) "Hide details" else "Request details", style = MaterialTheme.typography.labelSmall)
+                        Icon(if (details) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            null, Modifier.size(18.dp))
+                    }
+                    if (details) {
+                        if (vm.localOnly && !vm.temporary && vm.state.useSummary && vm.draft.isNotBlank()) {
+                            TextButton(onClick = { go(Place.MEMORY) }) { Text("Personal memory on") }
+                        }
+                        if (vm.attachment == null && vm.draft.isNotBlank() && vm.draft.length <= 512) {
+                            val path = previewPath(vm.draft, vm.localOnly, vm.state.provider)
+                            val hint = if (path.path == TurnPath.MODEL)
+                                routeAdvice(vm.localOnly, vm.state.freeOnly, looksPrivate(vm.draft), vm.localStatus == "Ready")
+                            else path.title + " · " + path.detail
+                            Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                        }
+                        if (vm.chat.turns.isNotEmpty() && vm.draft.isNotBlank()) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(vm.useHistory, { vm.useHistory = it }, enabled = canEdit)
+                                Text("Include recent context" + if (window == null) "" else
+                                    " · " + window.count + " included, " + window.omitted + " omitted",
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
                     }
                 }
                 if (vm.draft.isNotBlank() && window == null) Text("Shorten your draft or assistant style to fit.")

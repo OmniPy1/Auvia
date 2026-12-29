@@ -17,3 +17,20 @@ internal fun routeAdvice(localOnly: Boolean, freeOnly: Boolean, personal: Boolea
     freeOnly -> "Free-only protection blocks direct requests with unverified prices."
     else -> "Online needs a separate approval. This hint does not send the message or pick a price."
 }
+
+internal data class LocalRecommendation(val id: String, val name: String, val reason: String)
+
+/** Recommend only known-ready, installed models and let the user explicitly select the route. */
+internal fun recommendLocalModel(question: String, freeOnly: Boolean, nanoReady: Boolean,
+                                 installed: List<Installed>): LocalRecommendation? {
+    if (question.isBlank() || independentQuestion(question) || (!freeOnly && !looksPrivate(question) &&
+            !Regex("(?i)\\b(offline|on.device|private)\\b").containsMatchIn(question))) return null
+    val reason = if (freeOnly) "Avoid unverified online charges." else "Keep this request on the phone."
+    val code = Regex("(?i)\\b(code|programming|kotlin|python|javascript|debug)\\b").containsMatchIn(question)
+    if (code) installed.firstOrNull { it.name.contains("Coder", true) }?.let {
+        return LocalRecommendation(it.id, it.name, reason)
+    }
+    if (nanoReady && question.length < 1600) return LocalRecommendation("", "Gemini Nano", reason)
+    return installed.minByOrNull { it.mb }?.let { LocalRecommendation(it.id, it.name, reason) }
+        ?: if (nanoReady) LocalRecommendation("", "Gemini Nano", reason) else null
+}

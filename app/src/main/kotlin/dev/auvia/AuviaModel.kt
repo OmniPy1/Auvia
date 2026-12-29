@@ -835,12 +835,14 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                 }
                 ensureActive()
                 if (id == epoch && chat.id == start.id && draft == start.draft) {
-                    pacedReply(state.appearance.reduceMotion, { if (epoch == id) partial = it }) { result.text.substringBeforeLast(SOURCES) }
+                    pacedReply(state.appearance.reduceMotion, { if (epoch == id) partial = it }) {
+                        weatherPresentation(result.text)?.let { it.title + "\n\n" + it.body } ?: sourceFreeAnswer(result.text)
+                    }
                     partial = ""
                     replace(start.copy(turns = start.turns + Turn(start.draft, result.text, result.source), draft = ""))
                     record(if (spoken) "Spoken lookup" else "Nearby search")
                     if (foreground && !temporary && (spoken || state.voice.readReplies) && !voice.running)
-                        read(result.text.substringBeforeLast(SOURCES))
+                        read(result.text)
                 }
             } catch (cancel: CancellationException) { throw cancel }
             catch (_: Exception) {
@@ -913,7 +915,8 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             val asked = toolInput(draft)
-            val weather = weatherQuery(draft) ?: weatherQuery(asked)
+            val weather = (if (useHistory) followupWeather(draft, chat.turns.lastOrNull()) else null)
+                ?: weatherQuery(draft) ?: weatherQuery(asked)
             val wiki = if (weather == null) wikiTopic(draft) ?: wikiTopic(asked) else null
             val news = weather == null && wiki == null && (newsBrief(draft) || newsBrief(asked))
             val hours = if (weather == null && wiki == null && !news) hoursPlace(draft) ?: hoursPlace(asked) else null
@@ -983,7 +986,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     }
 
     internal fun describePhoto(jpeg: ByteArray, onText: (String) -> Unit) {
-        if (!foreground || busy || keyBusy || listing || importing || localOnly || !state.provider.direct || state.provider == Route.ANTHROPIC || !hasKey || model.isBlank() || state.freeOnly) {
+        if (!foreground || busy || keyBusy || listing || importing || localOnly || !state.provider.photoRequestSupported || !hasKey || model.isBlank() || state.freeOnly) {
             notice = "Photo description needs an online model and your key, with free-only mode off."
             return
         }

@@ -168,7 +168,7 @@ internal fun scanActions(vm: AuviaModel): ScanActions {
                     val photo = session.photo
                     if (photo != null) {
                         Text("Describe sends a reduced JPEG and one instruction to the selected model. No chat is included. Charges may apply.")
-                        val ready = !vm.localOnly && vm.state.provider.direct && vm.state.provider != Route.ANTHROPIC &&
+                        val ready = !vm.localOnly && vm.state.provider.photoRequestSupported &&
                             vm.hasKey && vm.model.isNotBlank() && !vm.state.freeOnly
                         Text(if (ready) vm.model + " · " + vm.serverHost + vm.state.provider.chatPath
                             else "Choose a compatible vision model and allow charges in Online models.")

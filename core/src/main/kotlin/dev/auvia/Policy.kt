@@ -21,9 +21,16 @@ enum class Route(
     MISTRAL("Mistral", fixedOrigin = "https://api.mistral.ai"),
     DEEPSEEK("DeepSeek", "/chat/completions", "/models", "https://api.deepseek.com"),
     TOGETHER("Together", fixedOrigin = "https://api.together.ai"),
-    CUSTOM("Custom OpenAI-compatible");
+    CUSTOM("Custom OpenAI-compatible"),
+    COHERE("Cohere", "/v2/chat", "/v1/models", "https://api.cohere.com"),
+    PERPLEXITY("Perplexity", "/v1/responses", "/v1/models", "https://api.perplexity.ai"),
+    FIREWORKS("Fireworks AI", "/inference/v1/chat/completions", "/v1/accounts/fireworks/models", "https://api.fireworks.ai"),
+    CEREBRAS("Cerebras", fixedOrigin = "https://api.cerebras.ai");
 
     val direct get() = fixedOrigin.isNotEmpty() || this == CUSTOM
+
+    // This describes the implemented photo request protocol, not every model's capability.
+    val photoRequestSupported get() = direct && this !in setOf(ANTHROPIC, COHERE, PERPLEXITY, CEREBRAS)
 
     fun accepts(origin: String): Boolean {
         if (this == DEVICE || !validOrigin(origin)) return false
@@ -39,6 +46,7 @@ data class Request(val route: Route, val origin: String, val model: String, val 
         if (prompt.isBlank() || prompt.length > 12000) return false
         if (attachmentId != null && route != Route.WEBUI) return false
         if (route == Route.DEVICE) return true
+        if (route == Route.PERPLEXITY && !model.startsWith("perplexity/")) return false
         return !localOnly && approved == this && route.accepts(origin) &&
             model.matches(Regex("[a-zA-Z0-9._:/~-]{1,128}"))
     }

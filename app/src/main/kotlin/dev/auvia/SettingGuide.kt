@@ -113,6 +113,7 @@ internal fun placeSearchText(place: Place): String {
         Place.MODELS -> "free listings only direct providers key on device gemini"
         Place.VOICE -> "read replies aloud live captions pitch silk orbit pulse chimes"
         Place.CONNECTORS -> "google drive gmail calendar github"
+        Place.PRIVACY -> "biometric fingerprint pin password screen lock screenshots security"
         Place.BACKUPS -> "passphrase export encrypted restore"
         Place.TOOLS -> "document code research translation creative data pdf"
         Place.MEMORY -> "memory facts pin persona morning brief export bubble"
