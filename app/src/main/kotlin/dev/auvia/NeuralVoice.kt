@@ -45,20 +45,58 @@ internal object NeuralVoice {
     val ids = (1..5).map { "F$it" } + (1..5).map { "M$it" }
     private val mutex = Mutex()
     private val config = listOf("LICENSE", "onnx/unicode_indexer.json") + ids.map { "voice_styles/$it.json" }
-    fun installed(context: Context, pack: SpeechPack = SpeechPack.CLASSIC): Boolean = pack.home(context).isDirectory
+    private val configNames = config.map { it.substringAfterLast('/') }
+    private data class Stamp(val file: String, val length: Long, val modified: Long)
+    // In-process only: existing packs and changes since the last check get hashed
+    // again before inference. Explicit verification always rehashes from disk.
+    private val verified = mutableMapOf<SpeechPack, List<Stamp>>()
+    private fun stamps(dir: File, pack: SpeechPack) =
+        (configNames + pack.graphs.keys.map { "$it.onnx" }).map { name ->
+            File(dir, name).let { Stamp(it.absolutePath, it.length(), it.lastModified()) }
+        }
+    private fun complete(dir: File, pack: SpeechPack) = completeVoiceFiles(dir, configNames, pack.graphs.keys)
+    fun installed(context: Context, pack: SpeechPack = SpeechPack.CLASSIC): Boolean = complete(pack.home(context), pack)
+    fun hasFiles(context: Context, pack: SpeechPack): Boolean = pack.home(context).exists()
+
+    private suspend fun checkFiles(dir: File, pack: SpeechPack) {
+        check(complete(dir, pack)) { "Voice pack files are incomplete" }
+        readIndex(dir)
+        ids.forEach { readStyle(dir, it) }
+        pack.graphs.forEach { (name, hash) ->
+            check(voiceFileMatches(File(dir, "$name.onnx"), hash)) { "Voice model failed integrity check" }
+        }
+        verified[pack] = stamps(dir, pack)
+    }
+
+    suspend fun verify(context: Context, pack: SpeechPack) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            verified.remove(pack)
+            checkFiles(pack.home(context), pack)
+        }
+    }
 
     suspend fun remove(context: Context, pack: SpeechPack = SpeechPack.CLASSIC) = withContext(Dispatchers.IO) {
         mutex.withLock {
+            verified.remove(pack)
             check(pack.home(context).deleteRecursively())
             check(pack.staging(context).deleteRecursively())
         }
     }
 
-    suspend fun install(context: Context, pack: SpeechPack = SpeechPack.CLASSIC, progress: (Int) -> Unit) = withContext(Dispatchers.IO) {
+    suspend fun install(context: Context, pack: SpeechPack = SpeechPack.CLASSIC, progress: suspend (Int) -> Unit) = withContext(Dispatchers.IO) {
         mutex.withLock {
-            if (installed(context, pack)) {
-                progress(100)
-                return@withLock
+            val home = pack.home(context)
+            if (complete(home, pack)) {
+                // Do not mistake a corrupted but present directory for a successful install.
+                try {
+                    checkFiles(home, pack)
+                    progress(100)
+                    return@withLock
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    verified.remove(pack)
+                }
             }
             val staging = pack.staging(context)
             check(staging.deleteRecursively() && staging.mkdir())
@@ -81,40 +119,56 @@ internal object NeuralVoice {
                     val sha = MessageDigest.getInstance("SHA-256")
                     val request = Request.Builder().url("${pack.repo}/resolve/${pack.revision}/$path").build()
                     val target = File(staging, path.substringAfterLast('/'))
-                    client.newCall(request).execute().use { response ->
-                        check(response.isSuccessful) { "HTTP ${response.code} for $path" }
-                        val stream = checkNotNull(response.body).byteStream()
-                        target.outputStream().buffered().use { output ->
-                            val buffer = ByteArray(65536)
-                            var length = 0L
-                            while (true) {
-                                currentCoroutineContext().ensureActive()
-                                val count = stream.read(buffer)
-                                if (count < 0) break
-                                length += count
-                                total += count
-                                check(total <= (pack.megabytes + 30) * 1_000_000L && length <= (if (digest == null) 600_000L else 280_000_000L))
-                                sha.update(buffer, 0, count)
-                                output.write(buffer, 0, count)
-                                val percent = (total / (pack.megabytes * 10_000L)).toInt().coerceAtMost(99)
-                                if (percent != last) {
-                                    last = percent
-                                    progress(percent)
+                    val call = client.newCall(request)
+                    coroutineScope {
+                        // If the user cancels during a blocked socket read, cancel OkHttp
+                        // immediately rather than waiting up to readTimeout.
+                        val task = async(Dispatchers.IO) {
+                            call.execute().use { response ->
+                                check(response.isSuccessful) { "HTTP ${response.code} for $path" }
+                                val stream = checkNotNull(response.body).byteStream()
+                                target.outputStream().buffered().use { output ->
+                                    val buffer = ByteArray(65536)
+                                    var length = 0L
+                                    while (true) {
+                                        currentCoroutineContext().ensureActive()
+                                        val count = stream.read(buffer)
+                                        if (count < 0) break
+                                        length += count
+                                        total += count
+                                        check(total <= (pack.megabytes + 30) * 1_000_000L &&
+                                            length <= (if (digest == null) VOICE_CONFIG_MAX else VOICE_GRAPH_MAX))
+                                        sha.update(buffer, 0, count)
+                                        output.write(buffer, 0, count)
+                                        val percent = (total / (pack.megabytes * 10_000L)).toInt().coerceAtMost(99)
+                                        if (percent != last) {
+                                            last = percent
+                                            progress(percent)
+                                        }
+                                    }
+                                    check(length > 0)
                                 }
                             }
-                            check(length > 0)
+                        }
+                        try {
+                            task.await()
+                        } finally {
+                            if (!task.isCompleted) call.cancel()
                         }
                     }
-                    if (digest != null) check(sha.digest().joinToString("") {
-                        (it.toInt() and 255).toString(16).padStart(2, '0')
-                    } == digest) { "Voice model failed integrity check" }
+                    if (digest != null) check(sha.digest().voiceHex() == digest) {
+                        "Voice model failed integrity check"
+                    }
                 }
                 config.forEach { fetch(it) }
                 readIndex(staging)
                 ids.forEach { readStyle(staging, it) }
                 pack.graphs.forEach { (name, hash) -> fetch("onnx/$name.onnx", hash) }
                 currentCoroutineContext().ensureActive()
-                check(staging.renameTo(pack.home(context)))
+                // Keep the old pack until the replacement is fully validated.
+                check(complete(staging, pack))
+                check(home.deleteRecursively() && staging.renameTo(home))
+                verified[pack] = stamps(home, pack)
                 progress(100)
             } finally {
                 staging.deleteRecursively()
@@ -138,7 +192,11 @@ internal object NeuralVoice {
         withContext(Dispatchers.Default) {
             mutex.withLock {
                 val dir = pack.home(context)
-                check(dir.isDirectory)
+                check(complete(dir, pack))
+                if (verified[pack] != stamps(dir, pack)) {
+                    verified.remove(pack)
+                    checkFiles(dir, pack)
+                }
                 val index = readIndex(dir)
                 val (dp, ttl) = readStyle(dir, id)
                 val segments = voiceUtterances(text)

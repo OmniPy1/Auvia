@@ -54,8 +54,6 @@ internal fun AnswerWithSources(turn: Turn?, partial: String = "") {
         else -> ResponseText(display, settled = turn != null)
     }
     if (links.isEmpty()) return
-    if (weather == null) Text(links.mapNotNull { runCatching { Uri.parse(it).host }.getOrNull() }.distinct().joinToString(" · "),
-        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
     if (weather == null) TextButton(onClick = { show = true }) {
         Text(if (links.size == 1) "1 source" else links.size.toString() + " sources")
     }

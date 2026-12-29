@@ -1,6 +1,7 @@
 package dev.auvia
 
 import androidx.compose.ui.test.*
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModelProvider
@@ -42,7 +43,17 @@ class OfflinePickerTest {
                 assertEquals(digest, vm.currentSpeakerKey())
             }
             ui.onNodeWithText("Chat offline").performScrollTo().performClick()
-            ui.onNodeWithText("tiny-stories").assertExists()
+            // The compact Home composer now uses an icon-only model button.
+            // Verify its accessible current model, then the visible selected row
+            // in the real picker rather than an obsolete label in the composer.
+            val modelButton = ui.onNodeWithContentDescription("Choose model")
+            modelButton.assertIsDisplayed().assert(
+                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "tiny-stories"))
+            modelButton.performClick()
+            ui.onNodeWithText("tiny-stories").performScrollTo().assertIsDisplayed()
+                .assert(hasContentDescription("Selected"))
+            ui.onNodeWithContentDescription("Close model picker").performClick()
+            ui.waitUntil(5000) { ui.onAllNodesWithText("Choose a model").fetchSemanticsNodes().isEmpty() }
         } finally {
             source.delete()
             ui.runOnIdle {

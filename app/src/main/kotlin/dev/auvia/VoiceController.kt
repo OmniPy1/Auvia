@@ -39,6 +39,12 @@ class VoiceController(private val app: Application) {
     internal val packReady get() = SpeechPack.CLASSIC in installedPacks
     internal var installedPacks by mutableStateOf<Set<SpeechPack>>(emptySet())
         private set
+    internal var damagedPacks by mutableStateOf<Set<SpeechPack>>(emptySet())
+        private set
+    internal var packChecking by mutableStateOf(false)
+        private set
+    internal var packRemoving by mutableStateOf(false)
+        private set
     internal var activePack by mutableStateOf<SpeechPack?>(null)
         private set
     internal var packProgress by mutableIntStateOf(-1)
@@ -47,26 +53,61 @@ class VoiceController(private val app: Application) {
         private set
     private var installJob: Job? = null
 
-    init {
-        scope.launch {
-            installedPacks = withContext(Dispatchers.IO) { SpeechPack.entries.filter { NeuralVoice.installed(app, it) }.toSet() }
+    private suspend fun refreshPacks() {
+        val (complete, present) = withContext(Dispatchers.IO) {
+            SpeechPack.entries.filter { NeuralVoice.installed(app, it) }.toSet() to
+                SpeechPack.entries.filter { NeuralVoice.hasFiles(app, it) }.toSet()
         }
+        damagedPacks = (damagedPacks intersect present) + (present - complete)
+        installedPacks = complete - damagedPacks
     }
 
-    internal fun installPack(remove: Boolean = false, pack: SpeechPack = SpeechPack.CLASSIC, ready: () -> Unit = {}) {
-        if (!remove && networkPolicy.offline) { packMessage = OFFLINE_NOTICE; return }
+    init { scope.launch { refreshPacks() } }
+
+    internal fun verifyPack(pack: SpeechPack) {
         if (installJob?.isActive == true) return
         stop()
         activePack = pack
         packProgress = 0
+        packChecking = true
+        packMessage = ""
+        installJob = scope.launch {
+            try {
+                NeuralVoice.verify(app, pack)
+                damagedPacks -= pack
+                refreshPacks()
+                packMessage = "Model checksums verified. Voice settings are valid."
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                damagedPacks += pack
+                installedPacks -= pack
+                packMessage = "Files failed verification. Download this pack again or remove it."
+            } finally {
+                packProgress = -1
+                packChecking = false
+            }
+        }
+    }
+
+    internal fun installPack(remove: Boolean = false, pack: SpeechPack = SpeechPack.CLASSIC, ready: () -> Unit = {}) {
+        if (installJob?.isActive == true) return
+        activePack = pack
+        if (!remove && networkPolicy.offline) { packMessage = OFFLINE_NOTICE; return }
+        stop()
+        packProgress = 0
+        packRemoving = remove
         packMessage = ""
         installJob = scope.launch {
             try {
                 withContext(Dispatchers.IO) {
                     if (remove) NeuralVoice.remove(app, pack)
-                    else NeuralVoice.install(app, pack) { value -> packProgress = value }
+                    else NeuralVoice.install(app, pack) { value ->
+                        withContext(Dispatchers.Main.immediate) { packProgress = value }
+                    }
                 }
-                installedPacks = withContext(Dispatchers.IO) { SpeechPack.entries.filter { NeuralVoice.installed(app, it) }.toSet() }
+                damagedPacks -= pack
+                refreshPacks()
                 check((pack in installedPacks) != remove)
                 ready()
             } catch (cancelled: CancellationException) {
@@ -77,6 +118,10 @@ class VoiceController(private val app: Application) {
                     else "Could not install voices. Check storage and connection, then retry."
             } finally {
                 packProgress = -1
+                packRemoving = false
+                // Cancellation can arrive just after the final rename. Reconcile the
+                // library with disk rather than leaving a successful install hidden.
+                withContext(NonCancellable) { refreshPacks() }
             }
         }
     }
@@ -360,7 +405,7 @@ class VoiceController(private val app: Application) {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                if (session == generation) fail("Couldn’t play this neural voice. Check audio and try a shorter English passage.")
+                if (session == generation) fail("Couldn’t play this neural voice. Verify its pack in Voice › Voices, check audio, or try a shorter English passage.")
             } catch (_: LinkageError) {
                 if (session == generation) fail("Neural speech is unavailable on this device. Choose an Android voice.")
             }

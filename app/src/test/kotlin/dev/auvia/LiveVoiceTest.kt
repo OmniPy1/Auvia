@@ -52,6 +52,15 @@ class LiveVoiceTest {
         assertFalse(request.contains("41.6626"))
     }
 
+    @Test fun approximateLocationRequiresRecentValidFix() {
+        assertEquals(WeatherPlace("Nearby", 41.66, -91.53), approximatePlace(41.6626, -91.534, 10_000, 900f))
+        assertNull(approximatePlace(41.6626, -91.534, 120_001, 900f))
+        assertNull(approximatePlace(41.6626, -91.534, -1, 900f))
+        assertNull(approximatePlace(41.6626, -91.534, 1, 7000f))
+        assertNull(approximatePlace(Double.NaN, -91.534, 1, 10f))
+        assertNull(approximatePlace(41.6626, -91.534, 1, Float.NaN))
+    }
+
     @Test fun nearbySourcesAreBuiltOnlyFromPublishedMapObjects() {
         val raw = """{"elements":[
             {"type":"node","id":23,"lat":41.68,"lon":-91.53,"tags":{"name":"Corner Market"}},

@@ -18,7 +18,6 @@ import androidx.core.location.LocationManagerCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.*
 import kotlin.coroutines.resume
-import kotlin.math.round
 
 internal data class Lookup(
     val thread: String,
@@ -60,29 +59,42 @@ internal suspend fun nearby(context: Context): WeatherPlace? {
     if (networkPolicy.offline || !hasNearbyPermission(context)) return null
     val manager = context.getSystemService(LocationManager::class.java) ?: return null
     if (!LocationManagerCompat.isLocationEnabled(manager)) return null
-    val provider = when {
-        android.os.Build.VERSION.SDK_INT >= 31 && manager.isProviderEnabled(LocationManager.FUSED_PROVIDER) ->
-            LocationManager.FUSED_PROVIDER
-        manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
-        else -> return null
+    val providers = buildList {
+        if (android.os.Build.VERSION.SDK_INT >= 31) add(LocationManager.FUSED_PROVIDER)
+        add(LocationManager.NETWORK_PROVIDER)
+        add(LocationManager.PASSIVE_PROVIDER)
+    }.filter { runCatching { manager.isProviderEnabled(it) }.getOrDefault(false) }
+    // A network provider can be enabled yet fail to produce a fix. Prefer a fresh
+    // cached position, then try active providers with independent time budgets.
+    fun usable(location: android.location.Location?): WeatherPlace? {
+        if (location == null || !hasNearbyPermission(context) || !LocationManagerCompat.isLocationEnabled(manager)) return null
+        val age = (android.os.SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos) / 1_000_000
+        return approximatePlace(location.latitude, location.longitude, age, location.accuracy)
     }
-    return withTimeoutOrNull(9000L) {
-        suspendCancellableCoroutine<WeatherPlace?> { cont ->
-            val cancel = android.os.CancellationSignal()
-            cont.invokeOnCancellation { cancel.cancel() }
-            try {
-                LocationManagerCompat.getCurrentLocation(manager, provider,
-                    cancel, ContextCompat.getMainExecutor(context)) { location ->
-                    if (cont.isActive) cont.resume(location?.takeIf { hasNearbyPermission(context) }?.let {
-                        WeatherPlace("Nearby", round(it.latitude * 100) / 100, round(it.longitude * 100) / 100)
-                    })
+    providers.mapNotNull { provider ->
+        try { manager.getLastKnownLocation(provider) } catch (_: SecurityException) { null }
+        catch (_: IllegalArgumentException) { null }
+    }.sortedByDescending { it.elapsedRealtimeNanos }.firstNotNullOfOrNull(::usable)?.let { return it }
+    for (provider in providers.filter { it != LocationManager.PASSIVE_PROVIDER }) {
+        val place = withTimeoutOrNull(5000L) {
+            suspendCancellableCoroutine<WeatherPlace?> { cont ->
+                val cancel = android.os.CancellationSignal()
+                cont.invokeOnCancellation { cancel.cancel() }
+                try {
+                    LocationManagerCompat.getCurrentLocation(manager, provider,
+                        cancel, ContextCompat.getMainExecutor(context)) { location ->
+                        if (cont.isActive) cont.resume(usable(location))
+                    }
+                } catch (_: SecurityException) {
+                    if (cont.isActive) cont.resume(null)
+                } catch (_: IllegalArgumentException) {
+                    if (cont.isActive) cont.resume(null)
                 }
-            } catch (_: SecurityException) {
-                // Android can revoke permission between the initial check and the request.
-                if (cont.isActive) cont.resume(null)
             }
         }
+        if (place != null) return place
     }
+    return null
 }
 
 @Composable
@@ -137,9 +149,9 @@ internal fun LookupSheet(vm: AuviaModel, item: Lookup) {
                 weather != null && weather.days > 1 -> "${weather.days}-day forecast"
                 weather != null && weather.day == 1 -> "Tomorrow’s weather"
                 weather != null -> "Today’s weather"
-                wikiTopic(item.question) != null -> "Wikipedia"
-                newsBrief(item.question) -> "In the news"
-                hoursPlace(item.question) != null -> "Opening hours"
+                (wikiTopic(item.question) ?: wikiTopic(toolInput(item.question))) != null -> "Wikipedia"
+                (newsBrief(item.question) || newsBrief(toolInput(item.question))) -> "In the news"
+                (hoursPlace(item.question) ?: hoursPlace(toolInput(item.question))) != null -> "Opening hours"
                 score != null -> "Latest score"
                 else -> "Search the web"
             })
@@ -149,12 +161,12 @@ internal fun LookupSheet(vm: AuviaModel, item: Lookup) {
                 if (item.nativeApproval != null && vm.nativeSearchReady) {
                     Text("Use ${item.nativeApproval.route.label} to search the web and answer directly in chat. This question and your API key go to the selected provider; no chat history or files are sent. Charges may apply.")
                     Text(item.question)
-                    if (weather?.city?.isBlank() == true) {
+                    if (weather?.city?.isBlank() == true || kind != null) {
                         OutlinedTextField(city, { city = it.take(70); candidates = emptyList(); error = "" },
                             Modifier.fillMaxWidth(), singleLine = true, enabled = !finding,
                             shape = fieldShape(), label = { Text("City for AI search") })
                     }
-                    Button(enabled = !finding && (weather?.city?.isBlank() != true || validCity(city.trim())),
+                    Button(enabled = !finding && ((weather?.city?.isBlank() != true && kind == null) || validCity(city.trim())),
                         onClick = { vm.searchWithModel(item, city) }) { Text("Search with selected AI") }
                     TextButton(onClick = { alternate = !alternate }) { Text(if (alternate) "Hide other lookup options" else "Other lookup options") }
                 }
@@ -167,14 +179,14 @@ internal fun LookupSheet(vm: AuviaModel, item: Lookup) {
                     }) { Text("Search with approximate location") }
                     if (finding) LinearProgressIndicator(Modifier.fillMaxWidth())
                 } else if (weather == null && score == null) {
-                    val topic = wikiTopic(item.question)
-                    val place = hoursPlace(item.question)
+                    val topic = wikiTopic(item.question) ?: wikiTopic(toolInput(item.question))
+                    val place = hoursPlace(item.question) ?: hoursPlace(toolInput(item.question))
                     if (topic != null) {
                         Text("Wikipedia receives only “$topic”. No chat, key, or account is sent. The extract is copied from the page.")
                         Button(enabled = !finding, onClick = { vm.readWiki(item) }) { Text("Read Wikipedia summary") }
                         HorizontalDivider()
                     }
-                    if (newsBrief(item.question)) {
+                    if ((newsBrief(item.question) || newsBrief(toolInput(item.question)))) {
                         Text("English Wikipedia receives a request for today’s In the news. No chat, key, or account is sent. Headlines that are not in the response are not added.")
                         Button(enabled = !finding, onClick = { vm.readNews(item) }) { Text("Read Wikipedia news") }
                         HorizontalDivider()

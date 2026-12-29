@@ -62,9 +62,9 @@ jobs:
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/apksigner" verify --verbose --print-certs Auvia-candidate.apk
           "$tools/aapt" dump badging Auvia-candidate.apk > "$RUNNER_TEMP/manifest.txt"
-          grep -q "package: name='dev.auvia.candidate142'" "$RUNNER_TEMP/manifest.txt"
+          grep -q "package: name='dev.auvia.candidate143'" "$RUNNER_TEMP/manifest.txt"
           if grep -q application-debuggable "$RUNNER_TEMP/manifest.txt"; then exit 1; fi
-          git archive --format=zip --prefix=Auvia-0.14.2/ -o Auvia-source.zip HEAD
+          git archive --format=zip --prefix=Auvia-0.14.3/ -o Auvia-source.zip HEAD
           sha256sum Auvia-candidate.apk Auvia-candidate.cdx.json Auvia-source.zip > SHA256SUMS
       - name: Allow runner access to its Android emulator
         run: |

@@ -35,7 +35,7 @@ lock, screenshot protection and Quick Settings tile.
   scheduled weather refresh.
 - Candidate dev.auvia.candidate141 stays separate; release version code 38.
 
-## 0.14.2 tranche (verification pending)
+## 0.14.2 tranche (274 / 275 tests passed, run 52581272160; candidate withheld)
 - Owner screenshots: composer and Add to chat layout; remove individual black tile
   backgrounds and provide a usable draft width.
 - Native selected-provider search for recognized live questions, explicit city
@@ -52,6 +52,24 @@ lock, screenshot protection and Quick Settings tile.
   still unavailable; original certificate SHA-256
   e212ef41651155964653dbf5dcdc3b816a821a23e6dd03eec1de20958f951eaf.
   Existing app must not be uninstalled or resigned.
+
+## 0.14.3 tranche (verification pending)
+- Actual 0.14.2 emulator captures confirm attachment tiles have no black backs,
+  draft uses the full width, and suggestions are distinct controls.
+- Updated offline picker regression coverage for the accessible icon-only UI;
+  test still checks model digest, readiness, selection, and removal.
+- Selected AI search offers city entry for nearby businesses, without automatic
+  sharing of device coordinates. Direct map lookup is available separately.
+- Location resolves recent valid coarse fixes, with sequential active provider
+  fallback; no precise permission is requested. No physical-device verification.
+- Typed direct live answers now show the question and phrase-paced response;
+  sources stay behind a single source control. Search-prefixed fallback works.
+- Relevant/pinned/scoped memory retrieval, accent-insensitive search, explicit
+  simple contradiction review and expired fact removal. No schema change.
+- Existing neural packs now check files and model hashes before initial synthesis,
+  with manual verify and repair, plus cancellable downloads. No new engine.
+- Candidate dev.auvia.candidate143 version code 40 uses a disposable test key.
+  Production signing key still required.
 
 ## Verification
 Run Android CI with lint, JVM and emulator tests, native build, signature and

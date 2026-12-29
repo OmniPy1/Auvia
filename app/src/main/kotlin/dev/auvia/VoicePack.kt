@@ -18,34 +18,49 @@ internal fun VoicePack(vm: AuviaModel, overrideKey: String?) {
 private fun PackPanel(vm: AuviaModel, overrideKey: String?, pack: SpeechPack) {
     val voice = vm.voice
     val installed = pack in voice.installedPacks
+    val damaged = pack in voice.damagedPacks
     val busy = voice.packProgress >= 0
     val uri = LocalUriHandler.current
     var confirm by remember { mutableStateOf(false) }
+    var remove by remember { mutableStateOf(false) }
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(pack.title, style = MaterialTheme.typography.titleMedium)
             Text("10 neural voices · English · Offline", style = MaterialTheme.typography.bodyMedium)
             if (busy && voice.activePack == pack) {
-                LinearProgressIndicator(progress = { voice.packProgress / 100f }, modifier = Modifier.fillMaxWidth())
-                if (!installed) TextButton(onClick = voice::cancelPack) {
-                    Text("Cancel download · " + voice.packProgress + "%")
+                if (voice.packChecking || voice.packRemoving) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Text(if (voice.packChecking) "Checking files…" else "Removing pack…")
+                } else {
+                    LinearProgressIndicator(progress = { voice.packProgress / 100f }, modifier = Modifier.fillMaxWidth())
+                    TextButton(onClick = voice::cancelPack) {
+                        Text("Cancel download · " + voice.packProgress + "%")
+                    }
                 }
             } else {
-                if (installed) TextButton(enabled = !busy, onClick = { confirm = true }) { Text("Remove voice pack") }
-                else Button(enabled = !busy, onClick = { confirm = true }) { Text("Get voices · ${pack.megabytes} MB") }
+                if (damaged) Text("Files need repair. Your voice selection is preserved.",
+                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                if (!installed) Button(enabled = !busy, onClick = { remove = false; confirm = true }) {
+                    Text(if (damaged) "Download again · ${pack.megabytes} MB" else "Get voices · ${pack.megabytes} MB")
+                }
+                if (installed) TextButton(enabled = !busy, onClick = { voice.verifyPack(pack) }) { Text("Verify voice files") }
+                if (installed || damaged) TextButton(enabled = !busy, onClick = { remove = true; confirm = true }) {
+                    Text("Remove voice pack")
+                }
             }
             if (voice.activePack == pack && voice.packMessage.isNotEmpty()) Text(voice.packMessage, style = MaterialTheme.typography.bodySmall)
         }
     }
     if (confirm) {
-        val remove = installed
         ActionSheet(onDismissRequest = { confirm = false }, scrollBody = true,
             title = { Text(if (remove) "Remove ${pack.title}?" else "Get ${pack.title}") },
             text = {
                 Column {
                     if (remove) Text("Delete this pack and return its selections to Android speech.")
                     else {
-                        Text("Download about ${pack.megabytes} MB from Hugging Face. No account or API key. Replies stay on this device for speech. Starts with voice F1.")
+                        Text("Download about ${pack.megabytes} MB from Hugging Face. No account or API key. Replies stay on this device for speech.")
+                        if (damaged) Text("The existing files are kept until a verified replacement is ready.")
+                        else Text("Starts with voice F1.")
                         TextButton(onClick = {
                             runCatching { openOnline { uri.openUri(pack.licenseUrl) } }
                                 .onFailure { vm.notice = if (networkPolicy.offline) OFFLINE_NOTICE else "Could not open the license. Check your browser." }
@@ -56,10 +71,12 @@ private fun PackPanel(vm: AuviaModel, overrideKey: String?, pack: SpeechPack) {
             }, confirmButton = {
                 Button(onClick = {
                     confirm = false
+                    val removePack = remove
                     val before = vm.state.voice
-                    voice.installPack(remove, pack) {
+                    voice.installPack(removePack, pack) {
                         val now = vm.state.voice
-                        if (remove) vm.update(vm.state.copy(voice = now.withoutNeuralVoices(pack)))
+                        if (removePack) vm.update(vm.state.copy(voice = now.withoutNeuralVoices(pack)))
+                        else if (damaged) vm.notice = "Voice pack repaired. Your voice selections were kept."
                         else if (now == before) {
                             val first = now.forModel(overrideKey).copy(voiceName = pack.prefix + "F1", speed = 100, pitch = 100)
                             vm.update(vm.state.copy(voice = now.withOutput(overrideKey, first).usedSpeaker(first.voiceName)))

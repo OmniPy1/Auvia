@@ -632,7 +632,10 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val query = item.weather
-        val prompt = if (query != null && query.city.isBlank()) {
+        val prompt = if (item.nearby != null) {
+            if (!validCity(city.trim())) { notice = "Enter a city or ZIP code first."; return }
+            "Find ${item.nearby.label} in ${city.trim()}. Give concise results with verified source links."
+        } else if (query != null && query.city.isBlank()) {
             if (!validCity(city.trim())) { notice = "Enter a city or ZIP code first."; return }
             val span = if (query.days > 1) "for the next ${query.days} days" else if (query.day == 1) "tomorrow" else "today"
             "What's the weather in ${city.trim()} $span?"
@@ -695,6 +698,8 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         busy = true
         partial = ""
         notice = ""
+        liveAsk = starting.draft
+        liveLabel = "Open-Meteo"
         work = viewModelScope.launch {
             try {
                 val answer = Weather.forecast(place, query.day, query.days)
@@ -703,6 +708,11 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                 }
                 ensureActive()
                 if (id == epoch && chat.id == starting.id && sameAsk(draft, item.question)) {
+                    pacedReply(state.appearance.reduceMotion, { if (epoch == id) partial = it }) {
+                        weatherPresentation(answer)?.let { it.title + "\n\n" + it.body } ?: sourceFreeAnswer(answer)
+                    }
+                    ensureActive()
+                    if (id != epoch || chat.id != starting.id || !sameAsk(draft, item.question)) return@launch
                     val turn = Turn(starting.draft, answer, "Open-Meteo · https://open-meteo.com/", 0L, 0L)
                     replace(starting.copy(turns = starting.turns + turn, draft = ""))
                     record("Weather lookup")
@@ -713,14 +723,14 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
             } catch (_: Exception) {
                 if (id == epoch) notice = "Weather unavailable. Check your connection and try again. Your question is saved."
             } finally {
-                if (id == epoch) busy = false
+                if (id == epoch) { busy = false; liveAsk = ""; partial = "" }
             }
         }
     }
 
     internal fun readWiki(item: Lookup) {
         if (!currentLookup(item) || item.weather != null) return
-        val topic = wikiTopic(item.question) ?: return
+        val topic = wikiTopic(item.question) ?: wikiTopic(toolInput(item.question)) ?: return
         dismiss()
         stopVoice()
         val id = ++epoch
@@ -728,11 +738,18 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         busy = true
         partial = ""
         notice = ""
+        liveAsk = starting.draft
+        liveLabel = "Wikipedia"
         work = viewModelScope.launch {
             try {
                 val answer = Wiki.summary(topic)
                 ensureActive()
                 if (id == epoch && chat.id == starting.id && sameAsk(draft, item.question)) {
+                    pacedReply(state.appearance.reduceMotion, { if (epoch == id) partial = it }) {
+                        sourceFreeAnswer(answer)
+                    }
+                    ensureActive()
+                    if (id != epoch || chat.id != starting.id || !sameAsk(draft, item.question)) return@launch
                     val turn = Turn(starting.draft, answer, "Wikipedia · https://en.wikipedia.org/", 0L, 0L)
                     replace(starting.copy(turns = starting.turns + turn, draft = ""))
                     record("Wikipedia lookup")
@@ -743,13 +760,13 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
             } catch (_: Exception) {
                 if (id == epoch) notice = "Wikipedia unavailable. Your question is saved."
             } finally {
-                if (id == epoch) busy = false
+                if (id == epoch) { busy = false; liveAsk = ""; partial = "" }
             }
         }
     }
 
     internal fun readNews(item: Lookup) {
-        if (!currentLookup(item) || item.weather != null || !newsBrief(item.question)) return
+        if (!currentLookup(item) || item.weather != null || !(newsBrief(item.question) || newsBrief(toolInput(item.question)))) return
         dismiss()
         stopVoice()
         val id = ++epoch
@@ -757,11 +774,18 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         busy = true
         partial = ""
         notice = ""
+        liveAsk = starting.draft
+        liveLabel = "Wikipedia"
         work = viewModelScope.launch {
             try {
                 val answer = News.today()
                 ensureActive()
                 if (id == epoch && chat.id == starting.id && sameAsk(draft, item.question)) {
+                    pacedReply(state.appearance.reduceMotion, { if (epoch == id) partial = it }) {
+                        sourceFreeAnswer(answer)
+                    }
+                    ensureActive()
+                    if (id != epoch || chat.id != starting.id || !sameAsk(draft, item.question)) return@launch
                     val turn = Turn(starting.draft, answer, "Wikipedia · https://en.wikipedia.org/", 0L, 0L)
                     replace(starting.copy(turns = starting.turns + turn, draft = ""))
                     record("Wikipedia news")
@@ -772,14 +796,14 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
             } catch (_: Exception) {
                 if (id == epoch) notice = "Wikipedia news is unavailable. Nothing was invented. Your question is saved."
             } finally {
-                if (id == epoch) busy = false
+                if (id == epoch) { busy = false; liveAsk = ""; partial = "" }
             }
         }
     }
 
     internal fun readHours(item: Lookup) {
         if (!currentLookup(item) || item.weather != null) return
-        val place = hoursPlace(item.question) ?: return
+        val place = hoursPlace(item.question) ?: hoursPlace(toolInput(item.question)) ?: return
         dismiss()
         stopVoice()
         val id = ++epoch
@@ -787,11 +811,18 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         busy = true
         partial = ""
         notice = ""
+        liveAsk = starting.draft
+        liveLabel = "OpenStreetMap"
         work = viewModelScope.launch {
             try {
                 val answer = Hours.lookup(place)
                 ensureActive()
                 if (id == epoch && chat.id == starting.id && sameAsk(draft, item.question)) {
+                    pacedReply(state.appearance.reduceMotion, { if (epoch == id) partial = it }) {
+                        sourceFreeAnswer(answer)
+                    }
+                    ensureActive()
+                    if (id != epoch || chat.id != starting.id || !sameAsk(draft, item.question)) return@launch
                     val turn = Turn(starting.draft, answer, "OpenStreetMap · https://www.openstreetmap.org/", 0L, 0L)
                     replace(starting.copy(turns = starting.turns + turn, draft = ""))
                     record("Opening hours")
@@ -802,7 +833,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
             } catch (_: Exception) {
                 if (id == epoch) notice = "Opening hours are unavailable. Nothing was guessed. Your question is saved."
             } finally {
-                if (id == epoch) busy = false
+                if (id == epoch) { busy = false; liveAsk = ""; partial = "" }
             }
         }
     }
@@ -817,11 +848,18 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         busy = true
         partial = ""
         notice = ""
+        liveAsk = starting.draft
+        liveLabel = "TheSportsDB"
         work = viewModelScope.launch {
             try {
                 val answer = Scores.latest(safe)
                 ensureActive()
                 if (id == epoch && chat.id == starting.id && sameAsk(draft, item.question)) {
+                    pacedReply(state.appearance.reduceMotion, { if (epoch == id) partial = it }) {
+                        sourceFreeAnswer(answer)
+                    }
+                    ensureActive()
+                    if (id != epoch || chat.id != starting.id || !sameAsk(draft, item.question)) return@launch
                     val turn = Turn(starting.draft, answer, "TheSportsDB · https://www.thesportsdb.com/", 0L, 0L)
                     replace(starting.copy(turns = starting.turns + turn, draft = ""))
                     record("Score lookup")
@@ -832,7 +870,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
             } catch (_: Exception) {
                 if (id == epoch) notice = "No published score was found. Nothing was invented. Your question is saved."
             } finally {
-                if (id == epoch) busy = false
+                if (id == epoch) { busy = false; liveAsk = ""; partial = "" }
             }
         }
     }
@@ -1038,13 +1076,13 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                 val directQuestion = nativeSearchQuestion(draft, weather, area, score) &&
                     (weather == null || weatherQuery(draft) != null || weatherQuery(asked) != null)
                 val needsCity = weather?.city?.isBlank() == true && area == null
-                val native = if (nativeSearchReady && (directQuestion || needsCity))
+                val native = if (nativeSearchReady && (directQuestion || needsCity || area != null))
                     Request(state.provider, serverHost, model.trim(), draft) else null
                 if (automatic && native != null && directQuestion) {
                     runNativeSearch(native, true, automatic = true)
                     return
                 }
-                if (automatic && native != null && needsCity) {
+                if (automatic && native != null && (needsCity || area != null)) {
                     lookup = Lookup(chat.id, draft, true, weather, score, area, native)
                     return
                 }

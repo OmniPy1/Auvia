@@ -6,7 +6,7 @@ import kotlinx.coroutines.runBlocking
 /** Regular interaction tests exercise a returning user. The separate fresh-install capture covers onboarding. */
 class AuviaTestRunner : AndroidJUnitRunner() {
     override fun onStart() {
-        if (targetContext.packageName.endsWith(".candidate142") || targetContext.packageName.endsWith(".debug")) {
+        if (targetContext.packageName.endsWith(".candidate143") || targetContext.packageName.endsWith(".debug")) {
             runBlocking { DeviceLedger(targetContext).markIntroduced() }
         }
         super.onStart()

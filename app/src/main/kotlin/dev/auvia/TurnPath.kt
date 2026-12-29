@@ -41,6 +41,9 @@ internal fun previewPath(question: String, localOnly: Boolean, provider: Route, 
             "Only a forecast request is sent, after you confirm the place. Chat and keys stay here.")
     }
     if (nearbyKind(question) != null) {
+        if (!localOnly && nativeSearch && provider.canSearch)
+            return PathPreview(TurnPath.NEARBY, "Nearby search",
+                "Choose AI search with a city, or use a direct map lookup with approximate location.")
         return PathPreview(TurnPath.NEARBY, "OpenStreetMap",
             "Confirm to send the category and approximate location to Overpass. No chat or keys.")
     }

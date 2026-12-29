@@ -134,4 +134,58 @@ class MemoryFactsTest {
         assertEquals(full, applyMemoryFile(full, memoryDocument(full)))
     }
 
+    @Test fun unrelatedMemoryIsNotInjectedAndAccentFoldedTermsMatch() {
+        val saved = Workspace(useSummary = true).withFact("I prefer café drinks")
+            .withFact("My bicycle is red").withFact("Keep this pinned")
+        val pinned = saved.pinFact(saved.facts.last().id, true)
+        assertEquals(listOf("Keep this pinned", "I prefer café drinks"), pinned.memoryForPrompt(false, "", "Recommend a cafe").map { it.text })
+        assertEquals(listOf("Keep this pinned"), pinned.memoryForPrompt(false, "", "Explain calculus").map { it.text })
+        assertTrue(saved.facts.first().matchesMemorySearch("CAFE"))
+        assertTrue(pinned.memoryForPrompt(true, "", "cafe").isEmpty())
+    }
+
+    @Test fun simpleConflictsDoNotAffectOtherScopesOrSilentlyDeleteData() {
+        val initial = Workspace(useSummary = true).withFact("I live in Austin")
+            .withFact("I live in Seattle")
+            .withFact("I live in Boston", project = "Travel")
+            .withFact("I live in Austin, Texas", persona = "Other")
+        val pinned = initial.pinFact(initial.facts.first().id, true)
+        val old = pinned.facts[0]
+        val newer = pinned.facts[1]
+        assertEquals(listOf(old), pinned.memoryConflicts(newer))
+        assertTrue(pinned.memoryForPrompt(false, "", "Where do I live?").isEmpty())
+        assertTrue(pinned.briefMemoryLines().isEmpty())
+        assertTrue(runCatching { pinned.resolveMemoryConflict(newer.id, emptySet()) }.isFailure)
+        val reviewed = pinned.resolveMemoryConflict(newer.id, setOf(old.id))
+        assertEquals(pinned.facts.size, reviewed.facts.size)
+        assertFalse(reviewed.facts[0].enabled)
+        assertTrue(reviewed.facts.drop(1).all { it.enabled })
+        assertEquals(listOf(newer), reviewed.memoryForPrompt(false, "", "Where do I live?"))
+        assertEquals(reviewed, Workspace.decode(reviewed.encode()))
+    }
+
+    @Test fun conflictDetectionIsConservativeAndIgnoresInactiveFacts() {
+        val saved = Workspace(useSummary = true).withFact("I like green tea")
+            .withFact("I do not like green tea")
+            .withFact("I like hot tea")
+            .withFact("I live in Austin")
+            .withFact("I live in Austin, Texas")
+            .withFact("I live in Boston when I work")
+        assertEquals(listOf(saved.facts[1]), saved.memoryConflicts(saved.facts[0]))
+        assertTrue(saved.facts.drop(2).all { saved.memoryConflicts(it).isEmpty() })
+        val inactive = saved.factEnabled(saved.facts[1].id, false)
+        assertTrue(inactive.memoryConflicts(inactive.facts[0]).isEmpty())
+        assertTrue(inactive.memoryForPrompt(false, "", "green tea").contains(inactive.facts[0]))
+    }
+
+    @Test fun expiredFactsCanBeRemovedWithoutTouchingOtherMemory() {
+        val now = 100L
+        val saved = Workspace(useSummary = true).withFact("I like green tea", now = 1, expiresAt = now)
+        val other = saved.withFact("I like coffee").copy(summary = "Keep me")
+        assertEquals(other.copy(facts = listOf(other.facts.last())), other.removeExpiredMemory(now))
+        assertFalse(saved.removeExpiredMemory(now).useSummary)
+        assertEquals(saved, saved.removeExpiredMemory(now - 1))
+        assertTrue(saved.copy(summary = "Keep me").removeExpiredMemory(now).useSummary)
+    }
+
 }

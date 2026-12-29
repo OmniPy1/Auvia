@@ -39,6 +39,13 @@ internal fun nearbyKind(text: String): NearbyKind? {
     }
 }
 
+// Only coarse, recent fixes are used; never store or send the original device coordinate.
+internal fun approximatePlace(lat: Double, lon: Double, ageMillis: Long, accuracyMeters: Float): WeatherPlace? {
+    if (lat !in -90.0..90.0 || lon !in -180.0..180.0 ||
+        ageMillis !in 0..120_000 || !accuracyMeters.isFinite() || accuracyMeters !in 0f..5000f) return null
+    return WeatherPlace("Nearby", round(lat * 100) / 100, round(lon * 100) / 100)
+}
+
 private const val RADIUS = 5000
 
 internal fun mapSearch(kind: NearbyKind, place: WeatherPlace): String {

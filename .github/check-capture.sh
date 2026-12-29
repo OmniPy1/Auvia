@@ -3,9 +3,9 @@
 set -eu
 adb install -r Auvia-candidate.apk
 adb shell settings put global animator_duration_scale 1
-adb shell am start -W -n dev.auvia.candidate142/dev.auvia.MainActivity
+adb shell am start -W -n dev.auvia.candidate143/dev.auvia.MainActivity
 sleep 4
-adb shell dumpsys activity activities | grep -E '(ResumedActivity|topResumedActivity).*dev.auvia.candidate142'
+adb shell dumpsys activity activities | grep -E '(ResumedActivity|topResumedActivity).*dev.auvia.candidate143'
 mkdir -p capture-check
 # Exercise the 0.13 first-run flow and the two paths from the owner's recording.
 python3 - <<'PY'

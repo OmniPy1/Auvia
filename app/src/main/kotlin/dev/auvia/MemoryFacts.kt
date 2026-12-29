@@ -1,6 +1,8 @@
 package dev.auvia
 
 import java.util.UUID
+import java.text.Normalizer
+import java.util.Locale
 
 enum class MemorySource(val label: String) {
     LEGACY("Saved before source tracking"), MANUAL("Added by you"), CHAT("Approved from a chat")
@@ -64,7 +66,11 @@ internal fun Workspace.hasMemory(text: String, project: String, persona: String)
 
 private val memoryWords = Regex("[\\p{L}\\p{N}]{2,}")
 private val commonWords = setOf("the", "and", "for", "that", "this", "with", "your", "you", "what", "how", "when", "where", "who", "can", "could", "would", "should", "are", "was", "were", "have", "has", "had", "not", "but", "from", "about", "some", "into", "my", "me", "is", "it", "to", "in", "on", "or", "of", "at", "an", "do", "be", "as")
-private fun memoryTerms(text: String): Set<String> = memoryWords.findAll(text.lowercase(java.util.Locale.ROOT))
+private val combiningMarks = Regex("\\p{M}+")
+private fun searchForm(text: String): String = Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFD)
+    .replace(combiningMarks, "")
+
+private fun memoryTerms(text: String): Set<String> = memoryWords.findAll(searchForm(text))
     .map { it.value }.filterNot { it in commonWords }.flatMap { word ->
         // Keep exact tokens and simple English plurals. Do not rewrite the stored fact.
         sequenceOf(word, when {
@@ -83,7 +89,13 @@ internal fun Workspace.memoryForPrompt(privateChat: Boolean, folder: String, que
         (item.project.isBlank() || item.project == folder) && (item.persona.isBlank() || item.persona == who) }
         .distinctBy { Triple(normalizedFact(it.text), it.project, it.persona) }
     val scores = eligible.associateWith { memoryTerms(it.text).intersect(terms).size }
-    val ranked = eligible.sortedWith(compareByDescending<MemoryFact> { it.pinned }
+    val statements = eligible.associateWith { explicitMemory(it.text) }
+    // An empty query retains the existing preview/default selection behavior. For real queries,
+    // only relevant or explicitly pinned/scoped facts enter prompts. Conflicts need review first.
+    val ranked = eligible.filter { item ->
+        (query.isBlank() || item.pinned || item.project.isNotBlank() || item.persona.isNotBlank() || scores.getValue(item) > 0) &&
+            eligible.none { other -> item.conflictsWith(other, statements[item], statements[other]) }
+    }.sortedWith(compareByDescending<MemoryFact> { it.pinned }
         .thenByDescending { scores.getValue(it) }.thenByDescending { it.project.isNotBlank() }
         .thenByDescending { it.persona.isNotBlank() })
     var remaining = PROMPT_FACT_CHARS
@@ -102,11 +114,64 @@ internal fun promptFactLine(fact: MemoryFact): String {
 /** Never expose a project or persona fact in a general notification. */
 internal fun Workspace.briefMemoryLines(): List<String> = facts.filter {
     // A scheduled notification caches its body and cannot re-check expiry offline.
-    useSummary && it.enabled && it.pinned && it.expiresAt == 0L && it.project.isBlank() && it.persona.isBlank()
+    useSummary && it.enabled && it.pinned && it.expiresAt == 0L && it.project.isBlank() && it.persona.isBlank() && memoryConflicts(it).isEmpty()
 }.map { it.text }
 
-internal fun MemoryFact.matchesMemorySearch(query: String): Boolean = query.trim().split(Regex("\\s+")).all { term ->
-    listOf(text, project, persona).any { it.contains(term, ignoreCase = true) }
+internal fun MemoryFact.matchesMemorySearch(query: String): Boolean = searchForm(query.trim()).split(Regex("\\s+")).all { term ->
+    listOf(text, project, persona).any { searchForm(it).contains(term) }
+}
+
+// Only flag explicit changes to a name/residence or exactly opposed preferences.
+// Do not infer a contradiction from arbitrary prose, history, or different scopes.
+private data class ExplicitMemory(val field: String, val value: String, val positive: Boolean = true)
+private val nameStatement = Regex("^(?:my name is) (.{2,60})$")
+private val residenceStatement = Regex("^(?:i live in|lives in|my home city is) (.{2,70})$")
+private val positivePreference = Regex("^i (?:prefer|like|love) (.{3,80})$")
+private val negativePreference = Regex("^i (?:do not like|don't like|hate) (.{3,80})$")
+private val ambiguousStatement = Regex("[!?;:\n\r]|\\b(?:and|or|but|formerly|previously|sometimes|usually|now|used to|until|if|when|visit|work)\\b")
+
+private fun explicitMemory(text: String): ExplicitMemory? {
+    val normalized = normalizedFact(text).trimEnd('.')
+    fun literal(value: String): String? = value.takeUnless { it.contains('.') || ambiguousStatement.containsMatchIn(it) }
+    for ((pattern, field, positive) in listOf(
+        Triple(nameStatement, "name", true), Triple(residenceStatement, "residence", true),
+        Triple(positivePreference, "preference", true), Triple(negativePreference, "preference", false)
+    )) {
+        val value = pattern.matchEntire(normalized)?.groupValues?.get(1)?.let(::literal) ?: continue
+        return ExplicitMemory(field, value, positive)
+    }
+    return null
+}
+
+private fun MemoryFact.conflictsWith(other: MemoryFact, left: ExplicitMemory?, right: ExplicitMemory?): Boolean {
+    if (id == other.id || project != other.project || persona != other.persona || left == null || right == null) return false
+    if (left.field != right.field) return false
+    val a = searchForm(left.value)
+    val b = searchForm(right.value)
+    if (left.field == "preference") return a == b && left.positive != right.positive
+    // A fuller place or name may elaborate rather than contradict (Austin / Austin, Texas).
+    val aWords = memoryWords.findAll(a).map { it.value }.toSet()
+    val bWords = memoryWords.findAll(b).map { it.value }.toSet()
+    return aWords.isNotEmpty() && bWords.isNotEmpty() && !aWords.containsAll(bWords) && !bWords.containsAll(aWords)
+}
+
+internal fun MemoryFact.conflictsWith(other: MemoryFact): Boolean = conflictsWith(other, explicitMemory(text), explicitMemory(other.text))
+
+internal fun Workspace.memoryConflicts(item: MemoryFact, now: Long = System.currentTimeMillis()): List<MemoryFact> =
+    if (!item.enabled || item.isExpired(now)) emptyList()
+    else facts.filter { it.enabled && !it.isExpired(now) && item.conflictsWith(it) }
+
+/** Keep both facts in storage, but disable the competing active facts only on explicit review. */
+internal fun Workspace.resolveMemoryConflict(id: String, reviewedIds: Set<String>, now: Long = System.currentTimeMillis()): Workspace {
+    val kept = facts.first { it.id == id }
+    val conflicts = memoryConflicts(kept, now).map { it.id }.toSet()
+    require(conflicts.isNotEmpty() && conflicts == reviewedIds) { "Memory changed. Review it again." }
+    return copy(facts = facts.map { if (it.id in conflicts) it.copy(enabled = false) else it })
+}
+
+internal fun Workspace.removeExpiredMemory(now: Long = System.currentTimeMillis()): Workspace {
+    val remaining = facts.filterNot { it.isExpired(now) }
+    return copy(facts = remaining, useSummary = useSummary && (remaining.isNotEmpty() || summary.isNotBlank()))
 }
 
 

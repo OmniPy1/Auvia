@@ -34,6 +34,8 @@ internal fun PersonalContext(vm: AuviaModel, go: (Place) -> Unit) {
     var draft by vm.summaryDraft
     val text = draft ?: saved.summary
     var deleting by remember { mutableStateOf(false) }
+    var removingExpired by remember { mutableStateOf(false) }
+    var resolving by remember { mutableStateOf<Pair<MemoryFact, List<MemoryFact>>?>(null) }
     var fact by rememberSaveable { mutableStateOf("") }
     var project by rememberSaveable { mutableStateOf("") }
     var query by rememberSaveable { mutableStateOf("") }
@@ -49,6 +51,8 @@ internal fun PersonalContext(vm: AuviaModel, go: (Place) -> Unit) {
     val selected = saved.memoryForPrompt(vm.temporary, scopeProject, vm.draft)
     var hourText by rememberSaveable(saved.morningHour) { mutableStateOf(if (saved.morningHour in 0..23) saved.morningHour.toString() else "8") }
     val memoryReady = saved.summary.isNotBlank() || saved.facts.isNotEmpty()
+    val expired = saved.facts.count { it.isExpired() }
+    val conflicts = remember(saved.facts) { saved.facts.associate { it.id to saved.memoryConflicts(it) } }
     Text("About you", style = MaterialTheme.typography.titleLarge)
     Text("Write the details you want your on-device assistant to use. Auvia suggests facts from this chat, and saves one only after you confirm it.")
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -86,7 +90,8 @@ internal fun PersonalContext(vm: AuviaModel, go: (Place) -> Unit) {
     if (saved.summary.isNotBlank()) TextButton(enabled = !vm.busy, onClick = { deleting = true }) { Text("Delete summary") }
     HorizontalDivider()
     Text("Saved facts", style = MaterialTheme.typography.titleMedium)
-    Text("Each fact can be pinned, limited to one project and persona, left out of prompts, edited, or deleted. Blank scopes mean every regular on-device chat can use it. Up to $FACT_CAP facts stay on this phone.")
+    Text("Relevant, pinned and explicitly scoped facts can be used in local prompts. Facts can be limited to one project and persona, edited or deleted. Blank scopes apply to all regular on-device chats.")
+    if (expired > 0) TextButton(enabled = !vm.busy, onClick = { removingExpired = true }) { Text("Remove expired facts ($expired)") }
     if (saved.facts.isNotEmpty()) {
         OutlinedTextField(query, { query = it.take(80) }, Modifier.fillMaxWidth(),
             shape = fieldShape(), label = { Text("Search facts") }, singleLine = true)
@@ -105,6 +110,12 @@ internal fun PersonalContext(vm: AuviaModel, go: (Place) -> Unit) {
                 Text(item.source.label + if (item.savedAt > 0) " · " + expiryLabel(item.savedAt) else "", style = MaterialTheme.typography.labelMedium)
                 if (item.expiresAt > 0) Text(if (item.isExpired()) "Expired · retained until deleted" else "Expires " + expiryLabel(item.expiresAt),
                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                val competing = conflicts[item.id].orEmpty().filterNot { it.isExpired() }
+                if (competing.isNotEmpty() && !item.isExpired()) {
+                    Text("Possible conflict · excluded from new prompts until reviewed", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error)
+                    TextButton(enabled = !vm.busy, onClick = { resolving = item to competing }) { Text("Review this fact") }
+                }
                 if (editing == item.id) {
                     OutlinedTextField(fact, { if (it.length <= 280) fact = it }, Modifier.fillMaxWidth(), shape = fieldShape(),
                         label = { Text("Fact") }, singleLine = true)
@@ -285,6 +296,33 @@ internal fun PersonalContext(vm: AuviaModel, go: (Place) -> Unit) {
     ToolLine(Place.CONNECTORS) { go(Place.CONNECTORS) }
     ToolLine(Place.GITHUB) { go(Place.GITHUB) }
     ToolLine(Place.NOTES) { go(Place.NOTES) }
+    if (removingExpired) ActionSheet(scrollBody = true, onDismissRequest = { removingExpired = false }, title = { Text("Remove expired facts?") },
+        text = { Text("Permanently remove expired facts from saved memory. Other facts, the summary, current conversations and exported copies are not changed.") },
+        confirmButton = { TextButton(enabled = !vm.busy, onClick = {
+            vm.update(vm.state.removeExpiredMemory())
+            if (editing.isNotBlank() && vm.state.facts.none { it.id == editing }) { editing = ""; fact = ""; project = ""; factPersona = ""; expiryDays = 0; expiryChanged = false }
+            removingExpired = false
+        }) { Text("Remove expired") } }, dismissButton = { TextButton(onClick = { removingExpired = false }) { Text("Cancel") } })
+    resolving?.let { (kept, competing) ->
+        ActionSheet(scrollBody = true, onDismissRequest = { resolving = null }, title = { Text("Review possible conflict") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Keep active", style = MaterialTheme.typography.labelMedium)
+                    Text(kept.text)
+                    Text("Disable these competing facts", style = MaterialTheme.typography.labelMedium)
+                    competing.forEach { Text(it.text) }
+                    Text("Disabled facts stay in your memory list, where you can edit or re-enable them. Nothing is deleted or sent.")
+                }
+            }, confirmButton = { TextButton(enabled = !vm.busy, onClick = {
+                runCatching {
+                    val current = vm.state
+                    require(current.facts.firstOrNull { it.id == kept.id } == kept &&
+                        competing.all { old -> current.facts.firstOrNull { it.id == old.id } == old })
+                    current.resolveMemoryConflict(kept.id, competing.map { it.id }.toSet())
+                }.onSuccess { vm.update(it) }.onFailure { vm.notice = "Memory changed. Review the current facts again." }
+                resolving = null
+            }) { Text("Keep this fact") } }, dismissButton = { TextButton(onClick = { resolving = null }) { Text("Cancel") } })
+    }
     if (deleting) ActionSheet(scrollBody = true, onDismissRequest = { deleting = false }, title = { Text("Delete saved summary?") },
         text = { Text(if (saved.facts.isEmpty()) "Memory will switch off. Earlier answers and exported copies stay unchanged."
             else "The summary is removed. Saved facts stay until you delete them.") },
