@@ -106,7 +106,10 @@ private fun WorkspaceScreen(vm: AuviaModel, requested: Place?, action: String, c
     var library by rememberSaveable { mutableStateOf(false) }
     if (vm.loaded && !vm.introduced) {
         // Keep Home out of the accessibility tree and defer incoming intents until setup finishes.
-        AuviaTheme(state) { FirstRun(vm) }
+        AuviaTheme(state) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface) { FirstRun(vm) }
+        }
         return
     }
     LaunchedEffect(vm.loaded, requested, action, chatId, bubbleDraft) {

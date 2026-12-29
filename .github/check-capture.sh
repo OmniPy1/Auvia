@@ -36,7 +36,7 @@ def back():
 shot("welcome")
 for index in range(5):
     tap("Continue")
-    if index == 2: shot("setup-voice")
+    shot(["setup-look", "setup-dock", "setup-voice", "setup-stay", "setup-begin"][index])
 tap("Open Auvia")
 time.sleep(3)
 tap("Give me ideas")

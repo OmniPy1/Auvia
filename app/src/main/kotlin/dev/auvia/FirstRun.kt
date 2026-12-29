@@ -176,6 +176,7 @@ internal fun FirstRun(vm: AuviaModel) {
                     }
                 }
             }
+            Spacer(Modifier.height(10.dp))
             val last = pager.currentPage == pager.pageCount - 1
             val label = if (last) "Open Auvia" else "Continue"
             Button(
@@ -329,7 +330,8 @@ private fun WelcomeStep() {
                     alpha = bloom.value
                     translationY = (1f - bloom.value) * 18.dp.toPx()
                 }.semantics { heading() },
-                fontFamily = FontFamily.Serif,
+                fontFamily = FontFamily.SansSerif,
+                color = MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.displaySmall
             )
             Text(
@@ -339,9 +341,9 @@ private fun WelcomeStep() {
                 style = MaterialTheme.typography.bodyLarge
             )
             Spacer(Modifier.height(2.dp))
-            Capability(Icons.Rounded.Bookmarks, "Notes and files", "Search, edit and keep documents on this device. Nothing is uploaded for you.")
-            Capability(Icons.Rounded.Mic, "Voice on this phone", "Listen and speak with the visuals and voices you choose next. Playback stays here.")
-            Capability(Icons.Rounded.AutoAwesome, "Tools when you ask", "Connectors, labs and workflows stay off until you open them. Each one can be changed later.")
+            Capability(Icons.Rounded.Bookmarks, "Notes and files", "Search and edit files on your device.")
+            Capability(Icons.Rounded.Mic, "Voice on this phone", "Choose a voice and see live captions.")
+            Capability(Icons.Rounded.AutoAwesome, "Tools when you ask", "Choose which connectors and tools to use.")
         }
     }
 }
@@ -505,46 +507,55 @@ private fun VoiceStep(vm: AuviaModel) {
     val voice = vm.state.voice
     val colors = MaterialTheme.colorScheme
     fun edit(next: VoicePrefs) = vm.update(vm.state.copy(voice = next))
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        StepTitle("How Auvia sounds", "The glow, captions and spoken replies are saved with your other voice settings.")
-        Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
-            if (voice.showVisual) VoiceGraphic(voice, VoicePhase.PREVIEW, height = 108.dp)
-            else Text("Visual is off", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-        }
-        Text("Look", style = MaterialTheme.typography.titleSmall)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            VoiceLook.entries.forEach { look ->
-                val selected = voice.look == look
-                Surface(
-                    Modifier.softChoice(selected, Role.RadioButton) { edit(voice.copy(look = look)) },
-                    shape = RoundedCornerShape(50),
-                    color = if (selected) colors.primaryContainer else colors.surfaceContainerLow,
-                    border = BorderStroke(1.dp, if (selected) colors.primary else colors.outlineVariant.copy(alpha = .45f))
-                ) {
-                    Text(
-                        look.title,
-                        Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        color = if (selected) colors.primary else colors.onSurface,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
-                    )
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val compact = maxHeight < 520.dp || maxWidth < 300.dp
+        val waveform = if (compact) 62.dp else 108.dp
+        val scroll = rememberScrollState()
+        Column(
+            Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp)
+        ) {
+            StepTitle("How Auvia sounds", "Choose the animation, captions and spoken replies.", compact)
+            Box(Modifier.fillMaxWidth().height(waveform), contentAlignment = Alignment.Center) {
+                if (voice.showVisual) VoiceGraphic(voice, VoicePhase.PREVIEW, height = waveform)
+                else Text("Visual is off", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            }
+            Text("Look", style = MaterialTheme.typography.titleSmall)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                VoiceLook.entries.forEach { look ->
+                    val selected = voice.look == look
+                    Surface(
+                        Modifier.softChoice(selected, Role.RadioButton) { edit(voice.copy(look = look)) },
+                        shape = RoundedCornerShape(50),
+                        color = if (selected) colors.primaryContainer else colors.surfaceContainerLow,
+                        border = BorderStroke(1.dp, if (selected) colors.primary else colors.outlineVariant.copy(alpha = .45f))
+                    ) {
+                        Text(
+                            look.title,
+                            Modifier.heightIn(min = 40.dp).padding(horizontal = 10.dp, vertical = 10.dp),
+                            color = if (selected) colors.primary else colors.onSurface,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                        )
+                    }
                 }
             }
+            ToggleCard("Ask by voice", "Send questions right away. Searches may open Google. Charges may apply.", voice.voiceAutoSend) {
+                edit(voice.copy(voiceAutoSend = it))
+            }
+            ToggleCard("Animated visual", "Show motion while Auvia speaks.", voice.showVisual) {
+                edit(voice.copy(showVisual = it))
+            }
+            ToggleCard("Read replies aloud", "Regular answers can play through the selected voice.", voice.readReplies) {
+                edit(voice.copy(readReplies = it))
+            }
+            ToggleCard("Live captions", "Show the words while you speak and while Auvia answers.", voice.liveTranscript) {
+                edit(voice.copy(liveTranscript = it))
+            }
         }
-        ToggleCard("Animated visual", "The visual moves while Auvia speaks. Turn this off for a quiet screen.", voice.showVisual) {
-            edit(voice.copy(showVisual = it))
-        }
-        ToggleCard("Ask by voice", "Send finished questions to your model or a live lookup. Web searches may open Google in your browser. Charges may apply.", voice.voiceAutoSend) {
-            edit(voice.copy(voiceAutoSend = it))
-        }
-        ToggleCard("Read replies aloud", "Regular answers can play through the selected voice.", voice.readReplies) {
-            edit(voice.copy(readReplies = it))
-        }
-        ToggleCard("Live captions", "Show the words while you speak and while Auvia answers.", voice.liveTranscript) {
-            edit(voice.copy(liveTranscript = it))
+        if (scroll.canScrollForward) {
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(18.dp).background(
+                Brush.verticalGradient(listOf(Color.Transparent, colors.surface))))
         }
     }
 }
@@ -594,7 +605,8 @@ private fun BeginStep(vm: AuviaModel) {
             "Opens on" to dock.start.title + if (dock.labels) " · names on" else " · icons only",
             "Voice" to voice.look.title + if (voice.showVisual) " · visual on" else " · visual off",
             "Models" to if (vm.localOnly) "On this phone" else "Online when you choose",
-            "Paid models" to if (vm.state.freeOnly) "Blocked" else "Reviewed before each send"
+            "Voice send" to if (voice.voiceAutoSend) "Send automatically" else "Review online",
+            "Paid models" to if (vm.state.freeOnly) "Blocked" else "Charges may apply"
         )
         Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
             Column(Modifier.padding(vertical = 2.dp)) {
@@ -627,7 +639,8 @@ private fun Capability(icon: ImageVector, title: String, detail: String) {
     Surface(
         Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = .94f)
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
@@ -645,7 +658,8 @@ private fun StepTitle(title: String, detail: String, compact: Boolean = false) {
         Text(
             title,
             Modifier.semantics { heading() },
-            fontFamily = FontFamily.Serif,
+            fontFamily = FontFamily.SansSerif,
+            color = MaterialTheme.colorScheme.onSurface,
             style = if (compact) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium
         )
         Text(
@@ -818,7 +832,7 @@ private fun Arrival(
                                 ) {
                                     Text(
                                         greeting,
-                                        fontFamily = FontFamily.Serif,
+                                        fontFamily = FontFamily.SansSerif,
                                         style = MaterialTheme.typography.headlineSmall,
                                         textAlign = TextAlign.Center
                                     )
@@ -842,7 +856,7 @@ private fun Arrival(
                                 ) {
                                     Text(
                                         "Welcome",
-                                        fontFamily = FontFamily.Serif,
+                                        fontFamily = FontFamily.SansSerif,
                                         style = MaterialTheme.typography.displaySmall,
                                         textAlign = TextAlign.Center
                                     )
