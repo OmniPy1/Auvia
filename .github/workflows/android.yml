@@ -103,6 +103,10 @@ jobs:
               failures = [c.get("name") for c in cases if c.find("failure") is not None or c.find("error") is not None]
               skipped = sum(c.find("skipped") is not None for c in cases)
               print(f"Suite {root} cases={len(cases)} failures={failures} skipped={skipped}")
+              for case in cases:
+                  for failure in case.findall("failure") + case.findall("error"):
+                      trace = (failure.text or "").splitlines()
+                      print(case.get("name"), trace[:2], [l for l in trace if "dev.auvia." in l][:4])
               ok = ok and bool(cases) and not failures and not skipped
           if not ok:
               raise SystemExit("Incomplete test evidence")

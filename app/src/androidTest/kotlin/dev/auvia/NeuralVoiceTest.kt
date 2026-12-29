@@ -34,10 +34,10 @@ class NeuralVoiceTest {
                     var samples = 0
                     NeuralVoice.speak(app, "Good morning, how are you?", style, 100) { pcm ->
                         assertTrue(pcm.all { it.isFinite() && abs(it) <= 1f })
-                        assertTrue(pcm.count { abs(it) > 0.01f } > 1000)
+                        assertTrue("Silence in $style, ${pcm.size} samples", pcm.count { abs(it) > 0.01f } > 1000)
                         samples += pcm.size
                     }
-                    assertTrue(samples in 11025..441000)
+                    assertTrue("Duration for $style: $samples samples", samples in 11025..441000)
                     println("Neural voice $style emitted $samples samples")
                 }
                 lateinit var voice: VoiceController
@@ -50,16 +50,27 @@ class NeuralVoiceTest {
                     voice.read("Take a deep breath. Let's make a plan together.", VoicePrefs(voiceName = "supertonic:F1"))
                     voice.completedPlaybacks
                 }
-                ui.waitUntil(60000) { voice.canPause || !voice.running }
-                ui.runOnIdle {
-                    assertTrue(voice.status, voice.speaking)
+                // Observe and pause on the same main-thread turn. Waiting for Compose
+                // idleness here can outlast playback while the live meter is repainting.
+                ui.waitUntil(60000) {
+                    ui.runOnUiThread {
+                        if (voice.canPause) {
+                            assertTrue("Expected speech: ${voice.status}", voice.speaking)
+                            voice.togglePause()
+                            true
+                        } else {
+                            assertTrue("Ended before pause: ${voice.status}", voice.running)
+                            false
+                        }
+                    }
+                }
+                ui.runOnUiThread {
+                    assertTrue("Pause: ${voice.status}", voice.paused)
                     voice.togglePause()
-                    assertTrue(voice.paused)
-                    voice.togglePause()
-                    assertTrue(voice.speaking)
+                    assertTrue("Resume: ${voice.status}", voice.speaking)
                 }
                 ui.waitUntil(60000) { !voice.running }
-                ui.runOnIdle { assertTrue(voice.status, voice.completedPlaybacks == plays + 1) }
+                ui.runOnIdle { assertTrue("Completion: ${voice.status}", voice.completedPlaybacks == plays + 1) }
             } finally {
                 NeuralVoice.remove(app)
             }
@@ -74,10 +85,10 @@ class NeuralVoiceTest {
                     var buffers = 0
                     NeuralVoice.speak(app, "Hello, this is Auvia. How can I help today?", style, 100, studio) { pcm ->
                         assertTrue(pcm.all { it.isFinite() && abs(it) <= 1f })
-                        assertTrue(pcm.count { abs(it) > .01f } > 1000)
+                        assertTrue("Silence in $style, ${pcm.size} samples", pcm.count { abs(it) > .01f } > 1000)
                         buffers++
                     }
-                    assertTrue(buffers == 1)
+                    assertTrue("Studio $style: $buffers buffers", buffers == 1)
                 }
             } finally {
                 NeuralVoice.remove(app, studio)

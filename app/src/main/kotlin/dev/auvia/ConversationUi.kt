@@ -15,6 +15,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -151,7 +152,20 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
                     ComposerMenu(menu, { menu = false }) {
                         var tab by rememberSaveable { mutableIntStateOf(0) }
                         SheetHeader({ menu = false }, "Close attachments") { Text("Add to chat") }
-                        SectionTabs(listOf("Files", "Tools"), tab) { tab = it }
+                        // DropdownMenu queries intrinsic width. The adaptive SectionTabs
+                        // uses BoxWithConstraints, which cannot answer intrinsic queries.
+                        Row(Modifier.fillMaxWidth().selectableGroup().padding(horizontal = 12.dp)) {
+                            listOf("Files", "Tools").forEachIndexed { index, label ->
+                                val active = tab == index
+                                Box(Modifier.weight(1f).heightIn(min = 48.dp)
+                                    .softChoice(active, androidx.compose.ui.semantics.Role.Tab) { tab = index },
+                                    contentAlignment = Alignment.Center) {
+                                    Text(label, style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (active) colors.primary else colors.onSurfaceVariant)
+                                }
+                            }
+                        }
                         key(tab) {
                             Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp).enterPage(tab)) {
                                 if (tab == 0) {
