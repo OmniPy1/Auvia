@@ -26,7 +26,7 @@ internal data class WorkspacePack(
 ) {
     init {
         require(summary.length <= 1500)
-        require(facts.size <= 24 && facts.map { it.id }.distinct().size == facts.size)
+        require(facts.size <= FACT_CAP && facts.map { it.id }.distinct().size == facts.size)
         require(briefs.size <= 80 && briefs.all { (key, value) -> validProjectName(key) && value.length <= 2000 })
         require(recipes.size <= 24)
         require(!useSummary || summary.isNotBlank() || facts.any { it.enabled })
@@ -51,7 +51,7 @@ internal data class WorkspacePack(
         val mergedBriefs = (current.projectBriefs + briefs.filterKeys { it !in current.projectBriefs })
             .filterKeys { it in folders }
         val mergedFacts = current.facts + facts.filter { incoming -> current.facts.none { it.id == incoming.id || it.sameScopedFact(incoming) } }
-        require(mergedFacts.size <= 80)
+        require(mergedFacts.size <= FACT_CAP)
         val mergedRecipes = (current.recipes + recipes.filter { incoming ->
             current.recipes.none { it.name == incoming.name }
         }).distinctBy { it.name }
@@ -145,7 +145,7 @@ internal fun Workspace.toPack(transfer: Transfer) = WorkspacePack(
     transfer = transfer,
     summary = summary,
     useSummary = useSummary && (summary.isNotBlank() || facts.any { it.enabled }),
-    facts = facts.distinctBy { it.id }.take(24),
+    facts = facts.distinctBy { it.id },
     briefs = projectBriefs.filter { (key, value) -> validProjectName(key) && value.length <= 2000 }.entries
         .take(80).associate { it.key to it.value },
     recipes = recipes.distinctBy { it.name }.take(24),
@@ -183,7 +183,8 @@ internal object PackBackup {
             out.writeInt(raw.size)
             out.write(raw)
         }
-        val version = if (data.facts.any { it.project.isNotBlank() || it.pinned || it.persona.isNotBlank() }) 3
+        val version = if (data.facts.size > 24 || data.facts.any { it.source != MemorySource.LEGACY || it.savedAt != 0L || it.expiresAt != 0L }) 4
+            else if (data.facts.any { it.project.isNotBlank() || it.pinned || it.persona.isNotBlank() }) 3
             else if (data.look.isBlank()) 1 else 2
         out.writeInt(version)
         out.writeInt(data.transfer.chats.size)
@@ -202,10 +203,15 @@ internal object PackBackup {
             field(it.id, 40)
             field(it.text, 280)
             out.writeBoolean(it.enabled)
-            if (version == 3) {
+            if (version >= 3) {
                 field(it.project, 50)
                 out.writeBoolean(it.pinned)
                 field(it.persona, 40)
+            }
+            if (version >= 4) {
+                field(it.source.name, 32)
+                out.writeLong(it.savedAt)
+                out.writeLong(it.expiresAt)
             }
         }
         field(data.summary, 1500)
@@ -214,7 +220,7 @@ internal object PackBackup {
         data.briefs.forEach { (key, value) -> field(key, 50); field(value, 2000) }
         out.writeInt(data.recipes.size)
         data.recipes.forEach { field(it.encode().toString(), 2048) }
-        if (version == 2 || version == 3) field(data.look, 24000)
+        if (version >= 2) field(data.look, 24000)
         val salt = ByteArray(16).also(random::nextBytes)
         val nonce = ByteArray(12).also(random::nextBytes)
         val plain = bytes.toByteArray()
@@ -247,7 +253,7 @@ internal object PackBackup {
                 data.readFully(raw)
                 return raw.decodeToString(throwOnInvalidSequence = true).also { require(it.length <= cap) }
             }
-            val version = number(3).also { require(it in 1..3) }
+            val version = number(4).also { require(it in 1..4) }
             val chats = List(number(200)) {
                 val title = field(90)
                 val folder = field(50)
@@ -256,19 +262,20 @@ internal object PackBackup {
                 Conversation(title = title, folder = folder, draft = draft, turns = turns)
             }
             val notes = List(number(50)) { field(4000) }
-            val facts = List(number(24)) {
+            val facts = List(number(if (version >= 4) FACT_CAP else 24)) {
                 val id = field(40)
                 val text = field(280)
                 val enabled = data.readBoolean()
-                if (version == 3) MemoryFact(id, text, enabled, field(50), data.readBoolean(), field(40))
-                else MemoryFact(id, text, enabled)
+                val base = if (version >= 3) MemoryFact(id, text, enabled, field(50), data.readBoolean(), field(40))
+                    else MemoryFact(id, text, enabled)
+                if (version >= 4) base.copy(source = MemorySource.valueOf(field(32)), savedAt = data.readLong(), expiresAt = data.readLong()) else base
             }
             val summary = field(1500)
             val useSummary = data.readBoolean()
             val briefs = List(number(80)) { field(50) to field(2000) }.toMap()
             require(briefs.size == briefs.keys.size)
             val recipes = List(number(24)) { SkillRecipe.parse(field(2048)) }
-            val look = if (version == 2 || version == 3) field(24000) else ""
+            val look = if (version >= 2) field(24000) else ""
             require(data.read() == -1)
             val pack = WorkspacePack(Transfer(chats, notes), summary, useSummary, facts, briefs, recipes, look)
             require(pack.transfer.size > 0 || pack.hasExtras())

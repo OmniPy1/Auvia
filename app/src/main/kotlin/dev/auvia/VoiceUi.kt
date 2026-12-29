@@ -592,7 +592,7 @@ fun VoiceControls(vm: AuviaModel) {
                 voice.installPackage?.let { pkg ->
                     OutlinedButton(onClick = {
                         voice.stop()
-                        runCatching { installer.launch(Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).setPackage(pkg)) }
+                        runCatching { openOnline { installer.launch(Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).setPackage(pkg)) } }
                             .onFailure { vm.notice = "Open Android speech settings to manage language packs." }
                     }) { Text("Install voice data in Android") }
                 }
@@ -602,9 +602,12 @@ fun VoiceControls(vm: AuviaModel) {
                     var sample by remember { mutableStateOf("Hello, this is Auvia. What would you like to work on today?") }
                     OutlinedTextField(sample, { sample = it.take(320) }, Modifier.fillMaxWidth(), shape = fieldShape(),
                         label = { Text("Voice sample") }, maxLines = 4)
-                    Button(enabled = sample.isNotBlank(), onClick = { voice.preview(sample, output) }) {
+                    Button(enabled = sample.isNotBlank(), onClick = { voice.preview(applyPronunciations(sample, prefs.pronunciations), output) }) {
                         Text("Preview voice")
                     }
+                }
+                PronunciationControls(prefs, voice.previewing, apply = { apply(it) }) { sample ->
+                    voice.preview(sample, output)
                 }
                 if (advanced && voice.previewing) TextButton(onClick = voice::stop) { Text("Stop sample") }
                 TextButton(onClick = { changeOutput(output.copy(voiceName = "", speed = 100, pitch = 100)) }) {
@@ -733,5 +736,37 @@ private fun SpeakerDeck(names: List<String>, selected: Int, sample: VoicePrefs, 
         }) { Text(if (voice.previewing) "Stop" else "Preview") }
         TextButton(enabled = selected != page && !pager.isScrollInProgress,
             onClick = { select(page) }) { Text(if (selected == page) "Selected" else "Use voice") }
+    }
+}
+
+@Composable
+private fun PronunciationControls(prefs: VoicePrefs, playing: Boolean, apply: (VoicePrefs) -> Unit, preview: (String) -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    var term by rememberSaveable { mutableStateOf("") }
+    var sound by rememberSaveable { mutableStateOf("") }
+    val saved = prefs.pronunciations
+    val matching = saved.keys.firstOrNull { it.equals(term.trim(), true) }
+    val valid = validPronunciation(term.trim(), sound.trim()) && (matching != null || saved.size < 32)
+    TextButton(onClick = { open = !open }) { Text(if (open) "Hide pronunciation dictionary" else "Pronunciation dictionary") }
+    if (!open) return
+    Text("Changes only spoken replies. The written answer stays unchanged.", style = MaterialTheme.typography.bodySmall)
+    saved.entries.forEach { (word, pronunciation) ->
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(word, style = MaterialTheme.typography.labelLarge)
+                Text(pronunciation, style = MaterialTheme.typography.bodySmall)
+            }
+            TextButton(onClick = { term = word; sound = pronunciation }) { Text("Edit") }
+            TextButton(onClick = { apply(prefs.copy(pronunciations = saved - word)) }) { Text("Remove") }
+        }
+    }
+    OutlinedTextField(term, { term = it.take(48) }, Modifier.fillMaxWidth(), label = { Text("Word or phrase") }, singleLine = true)
+    OutlinedTextField(sound, { sound = it.take(80) }, Modifier.fillMaxWidth(), label = { Text("Speak as") }, singleLine = true)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(enabled = valid, onClick = {
+            apply(prefs.copy(pronunciations = (saved - (matching ?: term.trim())) + (term.trim() to sound.trim())))
+            term = ""; sound = ""
+        }) { Text("Save") }
+        TextButton(enabled = !playing && sound.isNotBlank(), onClick = { preview(sound.trim()) }) { Text("Preview") }
     }
 }

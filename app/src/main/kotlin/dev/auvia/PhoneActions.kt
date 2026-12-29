@@ -95,6 +95,7 @@ internal data class PhoneDraft(val action: PhoneAction, val body: String, val he
 }
 
 internal fun saveDeviceEvent(context: Context, draft: PhoneDraft): String? {
+    if (networkPolicy.offline) return OFFLINE_NOTICE // Calendar providers may sync remotely.
     if (draft.action != PhoneAction.EVENT || draft.problem != null || draft.beginMillis <= 0) return "Add a time before saving."
     if (context.checkSelfPermission(Manifest.permission.WRITE_CALENDAR) != PackageManager.PERMISSION_GRANTED) {
         return "Calendar access was not allowed."
@@ -304,6 +305,7 @@ internal fun PhoneActions(vm: AuviaModel, start: PhoneDraft? = null, close: () -
                 if (review != fields || thread != vm.chat.id || source != vm.draft || !vm.foreground ||
                     vm.busy || vm.importing || vm.voice.running) return@Button
                 try {
+                    if (fields.action in setOf(PhoneAction.MAP, PhoneAction.SMS, PhoneAction.EMAIL, PhoneAction.EVENT)) networkPolicy.requireOnline()
                     context.startActivity(fields.intent())
                     review = null
                     close()

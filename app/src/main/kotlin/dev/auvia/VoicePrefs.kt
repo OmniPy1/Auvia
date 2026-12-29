@@ -6,7 +6,8 @@ import java.util.Locale
 import java.security.MessageDigest
 
 enum class VoiceLook(val title: String) {
-    RIBBON("Silk"), HALO("Orbit"), BARS("Chimes"), PULSE("Pulse")
+    RIBBON("Silk"), HALO("Orbit"), BARS("Chimes"), PULSE("Pulse"),
+    AURORA("Aurora"), LIQUID("Liquid"), MINIMAL("Minimal"), GLOW("Glow")
 }
 
 // Recognition services use different scales. This only controls a visual, never a recording decision.
@@ -50,10 +51,12 @@ data class VoicePrefs(
     val voiceBrowser: Boolean = true,
     val chatWake: Boolean = false,
     val favoriteSpeakers: List<String> = emptyList(),
-    val recentSpeakers: List<String> = emptyList()
+    val recentSpeakers: List<String> = emptyList(),
+    val pronunciations: Map<String, String> = emptyMap()
 ) {
     init {
         require(speed in 50..200 && pitch in 70..130)
+        require(pronunciations.size <= 32 && pronunciations.all { (key, value) -> validPronunciation(key, value) })
         require(inputTag.isEmpty() || Locale.forLanguageTag(inputTag).language.isNotEmpty())
     }
 
@@ -90,6 +93,7 @@ data class VoicePrefs(
         .put("chatWake", chatWake)
         .put("favoriteSpeakers", JSONArray(favoriteSpeakers))
         .put("recentSpeakers", JSONArray(recentSpeakers))
+        .put("pronunciations", JSONObject(pronunciations))
         .put("byModel", JSONObject().also { map ->
             modelVoices.forEach { (key, v) ->
                 map.put(key, JSONObject().put("voice", v.id).put("speed", v.speed).put("pitch", v.pitch))
@@ -115,7 +119,13 @@ data class VoicePrefs(
             voiceBrowser = json.optBoolean("voiceBrowser", true),
             chatWake = json.opt("chatWake") == true,
             favoriteSpeakers = speakerIds(json.optJSONArray("favoriteSpeakers"), 24),
-            recentSpeakers = speakerIds(json.optJSONArray("recentSpeakers"), 12)
+            recentSpeakers = speakerIds(json.optJSONArray("recentSpeakers"), 12),
+            pronunciations = json.optJSONObject("pronunciations")?.let { objectValue ->
+                objectValue.keys().asSequence().take(32).mapNotNull { key ->
+                    val value = objectValue.opt(key) as? String
+                    if (value != null && validPronunciation(key, value)) key to value else null
+                }.toMap()
+            }.orEmpty()
         )
     }
 }
@@ -164,4 +174,23 @@ internal fun speechParts(text: String, limit: Int): List<String> = buildList {
         add(text.substring(start, end))
         start = end
     }
+}
+
+internal fun validPronunciation(term: String, replacement: String): Boolean =
+    term.length in 1..48 && replacement.length in 1..80 &&
+        term == term.trim() && replacement == replacement.trim() &&
+        term.any { it.isLetterOrDigit() } && replacement.any { it.isLetterOrDigit() } &&
+        term.none { it.isISOControl() } && replacement.none { it.isISOControl() }
+
+internal fun applyPronunciations(text: String, entries: Map<String, String>): String {
+    if (entries.isEmpty() || text.length > 100_000) return text
+    val rules = entries.entries.filter { validPronunciation(it.key, it.value) }.take(32)
+        .sortedByDescending { it.key.length }
+    if (rules.isEmpty()) return text
+    val pattern = Regex("(?<![\\p{L}\\p{N}_])(?:" + rules.joinToString("|") { Regex.escape(it.key) } +
+        ")(?![\\p{L}\\p{N}_])", RegexOption.IGNORE_CASE)
+    val result = pattern.replace(text) { match ->
+        rules.firstOrNull { it.key.equals(match.value, ignoreCase = true) }?.value ?: match.value
+    }
+    return result.takeIf { it.length <= 100_000 } ?: text
 }

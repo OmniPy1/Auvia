@@ -23,7 +23,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
@@ -120,7 +119,7 @@ internal fun signingSha1(context: Context): String = runCatching {
 internal class GoogleSession(context: Context, private val scope: CoroutineScope) {
     private val app = context.applicationContext
     private val vault = SealedRecord(app, "google_grant_v1", "auvia.google.v1")
-    private val http = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+    private val http = networkPolicy.builder().followRedirects(false).followSslRedirects(false)
         .retryOnConnectionFailure(false).callTimeout(20, TimeUnit.SECONDS).build()
     internal var email by mutableStateOf("")
         private set
@@ -157,6 +156,7 @@ internal class GoogleSession(context: Context, private val scope: CoroutineScope
     }
 
     fun accept(token: String?, scopeUris: Collection<String>) {
+        if (networkPolicy.offline) { fail(OFFLINE_NOTICE); return }
         if (token.isNullOrBlank()) {
             fail("Google did not return a token.")
             return
@@ -286,12 +286,14 @@ internal fun rememberGoogleSignIn(session: GoogleSession): () -> Unit {
         session.accept(auth.accessToken, auth.grantedScopes.orEmpty())
     }
     return {
-        if (!session.busy) {
+        if (networkPolicy.offline) session.fail(OFFLINE_NOTICE)
+        else if (!session.busy) {
         session.begin()
         val request = AuthorizationRequest.builder().setRequestedScopes(googleScopes).build()
         Identity.getAuthorizationClient(context).authorize(request)
             .addOnSuccessListener { pending ->
-                if (pending.hasResolution()) {
+                if (networkPolicy.offline) session.fail(OFFLINE_NOTICE)
+                else if (pending.hasResolution()) {
                     val intent = pending.pendingIntent
                     if (intent == null) session.fail("Google did not open the account popup.")
                     else launcher.launch(IntentSenderRequest.Builder(intent).build())

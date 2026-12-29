@@ -47,8 +47,8 @@ private fun PackPanel(vm: AuviaModel, overrideKey: String?, pack: SpeechPack) {
                     else {
                         Text("Download about ${pack.megabytes} MB from Hugging Face. No account or API key. Replies stay on this device for speech. Starts with voice F1.")
                         TextButton(onClick = {
-                            runCatching { uri.openUri(pack.licenseUrl) }
-                                .onFailure { vm.notice = "Could not open the license. Check your browser." }
+                            runCatching { openOnline { uri.openUri(pack.licenseUrl) } }
+                                .onFailure { vm.notice = if (networkPolicy.offline) OFFLINE_NOTICE else "Could not open the license. Check your browser." }
                         }) { Text("Read OpenRAIL-M and Attachment A") }
                         Text("By continuing you agree to these terms, including use restrictions.")
                     }

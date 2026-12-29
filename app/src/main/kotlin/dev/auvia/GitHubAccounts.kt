@@ -15,7 +15,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
-import okhttp3.OkHttpClient
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
@@ -45,7 +44,7 @@ internal fun isFineGrained(value: String) = value.matches(Regex("github_pat_[A-Z
 /** Separate key and DataStore field. Only provider IDs and display names enter Compose state. */
 class GitHubAccounts(app: Application, private val scope: CoroutineScope) {
     private val vault = SealedRecord(app, "gh_v1", "auvia.github.v1")
-    private val http = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+    private val http = networkPolicy.builder().followRedirects(false).followSslRedirects(false)
         .retryOnConnectionFailure(false).callTimeout(30, TimeUnit.SECONDS).build()
     internal var identities by mutableStateOf(emptyList<GitIdentity>())
         private set
@@ -144,8 +143,8 @@ internal fun GitHubControls(vm: AuviaModel) {
     if (!open) return
     Text("Private preview for personal use. Create a short-lived fine-grained token with read-only repository metadata for selected repositories. Never enter it in chat. Auvia contacts GitHub directly and stores the token encrypted on this device.")
     TextButton(onClick = {
-        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/settings/personal-access-tokens"))) }
-            .onFailure { vm.notice = "Open GitHub Settings to create or revoke your fine-grained token." }
+        runCatching { openOnline { context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/settings/personal-access-tokens"))) } }
+            .onFailure { vm.notice = if (networkPolicy.offline) OFFLINE_NOTICE else "Open GitHub Settings to create or revoke your fine-grained token." }
     }) { Text("Manage or revoke on GitHub") }
     Text("Only identity and up to 30 repository names are requested. No model or agent receives them. Removing a local connection does not revoke the token on GitHub.")
     if (service.waiting) LinearProgressIndicator(Modifier.fillMaxWidth())

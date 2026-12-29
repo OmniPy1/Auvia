@@ -107,6 +107,7 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
     }
     val scans = scanActions(vm)
     val anyFile = anyFilePicker(vm)
+    val mediaFile = anyFilePicker(vm, mediaOnly = true)
     val choosePdf = pdfPicker(vm)
     val upload = webFilePicker(vm)
     LaunchedEffect(vm.captureRequest) {
@@ -193,6 +194,7 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
                                         }
                                     }
                                     SheetAction("Any file", Icons.Rounded.AttachFile) { menu = false; anyFile() }
+                                    SheetAction("Audio or video", Icons.Rounded.PlayArrow) { menu = false; mediaFile() }
                                     SheetAction("Scan PDF page", Icons.Rounded.PictureAsPdf) { menu = false; choosePdf() }
                                     if (vm.canAttach) SheetAction("Upload whole file", Icons.Rounded.CloudUpload) { menu = false; upload() }
                                     Text("Review text locally before adding it. Photo descriptions and uploads require separate approval.",

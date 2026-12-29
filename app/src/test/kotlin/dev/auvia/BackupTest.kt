@@ -44,4 +44,13 @@ class BackupTest {
         assertTrue(runCatching { TextBackup.seal(Transfer(emptyList(), listOf("A".repeat(4001))), pass) }.isFailure)
         assertTrue(runCatching { TextBackup.open("Invalid file".byteInputStream(), pass) }.isFailure)
     }
+
+    @Test fun filePickerReadsOnlyABoundedBackup() {
+        val limit = 4 * 1024 * 1024
+        assertEquals(40, boundedBackupBytes(ByteArray(40).inputStream()).size)
+        assertEquals(limit, boundedBackupBytes(ByteArray(limit).inputStream()).size)
+        assertTrue(runCatching { boundedBackupBytes(ByteArray(39).inputStream()) }.isFailure)
+        assertTrue(runCatching { boundedBackupBytes(ByteArray(limit + 1).inputStream()) }.isFailure)
+    }
+
 }

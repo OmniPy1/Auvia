@@ -70,7 +70,7 @@ internal fun AnswerWithSources(turn: Turn?, partial: String = "") {
             links.forEach { link ->
                 Row(Modifier.fillMaxWidth().softTap {
                     failed = runCatching {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addCategory(Intent.CATEGORY_BROWSABLE))
+                        openOnline { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addCategory(Intent.CATEGORY_BROWSABLE)) }
                     }.isFailure
                 }.padding(14.dp)) {
                     Column(Modifier.weight(1f)) {

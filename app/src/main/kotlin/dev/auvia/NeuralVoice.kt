@@ -4,7 +4,6 @@ import android.content.Context
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
@@ -65,7 +64,7 @@ internal object NeuralVoice {
             check(staging.deleteRecursively() && staging.mkdir())
             try {
                 if (staging.usableSpace < (pack.megabytes + 60) * 1_000_000L) throw IOException("Storage low")
-                val client = OkHttpClient.Builder()
+                val client = networkPolicy.builder()
                     .followSslRedirects(false)
                     .readTimeout(45, TimeUnit.SECONDS)
                     .callTimeout(15, TimeUnit.MINUTES)

@@ -46,6 +46,19 @@ internal data class Transfer(val chats: List<Conversation>, val notes: List<Stri
     }
 }
 
+internal fun boundedBackupBytes(input: InputStream): ByteArray {
+    val limit = 4 * 1024 * 1024
+    val bytes = ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    while (true) {
+        val count = input.read(buffer)
+        if (count < 0) break
+        require(count > 0 && count <= limit - bytes.size())
+        bytes.write(buffer, 0, count)
+    }
+    return bytes.toByteArray().also { require(it.size >= 40) }
+}
+
 internal object TextBackup {
     private val magic = "AUVIA-TEXT-1".toByteArray()
     private const val MAX = 4 * 1024 * 1024
@@ -265,7 +278,7 @@ fun BackupControls(vm: AuviaModel) {
                         val incoming = (carried ?: WorkspacePack(chosen)).copy(transfer = chosen)
                         val merged = runCatching { incoming.addTo(vm.state) }.getOrNull()
                         if (merged == null) {
-                            warning = "Workspace limit reached. Select fewer items."
+                            warning = "Nothing was imported. The selected chats, notes, memory or skills would exceed workspace limits."
                             reviewing = false
                         } else {
                             vm.update(merged)
@@ -285,8 +298,7 @@ fun BackupControls(vm: AuviaModel) {
                             if (uri != null) {
                                 val opened = withContext(Dispatchers.IO) {
                                     requireNotNull(resolver.openInputStream(uri)).use { input ->
-                                        val bytes = input.readBytes()
-                                        require(bytes.size in 40..(4 * 1024 * 1024))
+                                        val bytes = boundedBackupBytes(input)
                                         openCopy(bytes, key)
                                     }
                                 }

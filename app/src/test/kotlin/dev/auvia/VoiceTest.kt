@@ -6,6 +6,14 @@ import org.junit.Test
 import java.util.Locale
 
 class VoiceTest {
+    @Test fun pronunciationRulesAreLocalBoundedAndNonRecursive() {
+        val rules = linkedMapOf("Auvia" to "Aw vee uh", "AI" to "A I", "Aw vee uh" to "different")
+        val saved = VoicePrefs(pronunciations = rules)
+        assertEquals(saved, VoicePrefs.decode(saved.encode()))
+        assertEquals("Aw vee uh and A I, not rain or AI2.", applyPronunciations("Auvia and AI, not rain or AI2.", rules))
+        assertEquals("Auvia", applyPronunciations("Auvia", mapOf("Auvia" to "")))
+        assertTrue(runCatching { VoicePrefs(pronunciations = mapOf("word" to "\n")) }.isFailure)
+    }
     @Test fun autoSelectsBestReportedQualityThenLatencyWithinLocale() {
         val options = listOf(Speaker("slow", Locale.US, 500, 400), Speaker("normal", Locale.US, 300, 100),
             Speaker("fast", Locale.US, 500, 100), Speaker("uk", Locale.UK, 300, 100))

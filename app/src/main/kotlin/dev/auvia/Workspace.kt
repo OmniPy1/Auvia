@@ -38,11 +38,11 @@ data class Workspace(
     val autoLocalModel: Boolean = false
 ) {
     val persona get() = personas.firstOrNull { it.name == chosen }
-    fun encode(): String = JSONObject().put("version", 10).put("styles",JSONObject(styles)).put("provider",provider.name).put("dock", dock.encode())
+    fun encode(): String = JSONObject().put("version", 11).put("styles",JSONObject(styles)).put("provider",provider.name).put("dock", dock.encode())
         .put("directModels", JSONObject(directModels)).put("customHost",customHost)
         .put("freeOnly",freeOnly).put("favorites",JSONArray(favorites)).put("briefs",JSONObject(projectBriefs))
         .put("summary",summary).put("useSummary",useSummary)
-        .put("facts", JSONArray().apply { facts.forEach { put(JSONArray(listOf(it.id, it.text, it.enabled, it.project, it.pinned, it.persona))) } })
+        .put("facts", JSONArray().apply { facts.forEach { put(it.memoryRow()) } })
         .put("morningHour", morningHour).put("autoLocalModel", autoLocalModel)
         .put("notePast", JSONArray(notePast))
         .put("chats", JSONArray().apply {
@@ -67,7 +67,7 @@ data class Workspace(
         fun decode(data: String): Workspace {
             val json = JSONObject(data)
             val version = json.getInt("version")
-            require(version in 1..10)
+            require(version in 1..11)
             fun strings(name: String) = json.getJSONArray(name).let { a -> List(a.length()) { a.getString(it) } }
             fun turn(a: JSONArray) = Turn(a.getString(0), a.getString(1), a.getString(2), a.optLong(3), a.optLong(4))
             val common = Workspace(notes = strings("notes"),
@@ -135,11 +135,8 @@ data class Workspace(
                     require(rows.length() <= 80)
                     List(rows.length()) { i ->
                         val row = rows.getJSONArray(i)
-                        require(row.length() == 3 || (version >= 9 && row.length() == 4) || (version >= 10 && row.length() == 6))
-                        MemoryFact(row.getString(0), row.getString(1), row.getBoolean(2),
-                            if (row.length() >= 4) row.getString(3) else "",
-                            pinned = row.length() >= 6 && row.getBoolean(4),
-                            persona = if (row.length() >= 6) row.getString(5) else "")
+                        require(row.length() == 3 || (version >= 9 && row.length() == 4) || (version >= 10 && row.length() == 6) || (version >= 11 && row.length() == 9))
+                        decodeMemoryRow(row)
                     }.also { decoded -> require(decoded.map { it.id }.distinct().size == decoded.size) }
                 },
                 notePast = if (version < 9) emptyList() else json.optJSONArray("notePast")?.let { rows ->

@@ -19,7 +19,7 @@
         <intent><action android:name="android.speech.RecognitionService"/></intent>
         <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
     </queries>
-    <application android:label="${auviaLabel}" android:allowBackup="false"
+    <application android:name=".AuviaApplication" android:label="${auviaLabel}" android:allowBackup="false"
         android:fullBackupContent="false" android:dataExtractionRules="@xml/data_rules"
         android:usesCleartextTraffic="false" android:icon="@mipmap/ic_launcher"
         android:theme="@style/AuviaLaunch">

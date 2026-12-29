@@ -48,6 +48,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         deviceModels.status = ""
     }
     internal fun installDevice(item: DownloadModel?, file: android.net.Uri?) {
+        if (item != null && networkPolicy.offline) { notice = OFFLINE_NOTICE; return }
         if (busy || listing || !localOnly || importing) return
         deviceModels.install(item, file) { id ->
             if (localOnly && !busy && !listing && !importing) {
@@ -272,13 +273,14 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { ForecastBoard.stop(getApplication()) }
+            runCatching { ForecastBoard.retireLegacy(getApplication()) }
             runCatching { scans.removeAbandoned() }
             runCatching { getApplication<Application>().deleteFile("auvia-last.txt") }
         }
         viewModelScope.launch {
             try {
                 state = store.load()
+                if (networkPolicy.offline && !state.localOnly) state = state.copy(localOnly = true)
                 runCatching { deviceModels.scan() }
                 origin = state.provider.fixedOrigin.ifEmpty { state.origin }
                 model = state.model
@@ -315,6 +317,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     var probing by mutableStateOf(false)
         private set
     fun checkDevice(download: Boolean) {
+        if (download && networkPolicy.offline) { notice = OFFLINE_NOTICE; return }
         if (probing || busy) return
         probing = true
         availability = if (download) "Requesting model download…" else "Checking…"
@@ -336,7 +339,8 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         if (!loaded) return
         saveDraft?.cancel()
         val current = snapshot.chats.map { it.folder }.toSet()
-        state = snapshot.copy(projectBriefs = snapshot.projectBriefs.filterKeys { it in current })
+        state = snapshot.copy(localOnly = snapshot.localOnly || networkPolicy.offline,
+            projectBriefs = snapshot.projectBriefs.filterKeys { it in current })
         storage = "Saving locally…"
         saves.trySend(state)
         runCatching { writeBrief(getApplication(), state) }
@@ -346,7 +350,20 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         if (saveDraft?.isActive == true) update(state)
     }
 
+    internal fun enforceOfflineMode() {
+        if (!networkPolicy.offline) return
+        stop()
+        voice.cancelPack()
+        deviceModels.cancel()
+        dismiss()
+        requestPicture = false
+        attachment = null
+        if (loaded && !state.localOnly) update(state.copy(localOnly = true))
+        notice = OFFLINE_NOTICE
+    }
+
     fun setLocal(on: Boolean) {
+        if (!on && networkPolicy.offline) { notice = OFFLINE_NOTICE; return }
         if (!loaded || busy || listing || keyBusy || importing || pictureBusy) return
         dismiss()
         if (on) attachment = null
@@ -767,6 +784,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
 
     // A typed search may enter here only from the nearby review sheet with a position already approved.
     private fun startLookup(query: VoiceQuery, approved: WeatherPlace? = null, spoken: Boolean = true) {
+        if (networkPolicy.offline) { notice = OFFLINE_NOTICE; return }
         if (!foreground || query.text != draft || busy || attachment != null) return
         if (approved == null && (!spoken || !canAutoSendVoice(state.voice.voiceAutoSend, query.text) || temporary)) return
         if (approved != null && query.nearby == null) return
@@ -790,7 +808,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                 .addCategory(android.content.Intent.CATEGORY_BROWSABLE)
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
             val thread = chat.id
-            runCatching { getApplication<Application>().startActivity(intent) }
+            runCatching { openOnline { getApplication<Application>().startActivity(intent) } }
                 .onSuccess {
                     if (chat.id == thread && draft == query.text) draft = ""
                     notice = "Search opened in your browser."
@@ -916,6 +934,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                 return
             }
             imagePrompt(draft)?.let { prompt ->
+                if (networkPolicy.offline) { notice = OFFLINE_NOTICE; return }
                 dismiss()
                 stopVoice()
                 if (pictureBusy) {
@@ -946,6 +965,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
             val score = if (weather == null && wiki == null && !news && hours == null) scoreQuery(draft) ?: scoreQuery(asked) else null
             val area = nearbyKind(draft)
             if (weather != null || score != null || wiki != null || news || hours != null || area != null || isWebLookup(draft)) {
+                if (networkPolicy.offline) { notice = OFFLINE_NOTICE; return }
                 dismiss()
                 stopVoice()
                 if (automatic) {
@@ -961,6 +981,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                 return
             }
         }
+        if (!localOnly && networkPolicy.offline) { notice = OFFLINE_NOTICE; return }
         if (!localOnly && state.provider.direct && (!hasKey || model.isBlank() || keyBusy)) {
             notice = "Open Online models to save your provider key and choose a model."
             return
@@ -998,7 +1019,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         for (line in lines) {
             if (next.facts.size >= FACT_CAP) break
             if (next.hasMemory(line, project, persona)) continue
-            next = runCatching { next.withFact(line, project = project, persona = persona) }.getOrDefault(next)
+            next = runCatching { next.withFact(line, project = project, persona = persona, source = MemorySource.CHAT) }.getOrDefault(next)
         }
         pendingFacts = emptyList()
         if (next.facts.size == state.facts.size) {
@@ -1221,7 +1242,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         notice = if (localOnly) "Stopped. Your draft is preserved." else "Stopped waiting. The server may still finish."
         record("Stopped locally")
     }
-    fun read(text: String) = voice.read(spokenText(text), effectiveVoice())
+    fun read(text: String) = voice.read(applyPronunciations(spokenText(text), state.voice.pronunciations), effectiveVoice())
     fun stopVoice() = voice.stop()
     override fun onCleared() {
         scans.discard()

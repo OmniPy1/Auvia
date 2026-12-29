@@ -30,7 +30,6 @@ import android.content.Intent
 import java.io.File
 import java.util.concurrent.TimeUnit
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
@@ -62,7 +61,7 @@ internal fun imagePng(raw: String): ByteArray {
     return bytes
 }
 
-private val pictureClient = OkHttpClient.Builder()
+private val pictureClient = networkPolicy.builder()
     .callTimeout(90, TimeUnit.SECONDS)
     .retryOnConnectionFailure(false)
     .addNetworkInterceptor { chain ->

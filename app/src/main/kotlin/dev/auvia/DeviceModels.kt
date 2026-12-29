@@ -9,7 +9,6 @@ import java.io.*
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
-import okhttp3.OkHttpClient
 
 internal data class DownloadModel(val name: String, val about: String, val mb: Int, val repo: String,
     val filename: String, val digest: String, val dolphin: Boolean = false) {
@@ -78,7 +77,7 @@ internal class DeviceModels(private val app: Context, private val scope: Corouti
         private set
     private var work: Job? = null
     private val folder = File(app.noBackupFilesDir, "weights")
-    private val client by lazy { OkHttpClient.Builder().followSslRedirects(false)
+    private val client by lazy { networkPolicy.builder().followSslRedirects(false)
         .readTimeout(45, TimeUnit.SECONDS).retryOnConnectionFailure(false).build() }
     @Volatile private var transfer: okhttp3.Call? = null
 

@@ -26,7 +26,7 @@ import java.util.concurrent.atomic.AtomicReference
 data class EngineTiming(val firstTextMs: Long, val totalMs: Long)
 
 class Engines(private val app: android.content.Context) {
-    private val http = OkHttpClient.Builder()
+    private val http = networkPolicy.builder()
         .followRedirects(false).followSslRedirects(false)
         .retryOnConnectionFailure(false)
         // Guard protocol-level follow-ups, including Retry-After: 0, as well as transport retries.
@@ -57,6 +57,7 @@ class Engines(private val app: android.content.Context) {
     }
 
     suspend fun install() {
+        networkPolicy.requireOnline()
         check(nano.checkStatus() == FeatureStatus.DOWNLOADABLE)
         nano.download().collect { }
     }

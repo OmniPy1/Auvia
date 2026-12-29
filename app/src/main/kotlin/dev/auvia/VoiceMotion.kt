@@ -49,11 +49,7 @@ internal fun VoiceGraphic(
 ) {
     if (!prefs.showVisual) return
     val still = LocalStyle.current.reduceMotion
-    val cycle = when (phase) {
-        VoicePhase.LISTEN -> 2700
-        VoicePhase.THINK -> 3900
-        VoicePhase.SPEAK, VoicePhase.PREVIEW -> 195000 / prefs.speed
-    }.coerceAtLeast(900)
+    val cycle = 3000
     val pulse = remember { Animatable(0f) }
     val strength = animateFloatAsState(if (still) 0f else level,
         animationSpec = if (still) snap() else tween(100), label = "Voice intensity")
@@ -96,6 +92,38 @@ internal fun VoiceGraphic(
             return@Canvas
         }
         when (prefs.look) {
+            VoiceLook.AURORA, VoiceLook.LIQUID, VoiceLook.MINIMAL -> {
+                val layers = when (prefs.look) {
+                    VoiceLook.AURORA -> 5
+                    VoiceLook.LIQUID -> 3
+                    else -> 1
+                }
+                repeat(layers) { layer ->
+                    line.reset()
+                    val count = if (expanded) 120 else 64
+                    for (i in 0..count) {
+                        val x = i.toFloat() / count
+                        val envelope = .08f + .92f * sin(x * turn / 2f)
+                        val wave = when (prefs.look) {
+                            VoiceLook.AURORA -> sin(x * turn * 1.4f - t + layer * .5f) * .64f +
+                                cos(x * turn * 2.6f + t * .5f) * .36f
+                            VoiceLook.LIQUID -> sin(x * turn * 1.1f + t + layer * .55f) * .8f +
+                                sin(x * turn * 3f - t) * .2f
+                            else -> sin(x * turn * 3f - t)
+                        }
+                        val amplitude = if (prefs.look == VoiceLook.MINIMAL) .18f else .32f
+                        val px = left + width * x
+                        val py = center.y + size.height * power * amplitude * envelope * wave
+                        if (i == 0) line.moveTo(px, py) else line.lineTo(px, py)
+                    }
+                    if (prefs.look == VoiceLook.AURORA) drawPath(line, ink, alpha = .10f,
+                        style = Stroke(width = 11.dp.toPx(), cap = StrokeCap.Round))
+                    drawPath(line, ink, alpha = if (layers == 1) 1f else .3f + .15f * layer,
+                        style = Stroke(width = (if (prefs.look == VoiceLook.LIQUID) 4f else 1.8f).dp.toPx(),
+                            cap = StrokeCap.Round))
+                }
+            }
+            VoiceLook.GLOW -> voiceOrb(t, power, colors.primary, colors.secondary)
             VoiceLook.PULSE -> {
                 val unit = minOf(width / 8f, size.height / 6f)
                 repeat(5) { i ->

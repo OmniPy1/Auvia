@@ -25,7 +25,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import java.io.File
@@ -92,7 +91,7 @@ class UpdateReceiver : BroadcastReceiver() {
 }
 
 private const val UPDATE_LIMIT = 180L * 1024 * 1024
-private fun updateClient() = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+private fun updateClient() = networkPolicy.builder().followRedirects(false).followSslRedirects(false)
     .retryOnConnectionFailure(false).callTimeout(90, TimeUnit.SECONDS).build()
 
 internal fun readIdentity(context: Context, archive: String? = null): InstallIdentity? {

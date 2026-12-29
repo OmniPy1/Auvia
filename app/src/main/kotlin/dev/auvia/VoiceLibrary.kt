@@ -166,8 +166,8 @@ internal fun AdditionalSpeechEngines(vm: AuviaModel) {
             if (expanded) {
                 Text("HayaiTTS includes Kokoro, Pocket TTS, Piper and other local models. These engines are not bundled with Auvia. Choose and install a voice in the separate app, then set its Android text-to-speech engine and refresh Auvia's voice library. Auvia only offers Android voices reported as installed and offline; external engine privacy depends on that app.")
                 OutlinedButton(onClick = {
-                    runCatching { uri.openUri("https://github.com/HayaiApp/HayaiTTS/releases") }
-                        .onFailure { vm.notice = "Could not open the project page." }
+                    runCatching { openOnline { uri.openUri("https://github.com/HayaiApp/HayaiTTS/releases") } }
+                        .onFailure { vm.notice = if (networkPolicy.offline) OFFLINE_NOTICE else "Could not open the project page." }
                 }) { Text("Open official engine releases") }
                 OutlinedButton(onClick = {
                     runCatching { context.startActivity(Intent("com.android.settings.TTS_SETTINGS")) }

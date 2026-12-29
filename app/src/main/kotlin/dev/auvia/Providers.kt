@@ -181,7 +181,7 @@ private fun ProviderKey(vm: AuviaModel, route: Route, host: String, enabled: Boo
         }) { Text("Save key on phone") }
         keyPages[route]?.let { url ->
             TextButton(enabled = enabled, onClick = {
-                runCatching { links.openUri(url) }.onFailure { vm.notice = "Could not open the provider’s site." }
+                runCatching { openOnline { links.openUri(url) } }.onFailure { vm.notice = if (networkPolicy.offline) OFFLINE_NOTICE else "Could not open the provider’s site." }
             }) { Text("Open " + route.label + " key page in browser") }
         }
     }

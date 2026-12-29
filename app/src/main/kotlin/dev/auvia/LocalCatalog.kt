@@ -86,8 +86,8 @@ internal fun LocalCatalog(vm: AuviaModel, chat: () -> Unit) {
                 Text("About " + item.mb + " MB · Q4_K_M · " + item.terms)
                 Text("Downloads from " + item.repo + " on Hugging Face. Use Wi-Fi and keep Auvia open. No chats or keys are sent. Auvia verifies the file and tests it before selecting it.")
                 TextButton(onClick = {
-                    runCatching { handler.openUri("https://huggingface.co/" + item.repo) }
-                        .onFailure { vm.notice = "No browser available." }
+                    runCatching { openOnline { handler.openUri("https://huggingface.co/" + item.repo) } }
+                        .onFailure { vm.notice = if (networkPolicy.offline) OFFLINE_NOTICE else "No browser available." }
                 }) { Text("Model details and terms") }
             } },
             confirmButton = { TextButton(enabled = enabled, onClick = { pending = null; vm.installDevice(item,null) }) { Text("Download and use") } },

@@ -63,10 +63,12 @@ internal fun readPdfRange(
     last: Int,
     progress: (Int) -> Unit = {}
 ): PdfReview = descriptor.use { source ->
+    networkPolicy.requireOnline() // ML Kit OCR may report usage diagnostics.
     PdfRenderer(source).use { pdf ->
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         try {
             reviewPdfRange(pdf.pageCount, first, last) { number ->
+                networkPolicy.requireOnline()
                 progress(number)
                 recognizePdfPage(pdf, number, recognizer)
             }
@@ -79,6 +81,7 @@ internal fun readPdfRange(
 // Preserve the one-page API, including its out-of-range result.
 internal fun readPdfPage(descriptor: ParcelFileDescriptor, number: Int): PdfPageText =
     descriptor.use { source ->
+        networkPolicy.requireOnline()
         PdfRenderer(source).use { pdf ->
             val count = pdf.pageCount
             require(count > 0)
@@ -126,6 +129,7 @@ internal fun pdfPicker(vm: AuviaModel): () -> Unit {
         val draft = remember(result, fileName) { pdfDraft(fileName, result?.pages.orEmpty()) }
         val canInsert = !vm.importing && unchanged() && original?.combine(vm.chat, draft) != null
         fun read() {
+            if (networkPolicy.offline) { message = OFFLINE_NOTICE; return }
             if (!valid || !unchanged() || vm.importing) return
             scope.launch {
                 vm.importing = true
@@ -149,7 +153,7 @@ internal fun pdfPicker(vm: AuviaModel): () -> Unit {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    message = "Couldn’t read this PDF. Try a local, unlocked file with clear Latin text."
+                    message = if (networkPolicy.offline) OFFLINE_NOTICE else "Couldn’t read this PDF. Try a local, unlocked file with clear Latin text."
                 } finally {
                     vm.importing = false
                 }

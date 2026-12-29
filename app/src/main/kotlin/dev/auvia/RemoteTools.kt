@@ -15,7 +15,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 
@@ -36,7 +35,7 @@ private enum class Stage(val method: String, val action: String) {
 }
 
 private val mcpClient by lazy {
-    OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+    networkPolicy.builder().followRedirects(false).followSslRedirects(false)
         .retryOnConnectionFailure(false).callTimeout(35, TimeUnit.SECONDS)
         .addNetworkInterceptor { chain ->
             val once = requireNotNull(chain.request().tag(AtomicBoolean::class.java))

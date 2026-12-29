@@ -40,7 +40,7 @@ class MemoryFactsTest {
             full = full.withFact("Fact $index", "%08x-1111-4111-8111-111111111111".format(index))
         }
         assertEquals(80, full.facts.size)
-        assertEquals(24, full.toPack(Transfer(emptyList(), emptyList())).facts.size)
+        assertEquals(80, full.toPack(Transfer(emptyList(), emptyList())).facts.size)
         assertTrue(runCatching { full.withFact("overflow", "ffffffff-1111-4111-8111-111111111111") }.isFailure)
         val legacy = org.json.JSONObject(Workspace(facts = listOf(MemoryFact(id, "One line"))).encode()).put("version", 8)
         val row = legacy.getJSONArray("facts").getJSONArray(0)
@@ -67,7 +67,7 @@ class MemoryFactsTest {
         val removed = saved.withoutFact(id)
         assertTrue(removed.facts.isEmpty())
         assertEquals("Keep", removed.summary)
-        assertEquals(saved, removed.withFact("One line", id))
+        assertEquals(saved, removed.withFact("One line", id, source = MemorySource.LEGACY, now = 0))
     }
 
     @Test fun retrievalUsesOnlyAppropriateFactsAndRanksRelevantOnes() {
@@ -103,6 +103,35 @@ class MemoryFactsTest {
         assertEquals(listOf(mine.facts.last()), mine.facts.filter { it.matchesMemorySearch("Home tea Alice") })
         assertEquals(2, applyMemoryFile(saved, memoryDocument(other)).facts.size)
         assertTrue(runCatching { mine.replaceFact(mine.facts.last().id, "I prefer tea", "Home", "") }.isFailure)
+    }
+
+
+    @Test fun expirationAndProvenanceSurviveBothFormats() {
+        val now = 1_700_000_000_000L
+        val deadline = memoryDeadline(7, now)
+        val saved = Workspace(useSummary = true).withFact("Likes fresh berries", source = MemorySource.CHAT, now = now, expiresAt = deadline)
+        val item = saved.facts.single()
+        assertEquals(MemorySource.CHAT, item.source)
+        assertEquals(listOf(item), saved.memoryForPrompt(false, "", "berry", deadline - 1))
+        assertTrue(saved.memoryForPrompt(false, "", "berry", deadline).isEmpty())
+        assertTrue(saved.pinFact(item.id, true).briefMemoryLines().isEmpty())
+        assertEquals(saved, Workspace.decode(saved.encode()))
+        assertEquals(saved.facts, applyMemoryFile(Workspace(), memoryDocument(saved)).facts)
+        assertEquals(deadline, saved.replaceFact(item.id, "Likes blueberries", "", "").facts.single().expiresAt)
+        val old = JSONObject(saved.encode()).put("version", 10)
+        val row = old.getJSONArray("facts").getJSONArray(0)
+        while (row.length() > 6) row.remove(row.length() - 1)
+        assertEquals(MemorySource.LEGACY, Workspace.decode(old.toString()).facts.single().source)
+        assertEquals(0L, Workspace.decode(old.toString()).facts.single().expiresAt)
+        val legacyFile = JSONObject(memoryDocument(saved)).put("version", 1).put("facts", old.getJSONArray("facts"))
+        assertEquals(MemorySource.LEGACY, applyMemoryFile(Workspace(), legacyFile.toString()).facts.single().source)
+    }
+
+    @Test fun overlappingImportsNeverSilentlyTruncate() {
+        val full = (1..80).fold(Workspace()) { state, i -> state.withFact("Fact $i") }
+        val incoming = Workspace().withFact("A new distinct fact")
+        assertTrue(runCatching { applyMemoryFile(full, memoryDocument(incoming)) }.isFailure)
+        assertEquals(full, applyMemoryFile(full, memoryDocument(full)))
     }
 
 }

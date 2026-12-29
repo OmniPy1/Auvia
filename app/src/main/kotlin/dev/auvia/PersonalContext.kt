@@ -40,11 +40,13 @@ internal fun PersonalContext(vm: AuviaModel, go: (Place) -> Unit) {
     var onlyPersona by rememberSaveable { mutableStateOf(false) }
     var factPersona by rememberSaveable { mutableStateOf("") }
     var showSelection by rememberSaveable { mutableStateOf(false) }
+    var expiryDays by rememberSaveable { mutableStateOf(0) }
+    var expiryChanged by rememberSaveable { mutableStateOf(false) }
+    fun expiryLabel(value: Long): String = java.time.Instant.ofEpochMilli(value)
+        .atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
     val scopeProject = vm.chat.folder
     val scopePersona = saved.persona?.name.orEmpty()
-    val selected = remember(saved, vm.temporary, scopeProject, vm.draft) {
-        saved.memoryForPrompt(vm.temporary, scopeProject, vm.draft)
-    }
+    val selected = saved.memoryForPrompt(vm.temporary, scopeProject, vm.draft)
     var hourText by rememberSaveable(saved.morningHour) { mutableStateOf(if (saved.morningHour in 0..23) saved.morningHour.toString() else "8") }
     val memoryReady = saved.summary.isNotBlank() || saved.facts.isNotEmpty()
     Text("About you", style = MaterialTheme.typography.titleLarge)
@@ -69,7 +71,7 @@ internal fun PersonalContext(vm: AuviaModel, go: (Place) -> Unit) {
         if (selected.isEmpty()) Text("No saved facts selected.")
         selected.forEach { item ->
             Text(item.text)
-            Text(listOf(if (item.pinned) "Pinned" else "Saved fact", item.project.ifBlank { "All projects" }, item.persona.ifBlank { "All personas" }).joinToString(" · "),
+            Text(listOf(if (item.pinned) "Pinned" else "Saved fact", item.project.ifBlank { "All projects" }, item.persona.ifBlank { "All personas" }, item.source.label).joinToString(" · "),
                 style = MaterialTheme.typography.labelMedium)
         }
     }
@@ -100,6 +102,9 @@ internal fun PersonalContext(vm: AuviaModel, go: (Place) -> Unit) {
                 if (item.pinned) Text("Pinned", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 if (item.persona.isNotBlank()) Text(item.persona, style = MaterialTheme.typography.labelMedium)
                 if (item.project.isNotBlank()) Text(item.project, style = MaterialTheme.typography.labelMedium)
+                Text(item.source.label + if (item.savedAt > 0) " · " + expiryLabel(item.savedAt) else "", style = MaterialTheme.typography.labelMedium)
+                if (item.expiresAt > 0) Text(if (item.isExpired()) "Expired · retained until deleted" else "Expires " + expiryLabel(item.expiresAt),
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 if (editing == item.id) {
                     OutlinedTextField(fact, { if (it.length <= 280) fact = it }, Modifier.fillMaxWidth(), shape = fieldShape(),
                         label = { Text("Fact") }, singleLine = true)
@@ -107,9 +112,11 @@ internal fun PersonalContext(vm: AuviaModel, go: (Place) -> Unit) {
                         label = { Text("Project name (optional, exact match)") }, singleLine = true)
                     OutlinedTextField(factPersona, { factPersona = it.take(40) }, Modifier.fillMaxWidth(), shape = fieldShape(),
                         label = { Text("Persona name (optional, exact match)") }, singleLine = true)
+                    Text(if (!expiryChanged) "Keep current expiration" else "New expiration", style = MaterialTheme.typography.bodySmall)
+                    MemoryExpirySelector(if (expiryChanged) expiryDays else -1) { expiryDays = it; expiryChanged = true }
                     Button(enabled = !vm.busy && fact.trim().isNotEmpty(), onClick = {
-                        runCatching { saved.replaceFact(item.id, fact, project, persona = factPersona.trim()) }
-                            .onSuccess { vm.update(it); editing = ""; fact = ""; project = ""; factPersona = "" }
+                        runCatching { saved.replaceFact(item.id, fact, project, persona = factPersona.trim(), expiresAt = if (expiryChanged) memoryDeadline(expiryDays) else null) }
+                            .onSuccess { vm.update(it); editing = ""; fact = ""; project = ""; factPersona = ""; expiryDays = 0; expiryChanged = false }
                             .onFailure { vm.notice = "Could not update. Check fact text, scope and duplicates." }
                     }) { Text("Update fact") }
                     if (saved.chosen.isNotBlank()) {
@@ -120,7 +127,7 @@ internal fun PersonalContext(vm: AuviaModel, go: (Place) -> Unit) {
                             }, enabled = !vm.busy)
                         }
                     }
-                    TextButton(onClick = { editing = ""; fact = ""; project = ""; factPersona = "" }) { Text("Cancel") }
+                    TextButton(onClick = { editing = ""; fact = ""; project = ""; factPersona = ""; expiryDays = 0; expiryChanged = false }) { Text("Cancel") }
                 } else Text(item.text)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(enabled = !vm.busy, onClick = { vm.update(saved.pinFact(item.id, !item.pinned)) }) {
@@ -131,12 +138,14 @@ internal fun PersonalContext(vm: AuviaModel, go: (Place) -> Unit) {
                         fact = item.text
                         project = item.project
                         factPersona = item.persona
+                        expiryDays = 0
+                        expiryChanged = false
                     }) { Text("Edit") }
-                    Switch(item.enabled, { vm.update(saved.factEnabled(item.id, it)) }, enabled = !vm.busy,
+                    Switch(item.enabled && !item.isExpired(), { vm.update(saved.factEnabled(item.id, it)) }, enabled = !vm.busy && !item.isExpired(),
                         modifier = Modifier.semantics { contentDescription = "Use fact" })
                     TextButton(enabled = !vm.busy, onClick = {
                         val next = saved.withoutFact(item.id)
-                        if (editing == item.id) { editing = ""; fact = ""; project = ""; factPersona = "" }
+                        if (editing == item.id) { editing = ""; fact = ""; project = ""; factPersona = ""; expiryDays = 0; expiryChanged = false }
                         vm.update(if (next.summary.isBlank() && next.facts.isEmpty()) next.copy(useSummary = false) else next)
                     }) { Text("Delete") }
                 }
@@ -151,12 +160,15 @@ internal fun PersonalContext(vm: AuviaModel, go: (Place) -> Unit) {
         OutlinedTextField(fact, { if (it.length <= 280) fact = it }, Modifier.fillMaxWidth(),
             shape = fieldShape(), label = { Text("Add a fact") }, singleLine = true,
             supportingText = { Text(fact.trim().length.toString() + " / 280") })
+        MemoryExpirySelector(expiryDays) { expiryDays = it }
+        Text("Expired facts are not used in answers. Edit or delete them here.", style = MaterialTheme.typography.bodySmall)
         Button(enabled = !vm.busy && fact.trim().isNotEmpty() && saved.facts.size < FACT_CAP && editing.isBlank(), onClick = {
             val persona = if (onlyPersona) saved.chosen else ""
-            runCatching { saved.withFact(fact, project = project, persona = persona) }.onSuccess { next ->
+            runCatching { saved.withFact(fact, project = project, persona = persona, expiresAt = memoryDeadline(expiryDays)) }.onSuccess { next ->
                 vm.update(next.copy(useSummary = true))
                 fact = ""
                 project = ""
+                expiryDays = 0
             }.onFailure { vm.notice = "Could not save. Check fact text, scope and duplicates." }
         }) { Text("Save fact") }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -176,7 +188,7 @@ internal fun PersonalContext(vm: AuviaModel, go: (Place) -> Unit) {
     }
     HorizontalDivider()
     Text("Morning brief", style = MaterialTheme.typography.titleMedium)
-    Text("An optional local notification. It can include enabled global pinned facts, the last confirmed forecast, and the next reminder. It does not contact a server.")
+    Text("An optional local notification. It can include enabled, non-expiring global pinned facts, the last confirmed forecast, and the next reminder. It does not contact a server.")
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(if (saved.morningHour in 0..23) "On at " + saved.morningHour + ":00" else "Off", Modifier.weight(1f))
         Switch(saved.morningHour in 0..23, { on ->
@@ -282,4 +294,20 @@ internal fun PersonalContext(vm: AuviaModel, go: (Place) -> Unit) {
             draft = null
             deleting = false
         }) { Text("Delete") } }, dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancel") } })
+}
+
+
+@Composable
+private fun MemoryExpirySelector(days: Int, select: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val label = when (days) { -1 -> "Keep existing"; 0 -> "Never"; else -> "$days days" }
+    Box {
+        OutlinedButton(onClick = { open = true }) { Text("Expiration: $label") }
+        DropdownMenu(open, { open = false }) {
+            memoryDurations.forEach { duration ->
+                DropdownMenuItem(text = { Text(if (duration == 0) "Never" else "After $duration days") },
+                    onClick = { select(duration); open = false })
+            }
+        }
+    }
 }

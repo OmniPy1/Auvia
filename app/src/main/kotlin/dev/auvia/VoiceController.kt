@@ -53,6 +53,7 @@ class VoiceController(private val app: Application) {
     }
 
     internal fun installPack(remove: Boolean = false, pack: SpeechPack = SpeechPack.CLASSIC, ready: () -> Unit = {}) {
+        if (!remove && networkPolicy.offline) { packMessage = OFFLINE_NOTICE; return }
         if (installJob?.isActive == true) return
         stop()
         activePack = pack

@@ -86,4 +86,18 @@ class PackBackupTest {
             .addTo(Workspace())
         assertEquals(7, restored.morningHour)
     }
+
+    @Test fun allMemoryAndExpiryMetadataSurviveEncryptedCopy() {
+        val source = (1..80).fold(Workspace(useSummary = true)) { state, i ->
+            state.withFact("Memory item $i", source = MemorySource.CHAT, now = 1000L, expiresAt = 2000L)
+        }
+        val sealed = PackBackup.seal(source.toPack(Transfer(emptyList(), emptyList())), pass)
+        val opened = PackBackup.open(sealed.inputStream(), pass)
+        assertEquals(source.facts, opened.facts)
+        assertEquals(source.facts, opened.addTo(Workspace()).facts)
+        assertEquals(source.facts, opened.addTo(source).facts)
+        val other = Workspace().withFact("Different fact")
+        assertTrue(runCatching { opened.addTo(other) }.isFailure)
+    }
+
 }

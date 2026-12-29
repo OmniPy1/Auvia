@@ -123,6 +123,7 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         readPlace(intent)
     }
+    internal fun enforceOfflineMode() = vm.enforceOfflineMode()
     override fun onResume() {
         super.onResume()
         window.decorView.post { DisplayPreferences.apply(this) }

@@ -22,7 +22,6 @@ import java.net.URI
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
-import okhttp3.OkHttpClient
 
 private val mediaPattern = Regex("""^(!?)\[([^\]\n]{0,120})]\((https://[^()\s]{1,1500})\)$""")
 internal fun mediaBlock(line: String): ReplyBlock.Media? {
@@ -40,7 +39,7 @@ internal fun mediaBlock(line: String): ReplyBlock.Media? {
 }
 
 private val mediaClient by lazy {
-    OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+    networkPolicy.builder().followRedirects(false).followSslRedirects(false)
         .retryOnConnectionFailure(false).callTimeout(65,TimeUnit.SECONDS)
         .addNetworkInterceptor { chain ->
             require(requireNotNull(chain.request().tag(AtomicBoolean::class.java)).compareAndSet(false,true))

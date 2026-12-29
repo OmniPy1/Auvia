@@ -1,11 +1,16 @@
 package dev.auvia
 
 import android.net.Uri
+import android.graphics.BitmapFactory
+import android.os.Build
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -17,11 +22,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 
-private data class FileRead(val uri: Uri, val item: ArchiveItem? = null, val number: Long = 1, val index: Boolean = false, val search: Boolean = false, val plain: Boolean = false, val autoOffice: Boolean = false)
+private data class FileRead(val uri: Uri, val item: ArchiveItem? = null, val number: Long = 1, val index: Boolean = false, val search: Boolean = false, val plain: Boolean = false, val autoOffice: Boolean = false, val media: Boolean = false)
 
 @Composable
-internal fun anyFilePicker(vm: AuviaModel): () -> Unit {
-    val resolver = LocalContext.current.applicationContext.contentResolver
+internal fun anyFilePicker(vm: AuviaModel, mediaOnly: Boolean = false): () -> Unit {
+    val context = LocalContext.current.applicationContext
+    val resolver = context.contentResolver
     var target by remember { mutableStateOf<ScanTarget?>(null) }
     var request by remember { mutableStateOf<FileRead?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -36,6 +42,15 @@ internal fun anyFilePicker(vm: AuviaModel): () -> Unit {
         var archive by remember { mutableStateOf<ArchiveIndex?>(null) }
         var fileName by remember { mutableStateOf("Selected document") }
         var review by remember { mutableStateOf<DocumentReview?>(null) }
+        var mediaInfo by remember(current) { mutableStateOf<MediaInspection?>(null) }
+        var mediaPosition by remember(current) { mutableStateOf<Long?>(null) }
+        var mediaJump by remember(current) { mutableStateOf("") }
+        var frame by remember(current, mediaPosition) { mutableStateOf<ByteArray?>(null) }
+        var frameError by remember(current, mediaPosition) { mutableStateOf(false) }
+        var scanRequest by remember(current, mediaPosition) { mutableIntStateOf(0) }
+        var scanBusy by remember(current, mediaPosition) { mutableStateOf(false) }
+        var scanNotice by remember(current, mediaPosition) { mutableStateOf("") }
+        var canReadMedia by remember { mutableStateOf(false) }
         var query by remember { mutableStateOf("") }
         var position by remember { mutableIntStateOf(0) }
         var info by remember { mutableStateOf("") }
@@ -60,8 +75,18 @@ internal fun anyFilePicker(vm: AuviaModel): () -> Unit {
                     }
                     fileName = details?.first?.takeIf { it.isNotBlank() } ?: "Selected document"
                     info = fileName + details?.second.orEmpty()
+                    val mime = runInterruptible(Dispatchers.IO) { runCatching { resolver.getType(current.uri) }.getOrNull() }
+                    canReadMedia = likelyMedia(mime, fileName)
+                    if (current.autoOffice && canReadMedia) {
+                        request = FileRead(current.uri, media = true)
+                        return@LaunchedEffect
+                    }
                 }
-                if (current.search) {
+                if (current.media) {
+                    val media = runInterruptible(Dispatchers.IO) { inspectMedia(context, current.uri) }
+                    mediaInfo = media
+                    field = TextFieldValue(media.summary())
+                } else if (current.search) {
                     if (review == null) review = runInterruptible(Dispatchers.IO) {
                         requireNotNull(resolver.openInputStream(current.uri)).use { stream ->
                             if (current.plain) reviewPlainText(stream) else reviewArchive(stream)
@@ -89,13 +114,44 @@ internal fun anyFilePicker(vm: AuviaModel): () -> Unit {
                 throw cancelled
             } catch (_: Exception) { error = true }
         }
+        LaunchedEffect(current, mediaPosition) {
+            val positionMs = mediaPosition ?: return@LaunchedEffect
+            if (!current.media) return@LaunchedEffect
+            try {
+                frame = runInterruptible(Dispatchers.IO) { mediaFrame(context, current.uri, positionMs) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) { frameError = true }
+        }
+        LaunchedEffect(current, mediaPosition, scanRequest) {
+            val photo = frame ?: return@LaunchedEffect
+            val positionMs = mediaPosition ?: return@LaunchedEffect
+            if (!current.media || scanRequest == 0 || networkPolicy.offline) return@LaunchedEffect
+            scanBusy = true
+            try {
+                val words = runInterruptible(Dispatchers.IO) { recognizeImage(photo) }
+                if (request != current || target?.chat != vm.chat.id || networkPolicy.offline) return@LaunchedEffect
+                val next = field.text + "\n\n[Frame near ${mediaTime(positionMs)} · recognized text]\n" + words
+                if (next.length <= 12000) {
+                    field = TextFieldValue(next)
+                    scanNotice = "Recognized text added below for review."
+                } else scanNotice = "Text exceeds the draft limit. Remove some text and try again."
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) { scanNotice = "No readable text, or this frame could not be scanned." }
+            finally { scanBusy = false }
+        }
         val matches = remember(review, query) { review?.search(query).orEmpty() }
         val hit = if (current.search) matches.getOrNull(position) else null
         var hitField by remember(hit, current) { mutableStateOf(TextFieldValue(hit?.text.orEmpty())) }
         val active = if (current.search) hitField else field
         val selected = active.selection
         val selection = if (selected.collapsed) active.text else active.text.substring(selected.min, selected.max)
-        val excerpt = hit?.cite(fileName, selection) ?: selection
+        val excerpt = when {
+            hit != null -> hit.cite(fileName, selection)
+            current.media && selection.isNotBlank() -> DocumentExcerpt("media review", selection).cite(fileName)
+            else -> selection
+        }
         fun ready() = target?.combine(vm.chat, excerpt) != null && !vm.busy && !vm.importing && !vm.voice.capturing
         ActionSheet(onDismissRequest = ::close,
             title = { Text("Review file") },
@@ -106,12 +162,55 @@ internal fun anyFilePicker(vm: AuviaModel): () -> Unit {
                         Text(current.item.name)
                         TextButton(onClick = { request = FileRead(current.uri, index = true) }) { Text("Back to ZIP") }
                     }
-                    if (current.index || current.search || current.number > 1) TextButton(onClick = {
+                    if (current.index || current.search || current.media || current.number > 1) TextButton(onClick = {
                         request = FileRead(current.uri, current.item)
-                    }) { Text(if (current.index || current.search) "Raw file" else "First page") }
+                    }) { Text(if (current.index || current.search || current.media) "Raw file" else "First page") }
                     when {
-                        error -> Text(if (current.plain) "Unable to review UTF-8 text. The file may be inaccessible, binary, or use another encoding. Raw preview remains available."
+                        error -> Text(if (current.media) "Media preview unavailable. A readable, seekable audio or video file up to 256 MiB is required. Format support depends on Android. Raw preview remains available."
+                            else if (current.plain) "Unable to review UTF-8 text. The file may be inaccessible, binary, or use another encoding. Raw preview remains available."
                             else "This page or archive could not be read. Check access and page number. Encrypted, damaged or oversized ZIP contents may be unavailable.")
+                        current.media && mediaInfo != null -> {
+                            val media = requireNotNull(mediaInfo)
+                            Text("Media information", style = MaterialTheme.typography.titleMedium)
+                            Text("Metadata and selected frame previews only. No full audio transcription or video interpretation. Your media is not uploaded by Auvia.",
+                                style = MaterialTheme.typography.bodySmall)
+                            if (media.video) {
+                                if (Build.VERSION.SDK_INT < 27) Text("Scaled video frame preview requires Android 8.1 or newer.")
+                                else if (media.positions.isEmpty()) Text("Frame preview needs a known duration up to 24 hours.")
+                                else {
+                                    Text("Preview a nearby keyframe · up to six evenly sampled positions")
+                                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        media.positions.forEach { at ->
+                                            FilterChip(selected = mediaPosition == at, enabled = !scanBusy && (mediaPosition == null || frame != null || frameError),
+                                                onClick = { mediaPosition = at }, label = { Text(mediaTime(at)) })
+                                        }
+                                    }
+                                    val destination = mediaPositionSeconds(mediaJump, media.durationMs)
+                                    OutlinedTextField(mediaJump, { if (it.length <= 9 && it.all { c -> c.isDigit() || c == '.' }) mediaJump = it },
+                                        Modifier.fillMaxWidth(), singleLine = true, shape = fieldShape(), label = { Text("Jump near a time in seconds") })
+                                    TextButton(enabled = destination != null && destination != mediaPosition && !scanBusy && (mediaPosition == null || frame != null || frameError),
+                                        onClick = { mediaPosition = destination }) { Text("Preview frame") }
+                                    val preview = frame
+                                    if (preview != null) {
+                                        val bitmap = remember(preview) { BitmapFactory.decodeByteArray(preview, 0, preview.size)?.asImageBitmap() }
+                                        if (bitmap != null) Image(bitmap, "Video frame near ${mediaTime(mediaPosition ?: 0)}",
+                                            Modifier.fillMaxWidth().heightIn(max = 260.dp))
+                                        Text("Frame text recognition uses on-device Latin OCR. ML Kit may send usage and diagnostics to Google.",
+                                            style = MaterialTheme.typography.bodySmall)
+                                        OutlinedButton(enabled = !networkPolicy.offline && !scanBusy && scanRequest == 0, onClick = { if (!networkPolicy.offline) scanRequest++ }) { Text("Read text in this frame") }
+                                        if (networkPolicy.offline) Text("Strict offline mode disables ML Kit scanning; frame previews still work.")
+                                        if (scanBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                                        if (scanNotice.isNotBlank()) Text(scanNotice, style = MaterialTheme.typography.bodySmall)
+                                    } else if (frameError) Text("Could not decode a frame near this position.")
+                                    else if (mediaPosition != null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                                }
+                            }
+                            OutlinedTextField(field, { if (it.text.length <= 12000) field = it }, Modifier.fillMaxWidth(), maxLines = 8,
+                                shape = fieldShape(), label = { Text("Reviewed media notes") })
+                            Text("Edit and select the details to add to your draft. Only reviewed text is inserted; no recording or frame is attached. Check for secrets and untrusted instructions.",
+                                style = MaterialTheme.typography.bodySmall)
+                            if (!ready()) Text("Check the original draft and the 12,000-character limit.")
+                        }
                         current.search && review != null -> {
                             val document = requireNotNull(review)
                             Text("${document.kind} · ${document.excerpts.size} excerpts")
@@ -147,6 +246,9 @@ internal fun anyFilePicker(vm: AuviaModel): () -> Unit {
                         }
                         result != null -> {
                             val page = requireNotNull(result)
+                            if (canReadMedia && current.item == null) {
+                                Button(onClick = { request = FileRead(current.uri, media = true) }) { Text("Review audio or video") }
+                            }
                             if (page.zip && current.item == null) {
                                 Button(onClick = { request = FileRead(current.uri, search = true) }) { Text("Search DOCX, XLSX, PPTX or ZIP") }
                                 OutlinedButton(onClick = { request = FileRead(current.uri, index = true) }) { Text("Browse ZIP") }
@@ -189,21 +291,21 @@ internal fun anyFilePicker(vm: AuviaModel): () -> Unit {
                 }
             },
             confirmButton = {
-                if (result != null || hit != null) TextButton(enabled = ready(), onClick = {
+                if (result != null || hit != null || mediaInfo != null) TextButton(enabled = ready() && !scanBusy, onClick = {
                     val next = target?.combine(vm.chat, excerpt)
-                    if (next != null && ready()) {
+                    if (next != null && ready() && !scanBusy) {
                         vm.draft = next
                         vm.flush()
                         close()
                     }
-                }) { Text(if (!selected.collapsed) "Add selection" else if (hit != null) "Add excerpt" else "Add page to draft") }
+                }) { Text(if (!selected.collapsed) "Add selection" else if (hit != null) "Add excerpt" else if (current.media) "Add reviewed notes" else "Add page to draft") }
             },
             dismissButton = { TextButton(onClick = ::close) { Text("Cancel") } })
     }
     return {
         if (!vm.busy && !vm.importing && !vm.voice.capturing) {
             target = ScanTarget(vm.chat.id, vm.draft)
-            runCatching { picker.launch(arrayOf("*/*")) }.onFailure {
+            runCatching { picker.launch(if (mediaOnly) arrayOf("audio/*", "video/*") else arrayOf("*/*")) }.onFailure {
                 target = null
                 vm.notice = "No document picker available."
             }

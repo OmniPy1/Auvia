@@ -81,6 +81,7 @@ internal fun shrinkJpeg(bytes: ByteArray): ByteArray {
 }
 
 internal fun recognizeImage(bytes: ByteArray): String {
+    networkPolicy.requireOnline() // ML Kit OCR may report usage diagnostics. Not a promise of device-wide isolation.
     val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes,0,bytes.size,opts)
     require(opts.outMimeType in listOf("image/jpeg", "image/png", "image/webp"))
@@ -119,8 +120,9 @@ internal fun scanActions(vm: AuviaModel): ScanActions {
                     require(uri.scheme == "content")
                     val bytes = if (file != null) file.inputStream().use { profileBytes(it, 16 * 1024 * 1024) }
                         else requireNotNull(context.contentResolver.openInputStream(uri)).use { profileBytes(it, 16 * 1024 * 1024) }
-                    shrinkJpeg(bytes) to runCatching { recognizeImage(bytes) }.getOrDefault("")
+                    shrinkJpeg(bytes) to if (networkPolicy.offline) "" else runCatching { recognizeImage(bytes) }.getOrDefault("")
                 }
+                if (networkPolicy.offline) vm.notice = "Image retained. OCR is disabled in strict offline mode."
                 if (target == session.target && target.chat == vm.chat.id) {
                     session.photo = pair.first
                     session.review = pair.second

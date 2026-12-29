@@ -6,7 +6,6 @@ import kotlin.math.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
-import okhttp3.OkHttpClient
 import org.json.JSONObject
 
 // Only fixed place categories can reach the map service. Never interpolate speech into a map query.
@@ -90,7 +89,7 @@ internal fun nearbyAnswer(raw: String, kind: NearbyKind, place: WeatherPlace): V
 }
 
 internal object Nearby {
-    private val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+    private val client = networkPolicy.builder().followRedirects(false).followSslRedirects(false)
         .retryOnConnectionFailure(false).callTimeout(16, TimeUnit.SECONDS).build()
 
     suspend fun search(kind: NearbyKind, place: WeatherPlace): VoiceResult = withContext(Dispatchers.IO) {

@@ -56,7 +56,7 @@ internal fun hasNearbyPermission(context: Context) =
     context.checkSelfPermission(coarse) == PackageManager.PERMISSION_GRANTED
 
 internal suspend fun nearby(context: Context): WeatherPlace? {
-    if (!hasNearbyPermission(context)) return null
+    if (networkPolicy.offline || !hasNearbyPermission(context)) return null
     val manager = context.getSystemService(LocationManager::class.java) ?: return null
     if (!LocationManagerCompat.isLocationEnabled(manager)) return null
     val provider = when {
@@ -124,7 +124,7 @@ internal fun LookupSheet(vm: AuviaModel, item: Lookup) {
         if (!vm.currentLookup(item)) return
         val uri = Uri.parse("https://www.google.com/search").buildUpon().appendQueryParameter("q", item.question).build()
         try {
-            context.startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
+            openOnline { context.startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)) }
             vm.dismiss()
         } catch (_: Exception) { error = "No browser available. Your question is still in chat." }
     }
