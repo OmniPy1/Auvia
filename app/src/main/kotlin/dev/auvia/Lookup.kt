@@ -69,11 +69,16 @@ internal suspend fun nearby(context: Context): WeatherPlace? {
         suspendCancellableCoroutine<WeatherPlace?> { cont ->
             val cancel = android.os.CancellationSignal()
             cont.invokeOnCancellation { cancel.cancel() }
-            LocationManagerCompat.getCurrentLocation(manager, provider,
-                cancel, ContextCompat.getMainExecutor(context)) { location ->
-                if (cont.isActive) cont.resume(location?.let {
-                    WeatherPlace("Nearby", round(it.latitude * 100) / 100, round(it.longitude * 100) / 100)
-                })
+            try {
+                LocationManagerCompat.getCurrentLocation(manager, provider,
+                    cancel, ContextCompat.getMainExecutor(context)) { location ->
+                    if (cont.isActive) cont.resume(location?.takeIf { hasNearbyPermission(context) }?.let {
+                        WeatherPlace("Nearby", round(it.latitude * 100) / 100, round(it.longitude * 100) / 100)
+                    })
+                }
+            } catch (_: SecurityException) {
+                // Android can revoke permission between the initial check and the request.
+                if (cont.isActive) cont.resume(null)
             }
         }
     }
