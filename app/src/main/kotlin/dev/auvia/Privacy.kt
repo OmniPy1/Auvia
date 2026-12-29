@@ -10,7 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.activity.compose.LocalActivity
 import androidx.compose.ui.unit.dp
 
 internal object PrivacySettings {
@@ -41,7 +41,7 @@ internal fun LockedAuvia(error: String, unlock: () -> Unit) {
 
 @Composable
 internal fun PrivacyControls() {
-    val activity = LocalContext.current as? MainActivity ?: return
+    val activity = LocalActivity.current as? MainActivity ?: return
     var lock by remember { mutableStateOf(PrivacySettings.locked(activity)) }
     var screen by remember { mutableStateOf(PrivacySettings.protected(activity)) }
     var error by remember { mutableStateOf("") }
