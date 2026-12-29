@@ -113,3 +113,5 @@ still require physical-device validation.
 - Added JVM and device tests; run the existing verification workflow before claiming success.
 - Candidate dev.auvia.candidate145 code 42. Existing production signing unchanged. No production install or physical device test performed.
 - Outstanding: full production signing identity, broader provider/connector live credential tests, native alternative voices, live camera/MediaProjection, audio/video transcription, semantic retrieval, rich workspaces and research across sources, additional integrations/automation, physical device visual/performance verification.
+
+- Follow-up: CI 52630071575 failed compiling the jump-to-latest AnimatedVisibility inside BoxScope. Qualified the top-level composable to avoid the enclosing ColumnScope receiver; rerun pending. 0.14.3 CI 52627218355 passed.

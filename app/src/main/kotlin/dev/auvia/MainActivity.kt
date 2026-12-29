@@ -452,7 +452,7 @@ private fun Chat(vm: AuviaModel, list: LazyListState, search: Boolean, setSearch
                     ConversationFeed(vm, list, search, setSearch) { top() }
                     // In the reversed list item zero is newest. Keep the list
                     // anchor under the user's control when an answer is streaming.
-                    AnimatedVisibility(
+                    androidx.compose.animation.AnimatedVisibility(
                         visible = showLatest && !search && vm.finding.isBlank(),
                         modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 12.dp),
                         enter = fadeIn(tween(if (still) 0 else 150)),
