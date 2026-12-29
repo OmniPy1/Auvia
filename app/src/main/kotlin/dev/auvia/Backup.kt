@@ -149,6 +149,7 @@ fun BackupControls(vm: AuviaModel) {
     var reviewing by remember { mutableStateOf(false) }
     var running by remember { mutableStateOf(false) }
     var warning by remember { mutableStateOf("") }
+    var carried by remember { mutableStateOf<WorkspacePack?>(null) }
     fun reset() {
         source = null
         location = null
@@ -158,6 +159,7 @@ fun BackupControls(vm: AuviaModel) {
         reviewing = false
         expanded = -1
         warning = ""
+        carried = null
     }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val bytes = encrypted
@@ -182,10 +184,11 @@ fun BackupControls(vm: AuviaModel) {
         }
     }
     val available = !running && !vm.busy && !vm.importing && !vm.temporary && encrypted == null
+    val extras = vm.state.toPack(Transfer(emptyList(), emptyList())).hasExtras()
     Text("Encrypted copies", style = MaterialTheme.typography.titleLarge)
-    Text("Keep selected regular chats, including drafts, and notes. Copies outlive deletions. No automatic backup or password reset.")
+    Text("Keep selected chats and notes. Saved memory, project instructions and local skills are included when they exist. Older text copies still import. Keys, tokens and server addresses are not written. No automatic backup or password reset.")
     if (vm.temporary) Text("Return to a regular chat to transfer data.")
-    OutlinedButton(enabled = available && (vm.state.chats.isNotEmpty() || vm.state.notes.isNotEmpty()),
+    OutlinedButton(enabled = available && (vm.state.chats.isNotEmpty() || vm.state.notes.isNotEmpty() || extras),
         onClick = { reset(); source = Transfer(vm.state.chats, vm.state.notes) }) { Text("Choose items to export") }
     OutlinedButton(enabled = available, onClick = { pick.launch(arrayOf("*/*")) }) { Text("Import copies") }
     if (source == null && location == null) return
@@ -193,7 +196,7 @@ fun BackupControls(vm: AuviaModel) {
     val preview = source
     val needsPassword = !importing || preview == null
     val ready = (!needsPassword || (password.length in 12..256 && password.isNotBlank() &&
-        (importing || password == repeat))) && (preview == null || selected.isNotEmpty())
+        (importing || password == repeat))) && (preview == null || preview.size == 0 || selected.isNotEmpty())
     ActionSheet(allowClose = !running, onDismissRequest = { if (!running) reset() },
 
         title = { Text(if (importing) "Import as new copies" else "Export encrypted text") },
@@ -203,6 +206,11 @@ fun BackupControls(vm: AuviaModel) {
                     Text(if (importing) "Choose only trusted text. Old copies may include items you deleted. Nothing will be sent or run."
                     else "Select up to 200 chats and 50 notes. The file limit is 4 MiB. Text can include sensitive information.")
                 }
+                if (!importing && extras) item {
+                    Text("Memory, project instructions and local skills already on this device are stored with the chats you select.")
+                }
+                val notes = carried?.notices().orEmpty()
+                items(notes.size) { index -> Text(notes[index]) }
                 if (preview != null) {
                     items(preview.size) { i ->
                         val chat = preview.chats.getOrNull(i)
@@ -241,7 +249,10 @@ fun BackupControls(vm: AuviaModel) {
                 }
                 if (running) item { LinearProgressIndicator() }
                 if (warning.isNotEmpty()) item { Text(warning, color = MaterialTheme.colorScheme.error) }
-                if (reviewing) item { Text("Add " + selected.size + " independent copies? Existing items stay unchanged.") }
+                if (reviewing) item {
+                    Text(if (preview != null && preview.size == 0) "Add the saved memory and local skills? Existing items stay unchanged."
+                    else "Add " + selected.size + " independent copies? Existing items stay unchanged.")
+                }
             }
         },
         dismissButton = { TextButton(enabled = !running, onClick = { reset() }) { Text("Cancel") } },
@@ -250,7 +261,9 @@ fun BackupControls(vm: AuviaModel) {
                 if (preview != null && importing) {
                     if (!reviewing) reviewing = true
                     else {
-                        val merged = runCatching { preview.selected(selected).addTo(vm.state) }.getOrNull()
+                        val chosen = if (preview.size == 0) Transfer(emptyList(), emptyList()) else preview.selected(selected)
+                        val incoming = (carried ?: WorkspacePack(chosen)).copy(transfer = chosen)
+                        val merged = runCatching { incoming.addTo(vm.state) }.getOrNull()
                         if (merged == null) {
                             warning = "Workspace limit reached. Select fewer items."
                             reviewing = false
@@ -270,13 +283,23 @@ fun BackupControls(vm: AuviaModel) {
                     scope.launch {
                         try {
                             if (uri != null) {
-                                source = withContext(Dispatchers.IO) {
-                                    requireNotNull(resolver.openInputStream(uri)).use { TextBackup.open(it, key) }
+                                val opened = withContext(Dispatchers.IO) {
+                                    requireNotNull(resolver.openInputStream(uri)).use { input ->
+                                        val bytes = input.readBytes()
+                                        require(bytes.size in 40..(4 * 1024 * 1024))
+                                        openCopy(bytes, key)
+                                    }
                                 }
+                                carried = opened
+                                source = opened.transfer
                             } else {
-                                val subset = requireNotNull(preview).selected(selected)
-                                encrypted = withContext(Dispatchers.Default) { TextBackup.seal(subset, key) }
-                                save.launch("Auvia-text.auvia")
+                                val current = requireNotNull(preview)
+                                val subset = if (current.size == 0) current else current.selected(selected)
+                                val pack = vm.state.toPack(subset)
+                                encrypted = withContext(Dispatchers.Default) {
+                                    if (pack.hasExtras()) PackBackup.seal(pack, key) else TextBackup.seal(subset, key)
+                                }
+                                save.launch(if (pack.hasExtras()) "Auvia-pack.auvia" else "Auvia-text.auvia")
                                 reset()
                             }
                         } catch (_: Exception) {

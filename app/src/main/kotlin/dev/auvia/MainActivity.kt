@@ -417,6 +417,7 @@ private fun ToolScreen(vm: AuviaModel, list: LazyListState, page: Place, go: (Pl
                     Place.AGENTS -> AgentStudio(vm)
                     Place.LABS -> LabsControls(vm)
                     Place.GITHUB -> GitHubControls(vm)
+                    Place.CONNECTORS -> ConnectorsDirectory(vm, go)
                     Place.BENCHMARK -> BenchmarkControls(vm)
                     Place.BACKUPS -> BackupControls(vm)
                     Place.DEVICE -> DevicePanel()
