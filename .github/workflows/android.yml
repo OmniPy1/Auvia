@@ -2,7 +2,7 @@ name: Android verification
 on:
   push:
     branches: [main, fix/direct-provider-chat, feature/auvia-0.14]
-    paths: ['app/**', 'scripts/prepare-models.sh', '.github/check-capture.sh', 'gradle/**', 'core/**', '*.kts', 'gradle.properties', '.github/workflows/android.yml']
+    paths: ['app/**', 'scripts/prepare-models.sh', '.github/check-capture.sh', '.github/check-emulator.sh', 'gradle/**', 'core/**', '*.kts', 'gradle.properties', '.github/workflows/android.yml']
   workflow_dispatch:
     inputs:
       stable:
@@ -74,6 +74,7 @@ jobs:
             sudo rm -rf /usr/share/dotnet /usr/local/.ghcup
           fi
           df -h "$HOME"
+          gradle --stop
       - name: Exercise the installed application
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
@@ -83,7 +84,9 @@ jobs:
           emulator-boot-timeout: 240
           disable-animations: true
           script: |
-            gradle --no-daemon --console=plain :app:connectedReleaseAndroidTest || { adb logcat -d -t 500 | grep -E 'auvia|FATAL|AndroidRuntime|DEBUG|avc: denied' | tail -80; bash .github/check-capture.sh; exit 1; }
+            mkdir -p capture-check
+            bash .github/check-emulator.sh || { adb exec-out screencap -p > capture-check/emulator-not-ready.png; exit 1; }
+            gradle --no-daemon --console=plain :app:connectedReleaseAndroidTest || { adb logcat -d -t 500 | grep -E 'auvia|FATAL|AndroidRuntime|DEBUG|avc: denied|ANR|launcher3|Quickstep' | tail -100; adb shell dumpsys activity lastanr || true; bash .github/check-capture.sh; exit 1; }
             bash .github/check-capture.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always() && hashFiles('capture-check/*.png') != ''

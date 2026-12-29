@@ -16,6 +16,8 @@ import org.junit.Test
 class CaptureTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
 
+    private var frameDetail = "No frame sampled"
+
     private fun checkFrame(control: String) {
         ui.waitForIdle()
         ui.runOnIdle {
@@ -26,7 +28,12 @@ class CaptureTest {
         ui.onNodeWithContentDescription(control).assertIsDisplayed()
         // UiAutomation captures the physical display. A sheet has its own window
         // origin, and the IME and inset animations can move it between frames.
-        ui.waitUntil(15000) { controlVisible(control) }
+        frameDetail = "No frame sampled"
+        try {
+            ui.waitUntil(15000) { controlVisible(control) }
+        } catch (e: ComposeTimeoutException) {
+            throw AssertionError("Display capture failed for $control: $frameDetail", e)
+        }
     }
 
     private fun screenBounds(node: AccessibilityNodeInfo, label: String): Rect? {
@@ -42,12 +49,22 @@ class CaptureTest {
 
     private fun controlVisible(control: String): Boolean {
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-        val bounds = automation.rootInActiveWindow?.let { screenBounds(it, control) } ?: run {
-            // Compose semantics can be ready before the accessibility tree.
-            val b = ui.onNodeWithContentDescription(control).fetchSemanticsNode().boundsInWindow
-            Rect(b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt())
+        val root = automation.rootInActiveWindow
+        val activePackage = root?.packageName?.toString()
+        if (root == null || activePackage != ui.activity.packageName) {
+            frameDetail = "Foreground window is $activePackage, expected ${ui.activity.packageName}"
+            return false
         }
-        val shot = automation.takeScreenshot() ?: return false
+        val bounds = screenBounds(root, control) ?: run {
+            // Wait for accessibility's physical-display coordinates instead of
+            // sampling a window-relative rectangle from a different origin.
+            frameDetail = "App window is active but accessible bounds for $control are not ready"
+            return false
+        }
+        val shot = automation.takeScreenshot() ?: run {
+            frameDetail = "Android returned no display screenshot"
+            return false
+        }
         val frame = requireNotNull(shot.copy(Bitmap.Config.ARGB_8888, false))
         shot.recycle()
         try {
@@ -58,6 +75,7 @@ class CaptureTest {
                     if (Color.red(pixel) + Color.green(pixel) + Color.blue(pixel) > 300) visible++
                 }
             }
+            frameDetail = "Actual display: $visible bright pixels inside $bounds; threshold >25"
             return visible > 25
         } finally { frame.recycle() }
     }

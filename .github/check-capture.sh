@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Disposable CI emulator only, after instrumentation has uninstalled the test packages.
 set -eu
+mkdir -p capture-check
+bash .github/check-emulator.sh || { adb exec-out screencap -p > capture-check/emulator-not-ready.png; exit 1; }
 adb install -r Auvia-candidate.apk
 adb shell settings put global animator_duration_scale 1
 adb shell am start -W -n dev.auvia.candidate145/dev.auvia.MainActivity
