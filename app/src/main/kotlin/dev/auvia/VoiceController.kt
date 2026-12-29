@@ -726,6 +726,10 @@ class VoiceController(private val app: Application) {
     }
 
     private fun startRecognition(session: Long, prefs: VoicePrefs, wakeOnly: Boolean, result: (String) -> Unit) {
+        if (Build.VERSION.SDK_INT < 31) {
+            fail("On-device speech recognition is unavailable. Use the keyboard.")
+            return
+        }
         try {
             // A brief wake check must not interrupt media as soon as chat opens.
             if (!wakeOnly) requestFocus(session)
