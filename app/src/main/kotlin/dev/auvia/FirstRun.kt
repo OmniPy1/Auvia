@@ -969,7 +969,7 @@ private fun GhostDock(dock: DockPrefs, modifier: Modifier) {
     val style = LocalStyle.current
     val selectedInk = if (dock.capsule && !style.highContrast) colors.onSurface else colors.primary
     Box(modifier.fillMaxWidth().background(colors.surfaceContainerLow), contentAlignment = Alignment.Center) {
-        BoxWithConstraints(
+        Box(
             Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                 .widthIn(max = (dock.tabs.size * 80).dp)
                 .fillMaxWidth()

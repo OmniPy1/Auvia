@@ -263,7 +263,7 @@ internal class GoogleSession(context: Context, private val scope: CoroutineScope
         }
         else -> {
             val start = java.time.Instant.now().toString()
-            val lines = calendarLines(fetch("https://www.googleapis.com/calendar/v3/calendars/primary/events?maxResults=5&singleEvents=true&orderBy=startTime&timeMin=" + java.net.URLEncoder.encode(start, Charsets.UTF_8), token))
+            val lines = calendarLines(fetch("https://www.googleapis.com/calendar/v3/calendars/primary/events?maxResults=5&singleEvents=true&orderBy=startTime&timeMin=" + java.net.URLEncoder.encode(start, Charsets.UTF_8.name()), token))
             if (lines.isEmpty()) "Calendar returned no upcoming events." else "Calendar\n" + lines.joinToString("\n")
         }
     }
