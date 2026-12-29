@@ -115,3 +115,5 @@ still require physical-device validation.
 - Outstanding: full production signing identity, broader provider/connector live credential tests, native alternative voices, live camera/MediaProjection, audio/video transcription, semantic retrieval, rich workspaces and research across sources, additional integrations/automation, physical device visual/performance verification.
 
 - Follow-up: CI 52630071575 failed compiling the jump-to-latest AnimatedVisibility inside BoxScope. Qualified the top-level composable to avoid the enclosing ColumnScope receiver; rerun pending. 0.14.3 CI 52627218355 passed.
+
+- CI 52632497476 compiled successfully; 264 of 265 JVM tests passed. The remaining DockPrefsTest still rejected schema 12, now the supported note-history schema. Updated test to preserve schema 3 migration and check current round-trip plus rejection of unknown schema 13. Full verification pending.

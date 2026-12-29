@@ -41,6 +41,8 @@ class DockPrefsTest {
             recipes = listOf(SkillRecipe("Trim",1,listOf(DraftStep.TRIM))))
         val old = JSONObject(saved.encode()).put("version",3).apply { remove("dock") }
         assertEquals(saved,Workspace.decode(old.toString()))
-        assertTrue(runCatching { Workspace.decode(old.put("version",12).toString()) }.isFailure)
+        assertEquals(saved, Workspace.decode(saved.encode()))
+        // Schema 12 stores note revision history; only unknown future schemas must be rejected.
+        assertTrue(runCatching { Workspace.decode(JSONObject(saved.encode()).put("version",13).toString()) }.isFailure)
     }
 }
