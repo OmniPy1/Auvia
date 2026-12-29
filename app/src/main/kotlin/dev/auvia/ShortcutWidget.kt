@@ -16,20 +16,25 @@ class ShortcutWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         val pending = goAsync()
         thread {
-            val chats = loadChats(context)
-            ids.forEach { id ->
-                val options = manager.getAppWidgetOptions(id)
-                manager.updateAppWidget(id, views(context, options, chats, id))
+            try {
+                refreshWidgets(context, manager, ids)
+            } finally {
+                pending.finish()
             }
-            pending.finish()
         }
     }
 
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) {
         val pending = goAsync()
         thread {
-            manager.updateAppWidget(id, views(context, options, loadChats(context), id))
-            pending.finish()
+            try {
+                val chats = loadChats(context)
+                synchronized(widgetMonitor) {
+                    manager.updateAppWidget(id, views(context, options, chats, id))
+                }
+            } finally {
+                pending.finish()
+            }
         }
     }
 
@@ -37,21 +42,35 @@ class ShortcutWidget : AppWidgetProvider() {
         const val PLACE = "auvia.place"
         const val ACTION = "auvia.widget.action"
         const val CHAT = "auvia.widget.chat"
+        private val widgetMonitor = Any()
         private var shown: List<Pair<String, String>>? = null
+
+        fun refreshPrivacy(context: Context) {
+            thread {
+                synchronized(widgetMonitor) { shown = null }
+                refreshAll(context.applicationContext)
+            }
+        }
 
         fun refreshAll(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, ShortcutWidget::class.java))
             if (ids.isEmpty()) return
+            refreshWidgets(context, manager, ids)
+        }
+
+        private fun refreshWidgets(context: Context, manager: AppWidgetManager, ids: IntArray) {
             val chats = loadChats(context)
-            ids.forEach { id ->
-                manager.updateAppWidget(id, views(context, manager.getAppWidgetOptions(id), chats, id))
+            synchronized(widgetMonitor) {
+                ids.forEach { id ->
+                    manager.updateAppWidget(id, views(context, manager.getAppWidgetOptions(id), chats, id))
+                }
             }
         }
 
-        fun publish(context: Context, chats: List<Conversation>) {
-            val rows = widgetChatRows(chats)
-            if (rows == shown) return
+        fun publish(context: Context, chats: List<Conversation>) = synchronized(widgetMonitor) {
+            val rows = if (PrivacySettings.locked(context)) emptyList() else widgetChatRows(chats)
+            if (rows == shown) return@synchronized
             shown = rows
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, ShortcutWidget::class.java))
@@ -61,7 +80,8 @@ class ShortcutWidget : AppWidgetProvider() {
         }
 
         private fun loadChats(context: Context): List<Conversation> =
-            runCatching { runBlocking { WorkspaceStore(context).load().chats } }.getOrDefault(emptyList())
+            if (PrivacySettings.locked(context)) emptyList()
+            else runCatching { runBlocking { WorkspaceStore(context).load().chats } }.getOrDefault(emptyList())
 
         private fun views(context: Context, options: Bundle, chats: List<Conversation>, id: Int): RemoteViews {
             val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 280)
@@ -88,16 +108,16 @@ class ShortcutWidget : AppWidgetProvider() {
             if (tier == WidgetTier.LARGE) {
                 click(R.id.widget_projects, 6, "projects", Place.PROJECTS)
                 click(R.id.widget_chats, 7, "chats", Place.CHAT)
-                val saved = ForecastBoard.read(context)
                 val clock = java.time.LocalDateTime.now().format(
                     java.time.format.DateTimeFormatter.ofPattern("EEE h:mm a", java.util.Locale.US))
                 views.setTextViewText(R.id.widget_clock, clock)
                 views.setTextViewText(R.id.widget_forecast,
-                    listOf(saved.line, nextReminderLine(context)).filter { it.isNotBlank() }
+                    if (PrivacySettings.locked(context)) "Open Auvia to view your forecast and reminders"
+                    else listOf(ForecastBoard.read(context).line, nextReminderLine(context)).filter { it.isNotBlank() }
                         .joinToString("\n").ifBlank { "Forecast appears after a weather lookup" })
             }
             if (tier == WidgetTier.MEDIUM) {
-                val rows = widgetChatRows(chats)
+                val rows = if (PrivacySettings.locked(context)) emptyList() else widgetChatRows(chats)
                 bindChat(views, R.id.widget_chat_1, R.id.widget_chat_1_label, rows.getOrNull(0), context, id, 11)
                 bindChat(views, R.id.widget_chat_2, R.id.widget_chat_2_label, rows.getOrNull(1), context, id, 12)
             }
@@ -107,6 +127,8 @@ class ShortcutWidget : AppWidgetProvider() {
         private fun bindChat(views: RemoteViews, row: Int, label: Int, chat: Pair<String, String>?,
                               context: Context, widget: Int, code: Int) {
             if (chat == null) {
+                views.setTextViewText(label, "")
+                views.setOnClickPendingIntent(row, open(context, widget * 20 + code, "chats", Place.CHAT, ""))
                 views.setViewVisibility(row, View.GONE)
                 return
             }

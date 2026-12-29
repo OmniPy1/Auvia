@@ -50,7 +50,7 @@ internal data class WorkspacePack(
         val folders = base.chats.map { it.folder }.filter { it.isNotBlank() }.toSet()
         val mergedBriefs = (current.projectBriefs + briefs.filterKeys { it !in current.projectBriefs })
             .filterKeys { it in folders }
-        val mergedFacts = current.facts + facts.filter { incoming -> current.facts.none { it.id == incoming.id } }
+        val mergedFacts = current.facts + facts.filter { incoming -> current.facts.none { it.id == incoming.id || it.sameScopedFact(incoming) } }
         require(mergedFacts.size <= 80)
         val mergedRecipes = (current.recipes + recipes.filter { incoming ->
             current.recipes.none { it.name == incoming.name }
@@ -203,7 +203,7 @@ internal object PackBackup {
             field(it.text, 280)
             out.writeBoolean(it.enabled)
             if (version == 3) {
-                field(it.project, 40)
+                field(it.project, 50)
                 out.writeBoolean(it.pinned)
                 field(it.persona, 40)
             }
@@ -260,7 +260,7 @@ internal object PackBackup {
                 val id = field(40)
                 val text = field(280)
                 val enabled = data.readBoolean()
-                if (version == 3) MemoryFact(id, text, enabled, field(40), data.readBoolean(), field(40))
+                if (version == 3) MemoryFact(id, text, enabled, field(50), data.readBoolean(), field(40))
                 else MemoryFact(id, text, enabled)
             }
             val summary = field(1500)

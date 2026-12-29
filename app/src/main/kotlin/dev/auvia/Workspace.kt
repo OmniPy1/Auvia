@@ -34,7 +34,8 @@ data class Workspace(
     val styles: Map<String,String> = emptyMap(),
     val facts: List<MemoryFact> = emptyList(),
     val notePast: List<String> = emptyList(),
-    val morningHour: Int = -1
+    val morningHour: Int = -1,
+    val autoLocalModel: Boolean = false
 ) {
     val persona get() = personas.firstOrNull { it.name == chosen }
     fun encode(): String = JSONObject().put("version", 10).put("styles",JSONObject(styles)).put("provider",provider.name).put("dock", dock.encode())
@@ -42,7 +43,7 @@ data class Workspace(
         .put("freeOnly",freeOnly).put("favorites",JSONArray(favorites)).put("briefs",JSONObject(projectBriefs))
         .put("summary",summary).put("useSummary",useSummary)
         .put("facts", JSONArray().apply { facts.forEach { put(JSONArray(listOf(it.id, it.text, it.enabled, it.project, it.pinned, it.persona))) } })
-        .put("morningHour", morningHour)
+        .put("morningHour", morningHour).put("autoLocalModel", autoLocalModel)
         .put("notePast", JSONArray(notePast))
         .put("chats", JSONArray().apply {
             chats.forEach { c ->
@@ -103,6 +104,7 @@ data class Workspace(
                     Persona(p.getString(0), p.getString(1), p.getString(2))
                 }, chosen = json.getString("chosen"), localOnly = retired || json.getBoolean("localOnly"),
                 weightId = json.optString("weightId", "").also { require(it.isEmpty() || it.matches(modelId)) },
+                autoLocalModel = json.optBoolean("autoLocalModel", false),
                 origin = if (retired) "" else json.getString("origin"),
                 model = if (retired) "" else json.getString("model"),
                 directModels = Route.entries.filter { it.direct }.mapNotNull { route ->

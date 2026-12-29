@@ -13,17 +13,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
-internal fun Workspace.contextStyle(privateChat: Boolean): String {
+internal fun Workspace.contextStyle(
+    privateChat: Boolean,
+    folder: String = chats.firstOrNull { it.id == active }?.folder.orEmpty(),
+    query: String = chats.firstOrNull { it.id == active }?.draft.orEmpty()
+): String {
     val instructions = persona?.style.orEmpty()
     if (!localOnly || privateChat || !useSummary) return instructions
-    val person = persona?.name.orEmpty()
-    val remembered = facts.filter { it.enabled && (it.persona.isBlank() || it.persona.equals(person, true)) }
-        .sortedByDescending { it.pinned }
-        .joinToString("\n") { fact ->
-        val pin = if (fact.pinned) "Pinned · " else ""
-        val tag = fact.project.takeIf { it.isNotBlank() }?.let { "[$it] " }.orEmpty()
-        "• " + pin + tag + fact.text
-    }
+    val remembered = memoryForPrompt(privateChat, folder, query).joinToString("\n", transform = ::promptFactLine)
     val memory = listOfNotNull(
         summary.takeIf { it.isNotBlank() }?.let { "Personal context supplied by the user:\n" + it },
         remembered.takeIf { it.isNotBlank() }?.let { "Saved facts supplied by the user:\n" + it }
@@ -42,6 +39,12 @@ internal fun PersonalContext(vm: AuviaModel, go: (Place) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var onlyPersona by rememberSaveable { mutableStateOf(false) }
     var factPersona by rememberSaveable { mutableStateOf("") }
+    var showSelection by rememberSaveable { mutableStateOf(false) }
+    val scopeProject = vm.chat.folder
+    val scopePersona = saved.persona?.name.orEmpty()
+    val selected = remember(saved, vm.temporary, scopeProject, vm.draft) {
+        saved.memoryForPrompt(vm.temporary, scopeProject, vm.draft)
+    }
     var hourText by rememberSaveable(saved.morningHour) { mutableStateOf(if (saved.morningHour in 0..23) saved.morningHour.toString() else "8") }
     val memoryReady = saved.summary.isNotBlank() || saved.facts.isNotEmpty()
     Text("About you", style = MaterialTheme.typography.titleLarge)
@@ -56,8 +59,20 @@ internal fun PersonalContext(vm: AuviaModel, go: (Place) -> Unit) {
         saved.summary.isBlank() && saved.facts.isEmpty() -> "Save a summary or a fact to enable memory."
         !saved.useSummary -> "Off · Saved memory stays out of new prompts."
         !saved.localOnly || vm.temporary -> "Paused · Only regular on-device chats use saved memory."
-        else -> "On · New on-device chat and voice include saved memory. Online requests do not."
+        else -> "On · New on-device chat and voice use relevant saved memory. Online requests do not directly receive it."
     }, color = MaterialTheme.colorScheme.primary)
+    TextButton(onClick = { showSelection = !showSelection }) { Text(if (showSelection) "Hide memory for current draft" else "Review memory for current draft") }
+    if (showSelection) {
+        Text(if (vm.draft.isBlank()) "No draft yet. This is the selection for an empty query." else "Selected for the active draft’s local model prompt.",
+            style = MaterialTheme.typography.bodySmall)
+        if (saved.useSummary && saved.localOnly && !vm.temporary && saved.summary.isNotBlank()) Text("Your memory summary is also included.")
+        if (selected.isEmpty()) Text("No saved facts selected.")
+        selected.forEach { item ->
+            Text(item.text)
+            Text(listOf(if (item.pinned) "Pinned" else "Saved fact", item.project.ifBlank { "All projects" }, item.persona.ifBlank { "All personas" }).joinToString(" · "),
+                style = MaterialTheme.typography.labelMedium)
+        }
+    }
     Text("Answers may quote these details. Review chat history before switching providers or sharing a conversation.",
         style = MaterialTheme.typography.bodyMedium)
     OutlinedTextField(text, { if (it.length <= 1500) draft = it }, Modifier.fillMaxWidth(),
@@ -69,14 +84,14 @@ internal fun PersonalContext(vm: AuviaModel, go: (Place) -> Unit) {
     if (saved.summary.isNotBlank()) TextButton(enabled = !vm.busy, onClick = { deleting = true }) { Text("Delete summary") }
     HorizontalDivider()
     Text("Saved facts", style = MaterialTheme.typography.titleMedium)
-    Text("Each fact can be pinned, limited to one persona, left out of new prompts, edited, or deleted. Blank persona means every on-device persona can use it. Up to $FACT_CAP facts stay on this phone.")
+    Text("Each fact can be pinned, limited to one project and persona, left out of prompts, edited, or deleted. Blank scopes mean every regular on-device chat can use it. Up to $FACT_CAP facts stay on this phone.")
     if (saved.facts.isNotEmpty()) {
         OutlinedTextField(query, { query = it.take(80) }, Modifier.fillMaxWidth(),
             shape = fieldShape(), label = { Text("Search facts") }, singleLine = true)
     }
     var editing by rememberSaveable { mutableStateOf("") }
     val shown = saved.facts.filter { item ->
-        item.id == editing || query.isBlank() || item.text.contains(query, true) || item.project.contains(query, true) || item.persona.contains(query, true)
+        item.id == editing || item.matchesMemorySearch(query)
     }.sortedByDescending { it.pinned }
     if (query.isNotBlank() && shown.isEmpty()) Text("No facts match that search.")
     shown.forEach { item ->
@@ -88,9 +103,14 @@ internal fun PersonalContext(vm: AuviaModel, go: (Place) -> Unit) {
                 if (editing == item.id) {
                     OutlinedTextField(fact, { if (it.length <= 280) fact = it }, Modifier.fillMaxWidth(), shape = fieldShape(),
                         label = { Text("Fact") }, singleLine = true)
+                    OutlinedTextField(project, { project = it.take(50) }, Modifier.fillMaxWidth(), shape = fieldShape(),
+                        label = { Text("Project name (optional, exact match)") }, singleLine = true)
+                    OutlinedTextField(factPersona, { factPersona = it.take(40) }, Modifier.fillMaxWidth(), shape = fieldShape(),
+                        label = { Text("Persona name (optional, exact match)") }, singleLine = true)
                     Button(enabled = !vm.busy && fact.trim().isNotEmpty(), onClick = {
                         runCatching { saved.replaceFact(item.id, fact, project, persona = factPersona.trim()) }
-                            .getOrNull()?.let { vm.update(it); editing = "" }
+                            .onSuccess { vm.update(it); editing = ""; fact = ""; project = ""; factPersona = "" }
+                            .onFailure { vm.notice = "Could not update. Check fact text, scope and duplicates." }
                     }) { Text("Update fact") }
                     if (saved.chosen.isNotBlank()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -100,7 +120,7 @@ internal fun PersonalContext(vm: AuviaModel, go: (Place) -> Unit) {
                             }, enabled = !vm.busy)
                         }
                     }
-                    TextButton(onClick = { editing = "" }) { Text("Cancel") }
+                    TextButton(onClick = { editing = ""; fact = ""; project = ""; factPersona = "" }) { Text("Cancel") }
                 } else Text(item.text)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(enabled = !vm.busy, onClick = { vm.update(saved.pinFact(item.id, !item.pinned)) }) {
@@ -116,7 +136,7 @@ internal fun PersonalContext(vm: AuviaModel, go: (Place) -> Unit) {
                         modifier = Modifier.semantics { contentDescription = "Use fact" })
                     TextButton(enabled = !vm.busy, onClick = {
                         val next = saved.withoutFact(item.id)
-                        if (editing == item.id) editing = ""
+                        if (editing == item.id) { editing = ""; fact = ""; project = ""; factPersona = "" }
                         vm.update(if (next.summary.isBlank() && next.facts.isEmpty()) next.copy(useSummary = false) else next)
                     }) { Text("Delete") }
                 }
@@ -124,35 +144,39 @@ internal fun PersonalContext(vm: AuviaModel, go: (Place) -> Unit) {
         }
     }
     if (saved.facts.size >= FACT_CAP) Text("$FACT_CAP facts saved. Delete one before adding another.")
-    OutlinedTextField(project, { if (it.length <= 40) project = it }, Modifier.fillMaxWidth(),
-        shape = fieldShape(), label = { Text("Project tag (optional)") }, singleLine = true)
-    OutlinedTextField(fact, { if (it.length <= 280) fact = it }, Modifier.fillMaxWidth(),
-        shape = fieldShape(), label = { Text("Add a fact") }, singleLine = true,
-        supportingText = { Text(fact.trim().length.toString() + " / 280") })
-    Button(enabled = !vm.busy && fact.trim().isNotEmpty() && saved.facts.size < FACT_CAP && editing.isBlank(), onClick = {
-        val persona = if (onlyPersona) saved.chosen else ""
-        runCatching { saved.withFact(fact, project = project, persona = persona) }.getOrNull()?.let { next ->
-            vm.update(next.copy(useSummary = true))
-            fact = ""
-            project = ""
+    if (editing.isBlank()) {
+        OutlinedTextField(project, { if (it.length <= 50) project = it }, Modifier.fillMaxWidth(),
+            shape = fieldShape(), label = { Text("Project name (optional, exact match)") }, singleLine = true)
+        if (scopeProject.isNotBlank()) TextButton(onClick = { project = scopeProject }) { Text("Use current project · $scopeProject") }
+        OutlinedTextField(fact, { if (it.length <= 280) fact = it }, Modifier.fillMaxWidth(),
+            shape = fieldShape(), label = { Text("Add a fact") }, singleLine = true,
+            supportingText = { Text(fact.trim().length.toString() + " / 280") })
+        Button(enabled = !vm.busy && fact.trim().isNotEmpty() && saved.facts.size < FACT_CAP && editing.isBlank(), onClick = {
+            val persona = if (onlyPersona) saved.chosen else ""
+            runCatching { saved.withFact(fact, project = project, persona = persona) }.onSuccess { next ->
+                vm.update(next.copy(useSummary = true))
+                fact = ""
+                project = ""
+            }.onFailure { vm.notice = "Could not save. Check fact text, scope and duplicates." }
+        }) { Text("Save fact") }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Only the current persona", Modifier.weight(1f))
+            Switch(onlyPersona, { onlyPersona = it }, enabled = saved.chosen.isNotBlank())
         }
-    }) { Text("Save fact") }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Only the current persona", Modifier.weight(1f))
-        Switch(onlyPersona, { onlyPersona = it }, enabled = saved.chosen.isNotBlank())
     }
-    val suggestions = vm.chat.turns.flatMap { memoryCandidates(it.question) }.distinct()
-        .filter { line -> saved.facts.none { it.text.equals(line, true) } }.take(6)
+    val suggestions = if (vm.temporary || !saved.localOnly) emptyList() else vm.chat.turns.asReversed().take(24)
+        .flatMap { memoryCandidates(it.question) }.distinct()
+        .filterNot { line -> saved.hasMemory(line, scopeProject, scopePersona) }.take(6)
     if (suggestions.isNotEmpty()) {
         Text("From this chat", style = MaterialTheme.typography.titleMedium)
-        Text("Nothing here is saved until you tap it.")
+        Text("Nothing is saved until you tap it. Facts apply to ${scopeProject.ifBlank { "all projects" }} and ${scopePersona.ifBlank { "all personas" }}.")
         suggestions.forEach { line ->
-            TextButton(enabled = !vm.busy && saved.facts.size < FACT_CAP, onClick = { vm.saveFacts(listOf(line)) }) { Text("Save · " + line) }
+            TextButton(enabled = !vm.busy && saved.facts.size < FACT_CAP, onClick = { vm.saveFacts(listOf(line), scopeProject, scopePersona) }) { Text("Save · " + line) }
         }
     }
     HorizontalDivider()
     Text("Morning brief", style = MaterialTheme.typography.titleMedium)
-    Text("An optional local notification. It can include pinned facts, the last confirmed forecast, and the next reminder. It does not contact a server.")
+    Text("An optional local notification. It can include enabled global pinned facts, the last confirmed forecast, and the next reminder. It does not contact a server.")
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(if (saved.morningHour in 0..23) "On at " + saved.morningHour + ":00" else "Off", Modifier.weight(1f))
         Switch(saved.morningHour in 0..23, { on ->
@@ -168,9 +192,7 @@ internal fun PersonalContext(vm: AuviaModel, go: (Place) -> Unit) {
         else vm.notice = "Use an hour from 0 to 23."
     }) { Text("Set this hour") }
     val briefContext = LocalContext.current
-    val pins = saved.facts.filter { it.enabled && it.pinned }.map { it.text }
-    val shared = if (pins.isNotEmpty()) emptyList() else saved.facts.filter { it.enabled && it.persona.isBlank() }.map { it.text }
-    val briefLines = (pins + shared + listOf(ForecastBoard.read(briefContext).line, nextReminderLine(briefContext)))
+    val briefLines = (saved.briefMemoryLines() + listOf(ForecastBoard.read(briefContext).line, nextReminderLine(briefContext)))
         .filter { it.isNotBlank() }.take(6)
     val day = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d"))
     val digest = writtenBrief(day, saved.morningHour, briefLines)
@@ -196,13 +218,23 @@ internal fun PersonalContext(vm: AuviaModel, go: (Place) -> Unit) {
     }
     HorizontalDivider()
     Text("Memory file", style = MaterialTheme.typography.titleMedium)
-    Text("Export is a JSON copy of the summary and facts. Import adds facts and does not delete the ones already here.")
+    Text("Export shares an unencrypted JSON copy. Choose a trusted destination. Import adds facts without deleting existing ones.")
     val context = LocalContext.current
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         runCatching {
             context.contentResolver.openInputStream(uri).use { input ->
-                val raw = input?.reader()?.readText().orEmpty()
+                val raw = requireNotNull(input).reader().use { reader ->
+                    val out = StringBuilder()
+                    val buffer = CharArray(4096)
+                    while (true) {
+                        val count = reader.read(buffer)
+                        if (count < 0) break
+                        require(out.length + count <= MEMORY_IMPORT_CAP)
+                        out.append(buffer, 0, count)
+                    }
+                    out.toString()
+                }
                 vm.update(applyMemoryFile(vm.state, raw))
                 vm.notice = "Memory file added. Turn on Use saved memory if it is off."
             }

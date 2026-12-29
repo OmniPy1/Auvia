@@ -47,7 +47,9 @@ class ReplyFlowTest {
     }
 
     @Test fun setupAndVoicePreferences() {
-        assertTrue(VoicePrefs.decode(JSONObject()).voiceAutoSend)
+        assertFalse(VoicePrefs.decode(JSONObject()).voiceAutoSend)
+        assertFalse(VoicePrefs().voiceAutoSend)
+        assertTrue(VoicePrefs.decode(VoicePrefs(voiceAutoSend = true).encode()).voiceAutoSend)
         assertFalse(VoicePrefs.decode(JSONObject().put("voiceAutoSend",false)).voiceAutoSend)
         assertFalse(VoicePrefs.decode(VoicePrefs(voiceBrowser = false).encode()).voiceBrowser)
         val dock = DockPrefs(tabs = setupItems, labels = false)

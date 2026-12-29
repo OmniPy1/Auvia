@@ -127,9 +127,7 @@ internal fun writtenBrief(day: String, hour: Int, lines: List<String>): String {
 
 internal fun writeBrief(context: Context, state: Workspace) {
     val forecast = ForecastBoard.read(context).line
-    val pins = state.facts.filter { it.enabled && it.pinned }.map { it.text }
-    val shared = if (pins.isNotEmpty()) emptyList() else state.facts.filter { it.enabled && it.persona.isBlank() }.map { it.text }
-    val lines = (pins + shared + listOf(forecast, nextReminderLine(context))).filter { it.isNotBlank() }.take(6)
+    val lines = (state.briefMemoryLines() + listOf(forecast, nextReminderLine(context))).filter { it.isNotBlank() }.take(6)
     val file = File(context.filesDir, BRIEF_FILE)
     val (oldHour, oldAt) = briefHeader(file.takeIf { it.exists() }?.readLines()?.firstOrNull())
     val hour = state.morningHour
@@ -243,11 +241,13 @@ private fun notify(context: Context, id: Int, title: String, text: String): Bool
         val open = PendingIntent.getActivity(context, id, Intent(context, MainActivity::class.java)
             .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val body = if (PrivacySettings.locked(context)) "Open Auvia to view details." else text
         val notice = Notification.Builder(context, channel)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(title)
-            .setContentText(text.lineSequence().first().take(140))
-            .setStyle(Notification.BigTextStyle().bigText(text.take(600)))
+            .setContentText(body.lineSequence().first().take(140))
+            .setStyle(Notification.BigTextStyle().bigText(body.take(600)))
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setAutoCancel(true)
             .setContentIntent(open)
             .build()

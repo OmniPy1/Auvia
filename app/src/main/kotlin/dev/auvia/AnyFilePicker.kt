@@ -17,7 +17,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 
-private data class FileRead(val uri: Uri, val item: ArchiveItem? = null, val number: Long = 1, val index: Boolean = false, val search: Boolean = false)
+private data class FileRead(val uri: Uri, val item: ArchiveItem? = null, val number: Long = 1, val index: Boolean = false, val search: Boolean = false, val plain: Boolean = false, val autoOffice: Boolean = false)
 
 @Composable
 internal fun anyFilePicker(vm: AuviaModel): () -> Unit {
@@ -26,7 +26,7 @@ internal fun anyFilePicker(vm: AuviaModel): () -> Unit {
     var request by remember { mutableStateOf<FileRead?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            if (target?.chat == vm.chat.id && uri.scheme == "content") request = FileRead(uri)
+            if (target?.chat == vm.chat.id && uri.scheme == "content") request = FileRead(uri, autoOffice = true)
             else vm.notice = "File selection interrupted. Choose the file again."
         }
         if (request == null) target = null
@@ -63,7 +63,9 @@ internal fun anyFilePicker(vm: AuviaModel): () -> Unit {
                 }
                 if (current.search) {
                     if (review == null) review = runInterruptible(Dispatchers.IO) {
-                        requireNotNull(resolver.openInputStream(current.uri)).use(::reviewArchive)
+                        requireNotNull(resolver.openInputStream(current.uri)).use { stream ->
+                            if (current.plain) reviewPlainText(stream) else reviewArchive(stream)
+                        }
                     }
                 } else if (current.index) {
                     if (archive == null) archive = runInterruptible(Dispatchers.IO) {
@@ -76,8 +78,12 @@ internal fun anyFilePicker(vm: AuviaModel): () -> Unit {
                             else archivePage(stream, current.item, current.number)
                         }
                     }
-                    result = page
-                    field = TextFieldValue(page.text)
+                    if (current.autoOffice && page.zip && fileName.substringAfterLast('.', "").lowercase() in setOf("docx", "xlsx", "pptx")) {
+                        request = FileRead(current.uri, search = true)
+                    } else {
+                        result = page
+                        field = TextFieldValue(page.text)
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -104,11 +110,12 @@ internal fun anyFilePicker(vm: AuviaModel): () -> Unit {
                         request = FileRead(current.uri, current.item)
                     }) { Text(if (current.index || current.search) "Raw file" else "First page") }
                     when {
-                        error -> Text("This page or archive could not be read. Check access and page number. Encrypted, damaged or oversized ZIP contents may be unavailable.")
+                        error -> Text(if (current.plain) "Unable to review UTF-8 text. The file may be inaccessible, binary, or use another encoding. Raw preview remains available."
+                            else "This page or archive could not be read. Check access and page number. Encrypted, damaged or oversized ZIP contents may be unavailable.")
                         current.search && review != null -> {
                             val document = requireNotNull(review)
                             Text("${document.kind} · ${document.excerpts.size} excerpts")
-                            Text(SEARCH_LIMITS, style = MaterialTheme.typography.bodySmall)
+                            Text(if (current.plain) PLAIN_SEARCH_LIMITS else SEARCH_LIMITS, style = MaterialTheme.typography.bodySmall)
                             document.omissions.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
                             OutlinedTextField(query, {
                                 if (it.length <= 120) { query = it; position = 0 }
@@ -141,9 +148,12 @@ internal fun anyFilePicker(vm: AuviaModel): () -> Unit {
                         result != null -> {
                             val page = requireNotNull(result)
                             if (page.zip && current.item == null) {
-                                Button(onClick = { request = FileRead(current.uri, search = true) }) { Text("Search DOCX, XLSX or ZIP") }
+                                Button(onClick = { request = FileRead(current.uri, search = true) }) { Text("Search DOCX, XLSX, PPTX or ZIP") }
                                 OutlinedButton(onClick = { request = FileRead(current.uri, index = true) }) { Text("Browse ZIP") }
                                 Text("Preview scans up to 128 entries, 32 MiB packed or 24 MiB expanded.")
+                            }
+                            if (!page.binary && !page.zip && current.item == null) {
+                                Button(onClick = { request = FileRead(current.uri, search = true, plain = true) }) { Text("Search document text") }
                             }
                             Text(if (page.binary) "Binary page · hexadecimal text only. This does not decode media or documents."
                                 else "UTF-8 preview · page " + page.number)
@@ -156,17 +166,17 @@ internal fun anyFilePicker(vm: AuviaModel): () -> Unit {
                             if (page.more || page.number > 1) {
                                 Row {
                                     TextButton(enabled = page.number > 1, onClick = {
-                                        request = current.copy(number = page.number - 1)
+                                        request = current.copy(autoOffice = false, number = page.number - 1)
                                     }) { Text("Previous") }
                                     TextButton(enabled = page.more, onClick = {
-                                        request = current.copy(number = page.number + 1)
+                                        request = current.copy(autoOffice = false, number = page.number + 1)
                                     }) { Text("Next") }
                                 }
                                 val destination = jump.toLongOrNull()?.takeIf { it > 0 }
                                 OutlinedTextField(jump, { if (it.length <= 19 && it.all(Char::isDigit)) jump = it },
                                     singleLine = true, label = { Text("Page · 2 KiB each") }, shape = fieldShape())
                                 TextButton(enabled = destination != null && destination != page.number,
-                                    onClick = { if (destination != null) request = current.copy(number = destination) }) {
+                                    onClick = { if (destination != null) request = current.copy(autoOffice = false, number = destination) }) {
                                     Text("Go to page")
                                 }
                             }

@@ -13,7 +13,8 @@ class MemoryFactsTest {
         assertEquals(saved, Workspace.decode(saved.encode()))
         assertTrue(saved.contextStyle(false).contains("Lives in Austin"))
         val tagged = style.withFact("Lives in Austin", id, "Home").copy(useSummary = true)
-        assertTrue(tagged.contextStyle(false).contains("[Home] Lives in Austin"))
+        assertFalse(tagged.contextStyle(false).contains("Lives in Austin"))
+        assertTrue(tagged.contextStyle(false, folder = "Home").contains("[Home] Lives in Austin"))
         assertEquals(tagged, Workspace.decode(tagged.encode()))
         assertTrue(saved.contextStyle(false).contains("Example memory"))
         assertFalse(saved.factEnabled(id, false).contextStyle(false).contains("Lives in Austin"))
@@ -68,4 +69,40 @@ class MemoryFactsTest {
         assertEquals("Keep", removed.summary)
         assertEquals(saved, removed.withFact("One line", id))
     }
+
+    @Test fun retrievalUsesOnlyAppropriateFactsAndRanksRelevantOnes() {
+        var saved = Workspace(useSummary = true, personas = listOf(Persona("Me", "", "")), chosen = "Me")
+            .withFact("I prefer green tea", project = "Kitchen", persona = "Me")
+            .withFact("One global pin")
+            .withFact("Kitchen secret", project = "Work")
+            .withFact("Persona secret", persona = "Other")
+            .withFact("Disabled tea fact")
+        saved = saved.pinFact(saved.facts[1].id, true).factEnabled(saved.facts[4].id, false)
+        repeat(15) { i -> saved = saved.withFact("Unrelated fact $i") }
+        val selected = saved.memoryForPrompt(false, "Kitchen", "What green tea should I buy?")
+        assertEquals("One global pin", selected.first().text)
+        assertEquals("I prefer green tea", selected[1].text)
+        assertTrue(selected.size <= 10)
+        assertTrue(selected.none { it.text.contains("secret", true) || it.text.startsWith("Disabled") })
+        assertTrue(saved.memoryForPrompt(false, "kitchen", "tea").none { it.project.isNotBlank() })
+        assertTrue(saved.memoryForPrompt(true, "Kitchen", "tea").isEmpty())
+        assertTrue(saved.copy(localOnly = false).memoryForPrompt(false, "Kitchen", "tea").isEmpty())
+        assertTrue(saved.copy(useSummary = false).memoryForPrompt(false, "Kitchen", "tea").isEmpty())
+        assertEquals(listOf("One global pin"), saved.briefMemoryLines())
+        assertTrue(saved.copy(useSummary = false).briefMemoryLines().isEmpty())
+        val long = (1..10).fold(Workspace(useSummary = true)) { state, i -> state.withFact("a".repeat(270) + i) }
+        assertTrue(long.memoryForPrompt(false, "", "").sumOf { promptFactLine(it).length + 1 } <= 1600)
+    }
+
+    @Test fun duplicatesAreScopedAndSearchMatchesMultipleFields() {
+        val saved = Workspace().withFact("I prefer tea", project = "Home")
+        assertTrue(runCatching { saved.withFact("i   prefer TEA", project = "Home") }.isFailure)
+        val other = saved.withFact("I prefer tea", project = "Work")
+        val mine = other.withFact("I prefer tea", project = "Home", persona = "Alice")
+        assertEquals(3, mine.facts.size)
+        assertEquals(listOf(mine.facts.last()), mine.facts.filter { it.matchesMemorySearch("Home tea Alice") })
+        assertEquals(2, applyMemoryFile(saved, memoryDocument(other)).facts.size)
+        assertTrue(runCatching { mine.replaceFact(mine.facts.last().id, "I prefer tea", "Home", "") }.isFailure)
+    }
+
 }

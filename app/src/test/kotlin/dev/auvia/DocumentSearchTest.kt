@@ -64,6 +64,48 @@ class DocumentSearchTest {
         assertTrue(many.omissions.any { "entry limit" in it })
     }
 
+    @Test fun presentationReadsSlideTextInNumericPartOrderAndSkipsNotes() {
+        fun slide(text: String) = """<p:sld xmlns:p="urn:presentation" xmlns:a="urn:drawing"><p:spTree><a:p/>
+            <a:p><a:r><a:t>$text </a:t></a:r><a:r><a:t>summary</a:t></a:r></a:p>
+            </p:spTree></p:sld>"""
+        val doc = review("ppt/slides/slide12.xml" to slide("Later"),
+            "ppt/slides/slide2.xml" to slide("First"),
+            "ppt/notesSlides/notesSlide2.xml" to slide("Private notes"),
+            "ppt/slides/_rels/slide2.xml.rels" to slide("Other"))
+        assertEquals("PPTX", doc.kind)
+        assertEquals(listOf("First summary", "Later summary"), doc.excerpts.map { it.text })
+        assertEquals("[deck.pptx · slide part 2 · paragraph 2]\nFirst summary", doc.excerpts.first().cite("deck.pptx"))
+        assertTrue(doc.search("Private notes").isEmpty())
+        assertTrue(doc.omissions.any { "Speaker notes" in it })
+    }
+
+    @Test fun presentationRejectsMaliciousAndMalformedPartsButContinues() {
+        val doc = review("ppt/slides/slide1.xml" to "<!DOCTYPE p [<!ENTITY x 'secret'>]><p><t>&x;</t></p>",
+            "ppt/slides/slide2.xml" to "<slide><p><t>invalid partial</t></p>",
+            "ppt/slides/slide3.xml" to "<slide><p><t>Readable</t></p></slide>")
+        assertEquals(listOf("Readable"), doc.excerpts.map { it.text })
+        assertTrue(doc.omissions.any { "invalid" in it })
+    }
+
+    @Test fun plainTextFindsLineNumbersAndRejectsBinary() {
+        val doc = reviewPlainText("\uFEFFalpha\r\n\nBeta and more".byteInputStream())
+        assertEquals("Text", doc.kind)
+        assertEquals(DocumentExcerpt("line 3", "Beta and more"), doc.search("BETA").single())
+        assertEquals("[report.txt · line 3]\nBeta", doc.search("line 3").single().cite("report.txt", "Beta"))
+        assertTrue(runCatching { reviewPlainText("binary\u0000".byteInputStream()) }.isFailure)
+    }
+
+    @Test fun plainTextBoundsInputAndHandlesAnInterruptedUtf8CodePoint() {
+        val size = 2 * 1024 * 1024
+        val bytes = ("a".repeat(size - 1) + "😀 beyond limit").toByteArray()
+        val input = bytes.inputStream()
+        val doc = reviewPlainText(input)
+        assertEquals(bytes.size - size - 1, input.available())
+        assertEquals(300_000, doc.excerpts.sumOf { it.text.length })
+        assertTrue(doc.omissions.any { "2 MiB" in it })
+        assertTrue(doc.omissions.any { "character limit" in it })
+    }
+
     @Test fun pdfRespectsBoundsReportsOmissionsAndOnlyInsertsCheckedText() {
         assertFalse(validPdfRange(0, 1))
         assertFalse(validPdfRange(4, 3))

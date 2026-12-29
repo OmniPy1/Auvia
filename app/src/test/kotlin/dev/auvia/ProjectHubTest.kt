@@ -44,4 +44,18 @@ class ProjectHubTest {
         assertTrue(runCatching { projectText(saved.chats, "Bravo", false) }.isFailure)
         assertTrue(runCatching { projectText(saved.chats, "", true) }.isFailure)
     }
+
+    @Test fun renameKeepsFactsScopedIncludingLongProjectNames() {
+        val source = saved.withFact("Work instructions", project = "Alpha")
+            .withFact("Other instructions", project = "Bravo").copy(useSummary = true)
+        val name = "Long project name " + "a".repeat(25)
+        val renamed = requireNotNull(renameProject(source, "Alpha", name))
+        assertEquals(name, renamed.facts.first().project)
+        assertEquals(source.facts.first().id, renamed.facts.first().id)
+        assertEquals("Bravo", renamed.facts.last().project)
+        assertTrue(renamed.contextStyle(false, folder = name).contains("Work instructions"))
+        assertFalse(renamed.contextStyle(false, folder = "Bravo").contains("Work instructions"))
+        assertEquals(renamed, Workspace.decode(renamed.encode()))
+    }
+
 }

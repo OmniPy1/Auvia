@@ -7,7 +7,10 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.StatFs
 import android.text.format.Formatter
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -141,6 +144,86 @@ private fun snapshot(context: Context, rate: Float?): DeviceSnapshot {
     return DeviceSnapshot(DateFormat.getTimeInstance().format(Date()), rows, guidance(signals))
 }
 
+internal enum class DisplayPace(val label: String) {
+    AUTO("Automatic"), SAVER("Battery saver"), BALANCED("Balanced"), FLUID("Maximum fluidity"), CUSTOM("Custom")
+}
+
+internal fun availableRates(rates: List<Float>): List<Float> =
+    rates.filter { it.isFinite() && it > 0 }.distinct().sorted()
+
+internal fun requestedRate(mode: DisplayPace, rates: List<Float>, custom: Float = 0f): Float {
+    val choices = availableRates(rates)
+    if (choices.isEmpty()) return 0f
+    return when (mode) {
+        DisplayPace.AUTO -> 0f
+        DisplayPace.SAVER -> choices.first()
+        DisplayPace.BALANCED -> choices.minByOrNull { kotlin.math.abs(it - 60f) } ?: 0f
+        DisplayPace.FLUID -> choices.last()
+        DisplayPace.CUSTOM -> choices.firstOrNull { kotlin.math.abs(it - custom) < .1f } ?: 0f
+    }
+}
+
+internal object DisplayPreferences {
+    private fun prefs(context: Context) = context.getSharedPreferences("display-pace", Context.MODE_PRIVATE)
+    fun mode(context: Context): DisplayPace = DisplayPace.entries.firstOrNull {
+        it.name == prefs(context).getString("mode", "")
+    } ?: DisplayPace.AUTO
+    fun custom(context: Context) = prefs(context).getFloat("custom", 0f)
+    fun save(context: Context, mode: DisplayPace, custom: Float) {
+        prefs(context).edit().putString("mode", mode.name).putFloat("custom", custom).apply()
+    }
+    fun rates(view: android.view.View): List<Float> {
+        val display = view.display ?: return emptyList()
+        val current = display.mode
+        return availableRates(display.supportedModes.filter {
+            it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight
+        }.map { it.refreshRate })
+    }
+    fun apply(activity: android.app.Activity) {
+        val window = activity.window
+        val target = requestedRate(mode(activity), rates(window.decorView), custom(activity))
+        val attrs = window.attributes
+        if (attrs.preferredRefreshRate != target) {
+            attrs.preferredRefreshRate = target
+            window.attributes = attrs
+        }
+    }
+}
+
+@Composable
+private fun DisplayPaceControls() {
+    val activity = LocalActivity.current ?: return
+    val view = LocalView.current
+    var mode by remember { mutableStateOf(DisplayPreferences.mode(activity)) }
+    var custom by remember { mutableFloatStateOf(DisplayPreferences.custom(activity)) }
+    val rates = DisplayPreferences.rates(view)
+    fun choose(next: DisplayPace, rate: Float = custom) {
+        mode = next
+        custom = rate
+        DisplayPreferences.save(activity, next, rate)
+        DisplayPreferences.apply(activity)
+    }
+    Text("Display fluidity", style = MaterialTheme.typography.titleMedium)
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        DisplayPace.entries.forEach { option ->
+            FilterChip(selected = mode == option, onClick = { choose(option) }, label = { Text(option.label) })
+        }
+    }
+    if (mode == DisplayPace.CUSTOM) {
+        if (rates.isEmpty()) Text("No display modes reported.")
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            rates.forEach { rate ->
+                FilterChip(selected = custom == rate, onClick = { choose(mode, rate) },
+                    label = { Text(String.format(Locale.getDefault(), "%.1f Hz", rate)) })
+            }
+        }
+    }
+    val preferred = requestedRate(mode, rates, custom)
+    Text(if (preferred == 0f) "Requested: system default" else String.format(Locale.getDefault(), "Requested: %.1f Hz", preferred))
+    Text("Android decides the actual display rate. Higher rates may use more power; this does not guarantee a matching frame rate.",
+        style = MaterialTheme.typography.bodySmall)
+}
+
 @Composable
 fun DevicePanel() {
     val context = LocalContext.current.applicationContext
@@ -148,6 +231,7 @@ fun DevicePanel() {
     var expanded by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Device resources", style = MaterialTheme.typography.titleLarge)
+        DisplayPaceControls()
         OutlinedButton(onClick = { expanded = !expanded }) {
             Text(if (expanded) "Hide readings" else "Show readings")
         }

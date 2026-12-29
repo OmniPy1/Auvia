@@ -51,7 +51,7 @@ internal fun previewPath(question: String, localOnly: Boolean, provider: Route):
             "Review your question before opening it in a browser.")
     }
     if (localOnly) return PathPreview(TurnPath.MODEL, "On-device model",
-        "Uses the model selected on this phone. No network.")
+        "Uses the selected local mode on this phone. Model inference has no network.")
     return PathPreview(TurnPath.MODEL, provider.label,
-        "Needs a separate approval before anything is sent. This screen does not estimate a price.")
+        "Typed requests need a separate approval. Opted-in voice can auto-send; charges may apply.")
 }

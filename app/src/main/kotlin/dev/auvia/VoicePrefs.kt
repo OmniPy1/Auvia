@@ -28,7 +28,7 @@ internal fun speakerKey(route: Route, host: String, model: String): String? {
 }
 
 internal fun AuviaModel.currentSpeakerKey(): String? =
-    if (localOnly) state.weightId.ifEmpty { "device" } else speakerKey(state.provider, serverHost, model.trim())
+    if (localOnly) (if (state.autoLocalModel) "device-auto" else state.weightId.ifEmpty { "device" }) else speakerKey(state.provider, serverHost, model.trim())
 
 internal fun AuviaModel.effectiveVoice(): VoicePrefs = state.voice.forModel(currentSpeakerKey())
 
@@ -46,7 +46,7 @@ data class VoicePrefs(
     val autoStop: Boolean = false,
     val liveTranscript: Boolean = true,
     val soundEffects: Boolean = false,
-    val voiceAutoSend: Boolean = true,
+    val voiceAutoSend: Boolean = false,
     val voiceBrowser: Boolean = true,
     val chatWake: Boolean = false,
     val favoriteSpeakers: List<String> = emptyList(),
@@ -111,7 +111,7 @@ data class VoicePrefs(
             autoStop = json.opt("autoStop") == true,
             liveTranscript = json.optBoolean("liveTranscript", true),
             soundEffects = json.opt("soundEffects") == true,
-            voiceAutoSend = json.optBoolean("voiceAutoSend", true),
+            voiceAutoSend = json.optBoolean("voiceAutoSend", false),
             voiceBrowser = json.optBoolean("voiceBrowser", true),
             chatWake = json.opt("chatWake") == true,
             favoriteSpeakers = speakerIds(json.optJSONArray("favoriteSpeakers"), 24),

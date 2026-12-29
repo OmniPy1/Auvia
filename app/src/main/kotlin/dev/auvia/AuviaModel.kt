@@ -14,18 +14,36 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     private val ledger = DeviceLedger(application)
     private val engines = Engines(application)
     internal val deviceModels = DeviceModels(application, viewModelScope)
-    val localName get() = if (state.weightId.isEmpty()) "Gemini Nano"
-        else deviceModels.installed.find { it.id == state.weightId }?.name ?: "Missing model"
-    val localStatus get() = if (state.weightId.isEmpty()) availability
+    private fun localModelName(id: String) = if (id.isEmpty() || id == "Gemini Nano") "Gemini Nano"
+        else deviceModels.installed.find { it.id == id }?.name ?: "Missing model"
+    internal fun autoLocalChoice(question: String): LocalRecommendation? =
+        chooseLocalModel(question, state.weightId, availability == "Ready", deviceModels.installed)
+    val localName get() = if (state.autoLocalModel) "Auto · on device" else localModelName(state.weightId)
+    val localStatus get() = if (state.autoLocalModel) {
+        if (autoLocalChoice(draft) != null) "Ready" else availability.takeUnless { it == "Ready" } ?: "No model ready"
+    } else if (state.weightId.isEmpty()) availability
         else if (deviceModels.installed.any { it.id == state.weightId }) "Ready" else "Import again"
-    private fun deviceRequest(text: String) = Request(Route.DEVICE, "", state.weightId.ifEmpty { "Gemini Nano" }, text)
+    private fun deviceRequest(text: String, question: String = draft): Request {
+        val id = if (state.autoLocalModel) autoLocalChoice(question)?.id ?: "" else state.weightId
+        // If no model is known ready yet, the existing Nano inference path probes AICore.
+        return Request(Route.DEVICE, "", id.ifEmpty { "Gemini Nano" }, text)
+    }
+    fun useAutoDevice(on: Boolean) {
+        if (busy || listing || keyBusy || !loaded || importing || pictureBusy || deviceModels.installing) return
+        dismiss()
+        attachment = null
+        benchmark.clear()
+        update(state.copy(localOnly = true, autoLocalModel = on))
+        notice = ""
+        if (on && availability == "Not checked") checkDevice(false)
+    }
     fun useDevice(id: String) {
         if (busy || listing || !loaded || importing || pictureBusy) return
         if (id.isNotEmpty() && deviceModels.installed.none { it.id == id }) return
         dismiss()
         attachment = null
-        if (state.weightId != id) benchmark.clear()
-        update(state.copy(localOnly = true, weightId = id))
+        if (state.weightId != id || state.autoLocalModel) benchmark.clear()
+        update(state.copy(localOnly = true, weightId = id, autoLocalModel = false))
         notice = ""
         deviceModels.status = ""
     }
@@ -167,7 +185,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     val benchmark = BenchmarkSession()
     fun startBenchmark() {
         if (!loaded || busy || importing || listing || probing || benchmark.running ||
-            voice.capturing || !localOnly || localStatus != "Ready") return
+            voice.capturing || !localOnly || state.autoLocalModel || localStatus != "Ready") return
         val id = ++epoch
         stopVoice()
         busy = true
@@ -568,6 +586,10 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     internal var pendingPhone by mutableStateOf<PhoneDraft?>(null)
         private set
     internal var pendingFacts by mutableStateOf<List<String>>(emptyList())
+    internal var pendingFactsProject by mutableStateOf("")
+        private set
+    internal var pendingFactsPersona by mutableStateOf("")
+        private set
     internal var pendingReminder by mutableStateOf<ReminderDraft?>(null)
     internal var requestPicture by mutableStateOf(false)
     internal var pictureSeed by mutableStateOf("")
@@ -746,7 +768,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     // A typed search may enter here only from the nearby review sheet with a position already approved.
     private fun startLookup(query: VoiceQuery, approved: WeatherPlace? = null, spoken: Boolean = true) {
         if (!foreground || query.text != draft || busy || attachment != null) return
-        if (approved == null && (!spoken || !state.voice.voiceAutoSend || temporary)) return
+        if (approved == null && (!spoken || !canAutoSendVoice(state.voice.voiceAutoSend, query.text) || temporary)) return
         if (approved != null && query.nearby == null) return
         val route = state.provider
         val host = serverHost
@@ -861,7 +883,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     internal fun prepareVoice(transcript: String) {
         if (!foreground || temporary || transcript.isBlank() || transcript != draft || attachment != null ||
             pending != null || lookup != null || voice.capturing) return
-        prepareTurn(true, false, state.voice.voiceAutoSend)
+        prepareTurn(true, false, canAutoSendVoice(state.voice.voiceAutoSend, transcript))
     }
 
     private fun prepareTurn(spokenTurn: Boolean, skipLookup: Boolean, automatic: Boolean) {
@@ -910,7 +932,8 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                 if (lines.isNotEmpty()) {
                     dismiss()
                     stopVoice()
-                    pendingFacts = lines
+                    if (temporary) notice = "Temporary chats cannot save memory. Return to a regular chat first."
+                    else queueMemory(lines)
                     return
                 }
             }
@@ -965,24 +988,46 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
 
     fun dismiss() { pending = null; speakPending = false; lookup = null }
 
-    internal fun saveFacts(lines: List<String>) {
-        if (!loaded || busy || lines.isEmpty()) return
+    internal fun saveFacts(
+        lines: List<String>,
+        project: String = pendingFactsProject,
+        persona: String = pendingFactsPersona
+    ) {
+        if (!loaded || busy || temporary || lines.isEmpty()) return
         var next = state
         for (line in lines) {
             if (next.facts.size >= FACT_CAP) break
-            if (next.facts.any { it.text.equals(line, true) }) continue
-            next = runCatching { next.withFact(line) }.getOrDefault(next)
+            if (next.hasMemory(line, project, persona)) continue
+            next = runCatching { next.withFact(line, project = project, persona = persona) }.getOrDefault(next)
         }
-        if (next.summary.isNotBlank() || next.facts.isNotEmpty()) next = next.copy(useSummary = true)
-        update(next)
         pendingFacts = emptyList()
-        notice = "Saved to memory on this phone. Online chats do not receive it."
+        if (next.facts.size == state.facts.size) {
+            notice = "No new memory saved. Check scope, duplicates or available space."
+            return
+        }
+        val added = next.facts.size - state.facts.size
+        update(next.copy(useSummary = true))
+        notice = "Saved $added to memory on this phone. Online chats do not directly receive saved facts."
+    }
+
+    private fun queueMemory(lines: List<String>) {
+        if (temporary) return
+        val project = chat.folder
+        val persona = state.persona?.name.orEmpty()
+        val found = lines.filterNot { state.hasMemory(it, project, persona) }.distinct().take(6)
+        if (found.isEmpty()) {
+            notice = "No new memory to save in this scope."
+            return
+        }
+        pendingFactsProject = project
+        pendingFactsPersona = persona
+        pendingFacts = found
     }
 
     private fun offerMemory(text: String) {
         if (!localOnly || temporary) return
-        val found = memoryCandidates(text).filter { line -> state.facts.none { it.text.equals(line, true) } }
-        if (found.isNotEmpty()) pendingFacts = found
+        val found = memoryCandidates(text)
+        if (found.isNotEmpty()) queueMemory(found)
     }
 
     internal fun describePhoto(jpeg: ByteArray, onText: (String) -> Unit) {
@@ -1041,7 +1086,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
 
     private fun dispatch(approval: Request?, spokenTurn: Boolean = false, voiceOnly: Boolean = false) {
         val req = if (voiceOnly) {
-            if (!foreground || !state.voice.voiceAutoSend || temporary || !spokenTurn || localOnly || attachment != null) return
+            if (!foreground || !canAutoSendVoice(state.voice.voiceAutoSend, draft) || temporary || !spokenTurn || localOnly || attachment != null) return
             Request(state.provider, serverHost, model.trim(), draft)
         } else request() ?: return
         if (!req.authorized(localOnly, approval)) return
@@ -1058,7 +1103,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         attachment = null
         val speakOnCompletion = state.voice.readReplies && !temporary
         val spokenReply = spokenTurn && !temporary && selected == null
-        val label = if (localOnly) localName + " · device" else req.route.label + " · " + req.model + " · " + req.origin
+        val label = if (localOnly) localModelName(req.model) + " · device" else req.route.label + " · " + req.model + " · " + req.origin
         if (!localOnly && !temporary) update(state.copy(origin = req.origin, model = req.model))
         stopVoice()
         busy = true

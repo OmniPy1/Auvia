@@ -125,6 +125,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun onResume() {
         super.onResume()
+        window.decorView.post { DisplayPreferences.apply(this) }
         vm.foreground = !privacyLocked
     }
     override fun onPause() {
@@ -320,7 +321,8 @@ private fun WorkspaceScreen(vm: AuviaModel, requested: Place?, action: String, c
                 title = { Text("Save to memory?") },
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("These stay on this phone. They are added only to new on-device chats and voice. Nothing is sent.")
+                        Text("Only regular on-device chats use saved facts. Nothing is sent.")
+                        Text("Project: ${vm.pendingFactsProject.ifBlank { "All projects" }} · Persona: ${vm.pendingFactsPersona.ifBlank { "All personas" }}")
                         vm.pendingFacts.forEach { Text(it) }
                     }
                 },
@@ -711,7 +713,7 @@ private fun ModelControls(vm: AuviaModel, voice: () -> Unit, chat: () -> Unit) {
     if (vm.localOnly) {
         Text("Android AICore · No cloud fallback", style = MaterialTheme.typography.labelLarge)
         Text("Gemini Nano · " + vm.availability)
-        if (vm.availability == "Ready" && vm.state.weightId.isNotEmpty()) {
+        if (vm.availability == "Ready" && (vm.state.autoLocalModel || vm.state.weightId.isNotEmpty())) {
             TextButton(onClick = { vm.useDevice("") }) { Text("Use Gemini Nano") }
         }
         OutlinedButton(enabled = !vm.probing && !vm.busy, onClick = { vm.checkDevice(false) }) {

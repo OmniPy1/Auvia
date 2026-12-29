@@ -80,13 +80,13 @@ private fun score(rows: List<Measurement>) =
 @Composable
 internal fun BenchmarkControls(vm: AuviaModel) {
     val session = vm.benchmark
-    val ready = vm.localOnly && vm.localStatus == "Ready"
+    val ready = vm.localOnly && !vm.state.autoLocalModel && vm.localStatus == "Ready"
     val allowed = ready && !vm.busy && !vm.probing && !vm.listing && !vm.importing &&
         !vm.voice.capturing && !session.running
     var preview by remember { mutableStateOf(false) }
     Text("Model benchmark", style = MaterialTheme.typography.titleLarge)
     Text(vm.localName + " · Suite 1 · Four synthetic prompts on this device. No chats, notes or role instructions are used.")
-    if (!ready) Text("Choose on-device generation and check availability under Model first.")
+    if (!ready) Text("Select one manual on-device model and check its availability under Models first.")
     if (session.running) {
         LinearProgressIndicator(Modifier.fillMaxWidth())
         OutlinedButton(onClick = vm::stop) { Text("Stop benchmark") }

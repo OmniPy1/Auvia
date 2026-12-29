@@ -23,6 +23,18 @@ internal fun LocalCatalog(vm: AuviaModel, chat: () -> Unit) {
     var dolphin by rememberSaveable { mutableStateOf(false) }
     val handler = LocalUriHandler.current
     Text(vm.localName + " · " + vm.localStatus, style = MaterialTheme.typography.titleMedium)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Auto-select an offline model")
+            Text("Chooses only ready models on this phone. Never routes to an online provider.",
+                style = MaterialTheme.typography.bodySmall)
+            if (vm.state.autoLocalModel) vm.autoLocalChoice(vm.draft)?.let {
+                Text(it.name + " · " + it.reason, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+        Switch(checked = vm.state.autoLocalModel, enabled = enabled,
+            onCheckedChange = vm::useAutoDevice)
+    }
     if (library.installing || library.status.isNotBlank()) {
         Text(library.status)
         if (library.installing) {
@@ -37,8 +49,8 @@ internal fun LocalCatalog(vm: AuviaModel, chat: () -> Unit) {
                 Text(model.name)
                 Text(model.mb.toString() + " MB · " + model.id.take(8), style = MaterialTheme.typography.bodySmall)
             }
-            TextButton(enabled = enabled && vm.state.weightId != model.id, onClick = { vm.useDevice(model.id) }) {
-                Text(if (vm.state.weightId == model.id) "Selected" else "Use")
+            TextButton(enabled = enabled && (vm.state.autoLocalModel || vm.state.weightId != model.id), onClick = { vm.useDevice(model.id) }) {
+                Text(if (!vm.state.autoLocalModel && vm.state.weightId == model.id) "Selected" else "Use")
             }
             TextButton(enabled = enabled, onClick = { deleting = model }) { Text("Remove") }
         }

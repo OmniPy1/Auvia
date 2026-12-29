@@ -125,7 +125,8 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
         val model = if (offline) vm.state.weightId else vm.model
         val host = vm.serverHost
         val clean = vm.attachment == null && !vm.temporary
-        fun sameModel() = offline == vm.localOnly && if (offline) model == vm.state.weightId
+        val autoLocal = vm.state.autoLocalModel
+        fun sameModel() = offline == vm.localOnly && if (offline) model == vm.state.weightId && autoLocal == vm.state.autoLocalModel
             else route == vm.state.provider && model == vm.model && host == vm.serverHost
         original = before
         reply = null
@@ -475,7 +476,7 @@ fun VoiceControls(vm: AuviaModel) {
             if (tab == 0) {
                 Text("Voice mode", style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                VoiceOption("Ask by voice", "Send final speech to your model or a live lookup. Online requests omit chat history and may cost money. With location permission, weather or nearby searches may send rounded coordinates to Open-Meteo or OpenStreetMap. Turn off for review.",
+                VoiceOption("Ask by voice", "Send final speech to your model or a live lookup. Online requests omit chat history and may cost money. Recognized sensitive requests still ask for review. With location permission, weather or nearby searches may send rounded coordinates to Open-Meteo or OpenStreetMap. Turn off for review.",
                     prefs.voiceAutoSend) { apply(prefs.copy(voiceAutoSend = it)) }
                 if (prefs.voiceAutoSend) VoiceOption("Search in browser",
                     "When your model has no built-in web search, open spoken web searches in Google. Turn off to keep them in your draft.",

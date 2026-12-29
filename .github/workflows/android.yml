@@ -15,7 +15,7 @@ permissions:
   actions: read
 concurrency:
   group: android-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   candidate:
     if: github.event.repository.private == true
@@ -64,7 +64,8 @@ jobs:
           "$tools/aapt" dump badging Auvia-candidate.apk > "$RUNNER_TEMP/manifest.txt"
           grep -q "package: name='dev.auvia.candidate14'" "$RUNNER_TEMP/manifest.txt"
           if grep -q application-debuggable "$RUNNER_TEMP/manifest.txt"; then exit 1; fi
-          sha256sum Auvia-candidate.apk Auvia-candidate.cdx.json > SHA256SUMS
+          git archive --format=zip --prefix=Auvia-0.14.0/ -o Auvia-source.zip HEAD
+          sha256sum Auvia-candidate.apk Auvia-candidate.cdx.json Auvia-source.zip > SHA256SUMS
       - name: Allow runner access to its Android emulator
         run: |
           sudo chown "$(id -un)" /dev/kvm
@@ -120,6 +121,7 @@ jobs:
           path: |
             Auvia-candidate.apk
             Auvia-candidate.cdx.json
+            Auvia-source.zip
             SHA256SUMS
           if-no-files-found: error
           retention-days: 7

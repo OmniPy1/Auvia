@@ -35,7 +35,7 @@ internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modi
     var open by remember { mutableStateOf(false) }
     val ready = !vm.busy && vm.loaded && !vm.listing && !vm.importing && !vm.pictureBusy
     val current = if (vm.localOnly) vm.localName else vm.model.ifBlank { vm.state.provider.label }
-    val displayName = showName || (if (vm.localOnly) vm.state.weightId.isNotBlank() else vm.model.isNotBlank())
+    val displayName = showName || (if (vm.localOnly) vm.state.autoLocalModel || vm.state.weightId.isNotBlank() else vm.model.isNotBlank())
     val fill = MaterialTheme.colorScheme.onSurface.copy(alpha = .075f)
     Box(modifier) {
         if (displayName) {
@@ -67,13 +67,18 @@ internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modi
                     vm.setLocal(true)
                     configure()
                 }
+                ModelChoice("Auto · on device", "Choose a ready local model for each request",
+                    vm.localOnly && vm.state.autoLocalModel, ready) {
+                    open = false
+                    vm.useAutoDevice(true)
+                }
                 vm.deviceModels.installed.forEach { model ->
-                    ModelChoice(model.name, "Offline · " + model.mb + " MB", vm.localOnly && vm.state.weightId == model.id, ready) {
+                    ModelChoice(model.name, "Offline · " + model.mb + " MB", vm.localOnly && !vm.state.autoLocalModel && vm.state.weightId == model.id, ready) {
                         open = false
                         vm.useDevice(model.id)
                     }
                 }
-                ModelChoice("Gemini Nano", "Android AICore · " + vm.availability, vm.localOnly && vm.state.weightId.isEmpty(), ready) {
+                ModelChoice("Gemini Nano", "Android AICore · " + vm.availability, vm.localOnly && !vm.state.autoLocalModel && vm.state.weightId.isEmpty(), ready) {
                     open = false
                     vm.useDevice("")
                     if (vm.availability != "Ready") { vm.checkDevice(false); configure() }

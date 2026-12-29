@@ -268,7 +268,7 @@ internal fun Workbenches(vm: AuviaModel, chat: () -> Unit) {
                         style = MaterialTheme.typography.bodyMedium)
                     SelectionContainer { Text(result) }
                     val fits = result.length <= 12000 && runCatching {
-                        contextWindow(Conversation(draft = result),vm.state.contextStyle(false))
+                        contextWindow(Conversation(draft = result),vm.state.contextStyle(false, thread.folder, result))
                     }.isSuccess
                     if (!fits) Text("Too long for Chat with the current context. Copy a selection or shorten the source.")
                     Button(onClick = {

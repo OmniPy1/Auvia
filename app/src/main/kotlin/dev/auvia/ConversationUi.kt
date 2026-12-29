@@ -288,7 +288,10 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
                         }
                         if (vm.attachment == null && vm.draft.isNotBlank() && vm.draft.length <= 512) {
                             val path = previewPath(vm.draft, vm.localOnly, vm.state.provider)
-                            val hint = if (path.path == TurnPath.MODEL)
+                            val hint = if (path.path == TurnPath.MODEL && vm.localOnly && vm.state.autoLocalModel)
+                                vm.autoLocalChoice(vm.draft)?.let { it.name + " · " + it.reason + " · on device" }
+                                    ?: "Auto · no ready local model. Check Models."
+                            else if (path.path == TurnPath.MODEL)
                                 routeAdvice(vm.localOnly, vm.state.freeOnly, looksPrivate(vm.draft), vm.localStatus == "Ready")
                             else path.title + " · " + path.detail
                             Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)

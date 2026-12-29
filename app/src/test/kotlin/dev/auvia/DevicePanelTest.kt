@@ -6,6 +6,19 @@ import org.junit.Test
 class DevicePanelTest {
     private val usual = DeviceSignals(Heat.NORMAL, false, false, 80, false)
 
+    @Test fun displayRequestsOnlyUseActuallyReportedModes() {
+        val rates = listOf(60f, 120f, 165f, 60f, Float.NaN, -1f)
+        assertEquals(listOf(60f, 120f, 165f), availableRates(rates))
+        assertEquals(0f, requestedRate(DisplayPace.AUTO, rates), 0f)
+        assertEquals(60f, requestedRate(DisplayPace.SAVER, rates), 0f)
+        assertEquals(60f, requestedRate(DisplayPace.BALANCED, rates), 0f)
+        assertEquals(165f, requestedRate(DisplayPace.FLUID, rates), 0f)
+        assertEquals(120f, requestedRate(DisplayPace.CUSTOM, rates, 120f), 0f)
+        assertEquals(0f, requestedRate(DisplayPace.CUSTOM, rates, 144f), 0f)
+        assertEquals(0f, requestedRate(DisplayPace.FLUID, emptyList()), 0f)
+        assertEquals(90f, requestedRate(DisplayPace.FLUID, listOf(60f, 90f)), 0f)
+    }
+
     @Test fun thermalPressureOutranksPowerAndMemory() {
         val limited = usual.copy(saver = true, lowMemory = true)
         assertEquals(Guidance.MEMORY, guidance(limited))

@@ -50,7 +50,7 @@ internal fun PrivacyControls() {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("Lock when leaving Auvia")
-            Text("Use your phone's screen lock. This also blocks screenshots and recent-app previews.",
+            Text("Use your phone's screen lock. Also hides widget details and blocks screenshots and recent-app previews.",
                 style = MaterialTheme.typography.bodySmall)
         }
         Switch(lock, { enabled ->
@@ -60,6 +60,7 @@ internal fun PrivacyControls() {
                     lock = enabled
                     if (enabled) activity.stopService(Intent(activity, BubbleService::class.java))
                     activity.refreshScreenProtection()
+                    ShortcutWidget.refreshPrivacy(activity)
                     error = ""
                 } else error = "Could not save protection. Try again."
             }

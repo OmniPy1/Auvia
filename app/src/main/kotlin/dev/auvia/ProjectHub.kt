@@ -51,7 +51,9 @@ internal fun renameProject(state: Workspace, folder: String, name: String): Work
         state.chats.any { it.folder != folder && it.folder.equals(name, true) }) return null
     val brief = state.projectBriefs[folder]
     val moved = if (brief == null) state.projectBriefs else state.projectBriefs - folder + (name to brief)
-    return state.copy(projectBriefs = moved, chats = state.chats.map { if (it.folder == folder) it.copy(folder = name) else it })
+    return state.copy(projectBriefs = moved,
+        chats = state.chats.map { if (it.folder == folder) it.copy(folder = name) else it },
+        facts = state.facts.map { if (it.project == folder) it.copy(project = name) else it })
 }
 
 internal fun projectText(chats: List<Conversation>, folder: String, drafts: Boolean): String {

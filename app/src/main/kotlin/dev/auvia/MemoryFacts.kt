@@ -13,12 +13,65 @@ data class MemoryFact(
     init {
         require(id.matches(Regex("[0-9a-fA-F-]{8,40}")))
         require(text.length in 1..280 && text == text.trim() && text.none { it.isISOControl() })
-        require(project.length <= 40 && project == project.trim() && project.none { it.isISOControl() })
+        require(project.length <= 50 && project == project.trim() && project.none { it.isISOControl() })
         require(persona.length <= 40 && persona == persona.trim() && persona.none { it.isISOControl() })
     }
 }
 
 internal const val FACT_CAP = 80
+internal const val MEMORY_IMPORT_CAP = 80000
+private const val PROMPT_FACT_CAP = 10
+private const val PROMPT_FACT_CHARS = 1600
+
+private fun normalizedFact(text: String) = text.trim().replace(Regex("\\s+"), " ").lowercase(java.util.Locale.ROOT)
+
+internal fun MemoryFact.sameScopedFact(otherText: String, otherProject: String, otherPersona: String) =
+    project == otherProject.trim() && persona == otherPersona.trim() && normalizedFact(text) == normalizedFact(otherText)
+
+internal fun MemoryFact.sameScopedFact(other: MemoryFact) = sameScopedFact(other.text, other.project, other.persona)
+
+internal fun Workspace.hasMemory(text: String, project: String, persona: String) =
+    facts.any { it.sameScopedFact(text, project, persona) }
+
+private val memoryWords = Regex("[\\p{L}\\p{N}]{2,}")
+private val commonWords = setOf("the", "and", "for", "that", "this", "with", "your", "you", "what", "how", "when", "where", "who", "can", "could", "would", "should", "are", "was", "were", "have", "has", "had", "not", "but", "from", "about", "some", "into", "my", "me", "is", "it", "to", "in", "on", "or", "of", "at", "an", "do", "be", "as")
+private fun memoryTerms(text: String): Set<String> = memoryWords.findAll(text.lowercase(java.util.Locale.ROOT))
+    .map { it.value }.filterNot { it in commonWords }.toSet()
+
+/** Only scoped, explicitly saved local memory is eligible. Recent facts break relevance ties. */
+internal fun Workspace.memoryForPrompt(privateChat: Boolean, folder: String, query: String): List<MemoryFact> {
+    if (privateChat || !localOnly || !useSummary) return emptyList()
+    val who = persona?.name.orEmpty()
+    val terms = memoryTerms(query)
+    val eligible = facts.asReversed().filter { item -> item.enabled &&
+        (item.project.isBlank() || item.project == folder) && (item.persona.isBlank() || item.persona == who) }
+        .distinctBy { Triple(normalizedFact(it.text), it.project, it.persona) }
+    val scores = eligible.associateWith { memoryTerms(it.text).intersect(terms).size }
+    val ranked = eligible.sortedWith(compareByDescending<MemoryFact> { it.pinned }
+        .thenByDescending { scores.getValue(it) }.thenByDescending { it.project.isNotBlank() }
+        .thenByDescending { it.persona.isNotBlank() })
+    var remaining = PROMPT_FACT_CHARS
+    return ranked.distinctBy { normalizedFact(it.text) }.filter { item ->
+        val cost = promptFactLine(item).length + 1
+        if (cost > remaining) false else { remaining -= cost; true }
+    }.take(PROMPT_FACT_CAP)
+}
+
+internal fun promptFactLine(fact: MemoryFact): String {
+    val pin = if (fact.pinned) "Pinned · " else ""
+    val tag = fact.project.takeIf(String::isNotBlank)?.let { "[$it] " }.orEmpty()
+    return "• " + pin + tag + fact.text
+}
+
+/** Never expose a project or persona fact in a general notification. */
+internal fun Workspace.briefMemoryLines(): List<String> = facts.filter {
+    useSummary && it.enabled && it.pinned && it.project.isBlank() && it.persona.isBlank()
+}.map { it.text }
+
+internal fun MemoryFact.matchesMemorySearch(query: String): Boolean = query.trim().split(Regex("\\s+")).all { term ->
+    listOf(text, project, persona).any { it.contains(term, ignoreCase = true) }
+}
+
 
 internal fun Workspace.withFact(
     text: String,
@@ -26,7 +79,9 @@ internal fun Workspace.withFact(
     project: String = "",
     persona: String = ""
 ): Workspace {
-    val next = facts + MemoryFact(id, text.trim(), project = project.trim(), persona = persona.trim())
+    val incoming = MemoryFact(id, text.trim(), project = project.trim(), persona = persona.trim())
+    require(!hasMemory(incoming.text, incoming.project, incoming.persona)) { "A fact with this scope is already saved." }
+    val next = facts + incoming
     require(next.size <= FACT_CAP && next.map { it.id }.distinct().size == next.size)
     return copy(facts = next)
 }
@@ -42,6 +97,7 @@ internal fun Workspace.pinFact(id: String, pinned: Boolean) =
 internal fun Workspace.replaceFact(id: String, text: String, project: String, persona: String): Workspace {
     val current = facts.first { it.id == id }
     val updated = MemoryFact(id, text.trim(), current.enabled, project.trim(), current.pinned, persona.trim())
+    require(facts.none { it.id != id && it.sameScopedFact(updated) }) { "A fact with this scope is already saved." }
     return copy(facts = facts.map { if (it.id == id) updated else it })
 }
 
@@ -73,7 +129,7 @@ internal fun memoryDocument(state: Workspace): String = org.json.JSONObject()
     }).toString()
 
 internal fun applyMemoryFile(current: Workspace, raw: String): Workspace {
-    require(raw.length in 2..80000)
+    require(raw.length in 2..MEMORY_IMPORT_CAP)
     val json = org.json.JSONObject(raw)
     require(json.getInt("version") == 1)
     val summary = json.optString("summary")
@@ -86,7 +142,7 @@ internal fun applyMemoryFile(current: Workspace, raw: String): Workspace {
         val row = rows.getJSONArray(index)
         require(row.length() == 6)
         val fact = MemoryFact(row.getString(0), row.getString(1), row.getBoolean(2), row.getString(3), row.getBoolean(4), row.getString(5))
-        if (next.facts.any { it.id == fact.id || it.text.equals(fact.text, true) }) continue
+        if (next.facts.any { it.id == fact.id || it.sameScopedFact(fact) }) continue
         next = next.copy(facts = next.facts + fact)
     }
     return next.copy(useSummary = current.useSummary)

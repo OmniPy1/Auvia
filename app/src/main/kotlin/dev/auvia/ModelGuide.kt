@@ -48,7 +48,7 @@ internal fun Workspace.projectContext(folder: String, privateChat: Boolean): Str
     return projectBriefs[folder]?.let { "Project instructions supplied by the user:\n" + it }.orEmpty()
 }
 
-internal fun AuviaModel.chatStyle(): String = listOf(state.contextStyle(temporary), state.projectContext(chat.folder, temporary),
+internal fun AuviaModel.chatStyle(): String = listOf(state.contextStyle(temporary, chat.folder, chat.draft), state.projectContext(chat.folder, temporary),
     state.styles[preferenceId()].orEmpty()).filter(String::isNotBlank).joinToString("\n\n")
 
 @Composable
@@ -58,6 +58,7 @@ internal fun ModelGuide(vm: AuviaModel, voice: () -> Unit) {
     HorizontalDivider()
     Text(if (vm.localOnly) vm.localName else vm.model,style = MaterialTheme.typography.titleMedium)
     when {
+        vm.localOnly && vm.state.autoLocalModel -> Text("Chooses a ready on-device model for each request. Manual model preferences are retained.")
         vm.localOnly && vm.state.weightId.isNotEmpty() -> Text("Offline text chat · CPU · up to 4,096 tokens. Answers use up to 512 tokens, or 256 when memory is tight, and more CPU threads when the phone has room. Chat stays on this device.")
         vm.localOnly -> Text("On-device text generation for short questions, summaries and rewrites. Auvia checks readiness and can request the Android download where offered.")
         vm.state.provider.direct -> Text(vm.descriptions[vm.model] ?: "Direct text chat. Model access and charges depend on your provider account.")

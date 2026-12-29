@@ -35,6 +35,7 @@ private const val ENTRY_LIMIT = 2 * MIB
 private const val MEMORY_LIMIT = 6 * MIB
 private const val CHARACTER_LIMIT = 300_000
 private const val RESULT_LIMIT = 4000
+internal const val PLAIN_SEARCH_LIMITS = "First 2 MiB of UTF-8 text · 4,000 excerpts or 300,000 characters."
 internal const val SEARCH_LIMITS = "First 128 entries · 32 MiB packed · 24 MiB expanded · 2 MiB per file · 6 MiB retained · 4,000 excerpts or 300,000 characters."
 
 private fun checkSearch() {
@@ -64,6 +65,7 @@ private fun safeEntry(path: String) = path.length in 1..256 && !path.startsWith(
 // are drained through the expanded-byte budget before moving to the next header.
 private fun collectEntries(input: InputStream, notes: MutableSet<String>): Map<String, ByteArray> {
     val entries = linkedMapOf<String, ByteArray>()
+    val seen = mutableSetOf<String>()
     val scratch = ByteArray(8192)
     var expanded = 24 * MIB
     var retained = MEMORY_LIMIT
@@ -74,7 +76,7 @@ private fun collectEntries(input: InputStream, notes: MutableSet<String>): Map<S
                 checkSearch()
                 val entry = zip.nextEntry ?: return entries
                 val path = entry.name
-                val keep = !entry.isDirectory && safeEntry(path) && path !in entries
+                val keep = !entry.isDirectory && safeEntry(path) && seen.add(path)
                 if (!entry.isDirectory && !keep) notes += "Skipped unsafe or duplicate paths."
                 val bytes = ByteArrayOutputStream()
                 var size = 0
@@ -115,6 +117,77 @@ private fun decode(bytes: ByteArray): String = Charsets.UTF_8.newDecoder()
     .also { text -> require(text.none { it.isISOControl() && it !in "\r\n\t" }) }
 
 private class ReviewFull : RuntimeException()
+
+private class ExcerptCollector {
+    val excerpts = mutableListOf<DocumentExcerpt>()
+    private var remaining = CHARACTER_LIMIT
+
+    fun add(source: String, value: String) {
+        checkSearch()
+        val text = value.trim()
+        if (text.isEmpty()) return
+        var offset = 0
+        while (offset < text.length) {
+            if (remaining == 0 || excerpts.size == RESULT_LIMIT) throw ReviewFull()
+            var end = minOf(text.length, offset + minOf(3000, remaining))
+            if (end < text.length && text[end - 1].isHighSurrogate()) end--
+            if (end == offset) throw ReviewFull()
+            val label = if (offset == 0 && end == text.length) source else "$source · char ${offset + 1}"
+            excerpts += DocumentExcerpt(label, text.substring(offset, end))
+            remaining -= end - offset
+            offset = end
+        }
+    }
+
+    fun discardFrom(index: Int) {
+        // Refund only the text from the failed part.
+        for (i in index until excerpts.size) remaining += excerpts[i].text.length
+        excerpts.subList(index, excerpts.size).clear()
+    }
+}
+
+/** Search plain UTF-8 files without reading the whole source into memory. */
+internal fun reviewPlainText(input: InputStream): DocumentReview {
+    val bytes = ByteArrayOutputStream()
+    val scratch = ByteArray(8192)
+    while (bytes.size() < ENTRY_LIMIT) {
+        checkSearch()
+        val count = input.read(scratch, 0, minOf(scratch.size, ENTRY_LIMIT - bytes.size()))
+        if (count < 0) break
+        require(count > 0)
+        bytes.write(scratch, 0, count)
+    }
+    checkSearch()
+    val truncated = bytes.size() == ENTRY_LIMIT && input.read() >= 0
+    val data = bytes.toByteArray()
+    // A truncated final code point isn't invalid content. Only omit a suffix that
+    // could be an incomplete UTF-8 code point, never invalid bytes in the middle.
+    var length = data.size
+    if (truncated && length > 0) {
+        var start = length - 1
+        while (start > 0 && length - start <= 3 && data[start].toInt() and 0xC0 == 0x80) start--
+        val head = data[start].toInt() and 0xFF
+        val needed = when (head) {
+            in 0xC2..0xDF -> 2
+            in 0xE0..0xEF -> 3
+            in 0xF0..0xF4 -> 4
+            else -> 0
+        }
+        if (needed > length - start && (start + 1 until length).all {
+                data[it].toInt() and 0xC0 == 0x80
+            }) length = start
+    }
+    val text = decode(if (length == data.size) data else data.copyOf(length))
+    val notes = mutableListOf("UTF-8 lines only. Formatting and embedded media are omitted.")
+    if (truncated) notes += "Reached the 2 MiB text limit. Later content omitted."
+    val collector = ExcerptCollector()
+    try {
+        text.lineSequence().forEachIndexed { index, line -> collector.add("line ${index + 1}", line) }
+    } catch (_: ReviewFull) {
+        notes += "Reached the excerpt or character limit. Later content omitted."
+    }
+    return DocumentReview("Text", collector.excerpts, notes)
+}
 
 // Only consume the string values of known OOXML elements. Reject DTDs before
 // parsing the decoded character stream, including on Android's Expat backend.
@@ -168,24 +241,13 @@ internal fun reviewArchive(input: InputStream): DocumentReview {
     val files = collectEntries(input, notes)
     val word = "word/document.xml" in files
     val sheets = files.keys.filter { it.startsWith("xl/worksheets/") && it.endsWith(".xml") }
-    val excerpts = mutableListOf<DocumentExcerpt>()
-    var remaining = CHARACTER_LIMIT
-    fun add(source: String, value: String) {
-        checkSearch()
-        val text = value.trim()
-        if (text.isEmpty()) return
-        var offset = 0
-        while (offset < text.length) {
-            if (remaining == 0 || excerpts.size == RESULT_LIMIT) throw ReviewFull()
-            var end = minOf(text.length, offset + minOf(3000, remaining))
-            if (end < text.length && text[end - 1].isHighSurrogate()) end--
-            if (end == offset) throw ReviewFull()
-            val label = if (offset == 0 && end == text.length) source else "$source · char ${offset + 1}"
-            excerpts += DocumentExcerpt(label, text.substring(offset, end))
-            remaining -= end - offset
-            offset = end
-        }
-    }
+    val slidePattern = Regex("""ppt/slides/slide([1-9][0-9]{0,8})\.xml""")
+    val slides = files.keys.mapNotNull { path ->
+        slidePattern.matchEntire(path)?.groupValues?.get(1)?.toIntOrNull()?.let { path to it }
+    }.sortedBy { it.second }
+    val collector = ExcerptCollector()
+    val excerpts = collector.excerpts
+    fun add(source: String, value: String) = collector.add(source, value)
     fun parse(path: String, block: (String) -> Unit) {
         val before = excerpts.size
         try {
@@ -195,11 +257,11 @@ internal fun reviewArchive(input: InputStream): DocumentReview {
         } catch (e: ReviewFull) {
             throw e
         } catch (_: Exception) {
-            excerpts.subList(before, excerpts.size).clear()
+            collector.discardFrom(before)
             notes += "Skipped binary, non-UTF-8 or invalid content."
         }
     }
-    val kind = if (word) "DOCX" else if (sheets.isNotEmpty()) "XLSX" else "ZIP"
+    val kind = if (word) "DOCX" else if (sheets.isNotEmpty()) "XLSX" else if (slides.isNotEmpty()) "PPTX" else "ZIP"
     try {
         when (kind) {
             "DOCX" -> {
@@ -229,6 +291,15 @@ internal fun reviewArchive(input: InputStream): DocumentReview {
                         val text = if (type == "s") strings.getOrNull(value.trim().toIntOrNull() ?: -1) else value
                         if (text == null) notes += "Skipped unresolved shared strings (limit 50,000)."
                         else add("$sheet · $label", text)
+                    }
+                }
+            }
+            "PPTX" -> {
+                notes += "Slide text only, including hidden slides. Slide part numbers may differ from presentation order. Speaker notes, layouts, images and charts omitted."
+                for ((path, number) in slides) parse(path) { xml ->
+                    var paragraph = 0
+                    readOfficePart(xml, "p") { _, _, text ->
+                        add("slide part $number · paragraph ${++paragraph}", text)
                     }
                 }
             }
