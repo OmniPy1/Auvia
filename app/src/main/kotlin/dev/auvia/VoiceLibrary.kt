@@ -17,15 +17,16 @@ import java.util.Locale
 
 internal data class LibraryVoice(
     val id: String, val name: String, val detail: String, val language: String,
-    val category: String, val installed: Boolean
+    val category: String, val installed: Boolean, val languages: List<String> = listOf(language)
 )
 
 internal fun voiceLibrary(available: List<Speaker>, installed: Set<SpeechPack>): List<LibraryVoice> =
     SpeechPack.entries.reversed().flatMap { pack ->
         NeuralVoice.ids.map { id ->
             LibraryVoice(pack.prefix + id, "${pack.title} $id",
-                if (id.startsWith("F")) "Female style · English · Neural"
-                else "Male style · English · Neural", "en", pack.title, pack in installed)
+                if (id.startsWith("F")) "Female style · ${pack.languages.size} languages · Neural"
+                else "Male style · ${pack.languages.size} languages · Neural", "en", pack.title, pack in installed,
+                pack.languages)
         }
     } + listOf(LibraryVoice("", "Automatic", "Device language", "", "Android", true)) +
         available.map { speaker ->
@@ -38,7 +39,7 @@ internal fun matchingVoices(
     language: String = ""
 ): List<LibraryVoice> {
     val filtered = entries.filter { entry ->
-        (language.isEmpty() || entry.language == language) &&
+        (language.isEmpty() || language in entry.languages) &&
             query.trim().split(Regex("\\s+")).filter(String::isNotBlank).all { term ->
                 "${entry.name} ${entry.detail} ${entry.category}".contains(term, ignoreCase = true)
             } && when (filter) {
@@ -55,12 +56,12 @@ internal fun matchingVoices(
 
 @Composable
 internal fun VoiceLibrarySheet(
-    vm: AuviaModel, output: VoicePrefs, close: () -> Unit, choose: (String) -> Unit
+    vm: AuviaModel, output: VoicePrefs, close: () -> Unit, choose: (VoicePrefs) -> Unit
 ) {
     val voice = vm.voice
     val prefs = vm.state.voice
     val entries = voiceLibrary(voice.speakers, voice.installedPacks)
-    val languages = listOf("") + entries.map { it.language }.filter(String::isNotBlank).distinct().sorted()
+    val languages = listOf("") + entries.flatMap { it.languages }.filter(String::isNotBlank).distinct().sorted()
     val filters = listOf("All", "Installed", "Favorites", "Recent", "Neural packs", "Android")
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("All") }
@@ -124,15 +125,23 @@ internal fun VoiceLibrarySheet(
                                             if (favorite) "Remove favorite ${item.name}" else "Favorite ${item.name}")
                                     }
                                 }
+                                val selectedOutput = output.previewOutput(item.id).let { selected ->
+                                    val pack = SpeechPack.fromId(item.id)
+                                    if (pack != null && language in pack.languages) selected.copy(neuralLanguage = language)
+                                    else selected
+                                }
+                                val isSelected = item.id == output.voiceName && selectedOutput.neuralLanguage == output.neuralLanguage
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     TextButton(enabled = item.installed && vm.foreground && !voice.capturing && !voice.sessionVisible,
-                                        onClick = { voice.preview("Hello, this is Auvia. How can I help today?", output.previewOutput(item.id)) }) {
+                                        onClick = {
+                                            voice.preview(voicePreview(selectedOutput), selectedOutput)
+                                        }) {
                                         Text("Preview")
                                     }
-                                    TextButton(enabled = item.installed && item.id != output.voiceName, onClick = {
+                                    TextButton(enabled = item.installed && !isSelected, onClick = {
                                         dismiss()
-                                        choose(item.id)
-                                    }) { Text(if (item.id == output.voiceName) "Selected" else "Use voice") }
+                                        choose(selectedOutput)
+                                    }) { Text(if (isSelected) "Selected" else "Use voice") }
                                 }
                             }
                         }
@@ -164,11 +173,15 @@ internal fun AdditionalSpeechEngines(vm: AuviaModel) {
                 Text(if (expanded) "Hide options" else "Explore Kokoro, Pocket TTS and Piper")
             }
             if (expanded) {
-                Text("HayaiTTS includes Kokoro, Pocket TTS, Piper and other local models. These engines are not bundled with Auvia. Choose and install a voice in the separate app, then set its Android text-to-speech engine and refresh Auvia's voice library. Auvia only offers Android voices reported as installed and offline; external engine privacy depends on that app.")
+                Text("Kokoro, Pocket TTS, Piper and other local models are available through compatible external Android speech engines. These engines are not bundled with Auvia. Install the engine separately, set it as Android's preferred speech engine and refresh Auvia's library. Auvia offers only voices reported as installed and offline; the external engine controls its own privacy.")
+                OutlinedButton(onClick = {
+                    runCatching { openOnline { uri.openUri("https://k2-fsa.github.io/sherpa/onnx/tts/apk-engine.html") } }
+                        .onFailure { vm.notice = if (networkPolicy.offline) OFFLINE_NOTICE else "Could not open the project page." }
+                }) { Text("Official Sherpa Kokoro and Piper engines") }
                 OutlinedButton(onClick = {
                     runCatching { openOnline { uri.openUri("https://github.com/HayaiApp/HayaiTTS/releases") } }
                         .onFailure { vm.notice = if (networkPolicy.offline) OFFLINE_NOTICE else "Could not open the project page." }
-                }) { Text("Open official engine releases") }
+                }) { Text("HayaiTTS releases") }
                 OutlinedButton(onClick = {
                     runCatching { context.startActivity(Intent("com.android.settings.TTS_SETTINGS")) }
                         .recoverCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }

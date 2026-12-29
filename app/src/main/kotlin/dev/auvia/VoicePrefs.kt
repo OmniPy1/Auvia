@@ -13,8 +13,8 @@ enum class VoiceLook(val title: String) {
 // Recognition services use different scales. This only controls a visual, never a recording decision.
 internal fun visualLevel(db: Float): Float = if (db.isFinite()) ((db + 2f) / 14f).coerceIn(0f, 1f) else 0f
 
-data class VoiceOutput(val id: String, val speed: Int, val pitch: Int) {
-    init { require(speed in 50..200 && pitch in 70..130) }
+data class VoiceOutput(val id: String, val speed: Int, val pitch: Int, val neuralLanguage: String = "en") {
+    init { require(speed in 50..200 && pitch in 70..130 && neuralLanguage in studioVoiceLanguages) }
 }
 
 // No credentials, endpoint strings or model names enter the voice preferences.
@@ -52,26 +52,32 @@ data class VoicePrefs(
     val chatWake: Boolean = false,
     val favoriteSpeakers: List<String> = emptyList(),
     val recentSpeakers: List<String> = emptyList(),
-    val pronunciations: Map<String, String> = emptyMap()
+    val pronunciations: Map<String, String> = emptyMap(),
+    val neuralLanguage: String = "en"
 ) {
     init {
         require(speed in 50..200 && pitch in 70..130)
         require(pronunciations.size <= 32 && pronunciations.all { (key, value) -> validPronunciation(key, value) })
         require(inputTag.isEmpty() || Locale.forLanguageTag(inputTag).language.isNotEmpty())
+        require(neuralLanguage in studioVoiceLanguages)
     }
 
     internal fun previewOutput(id: String): VoicePrefs =
-        if (SpeechPack.fromId(id) != null) copy(voiceName = id, pitch = 100, speed = speed.coerceIn(70, 160))
-        else copy(voiceName = id)
+        SpeechPack.fromId(id)?.let { pack ->
+            copy(voiceName = id, pitch = 100, speed = speed.coerceIn(70, 160),
+                neuralLanguage = pack.outputLanguage(neuralLanguage))
+        } ?: copy(voiceName = id)
 
     internal fun forModel(key: String?): VoicePrefs {
         val selected = key?.let { modelVoices[it] } ?: return this
-        return copy(voiceName = selected.id, speed = selected.speed, pitch = selected.pitch)
+        return copy(voiceName = selected.id, speed = selected.speed, pitch = selected.pitch,
+            neuralLanguage = selected.neuralLanguage)
     }
 
     internal fun withOutput(key: String?, output: VoicePrefs): VoicePrefs =
-        if (key == null) copy(voiceName = output.voiceName, speed = output.speed, pitch = output.pitch)
-        else copy(modelVoices = modelVoices + (key to VoiceOutput(output.voiceName, output.speed, output.pitch)))
+        if (key == null) copy(voiceName = output.voiceName, speed = output.speed, pitch = output.pitch,
+            neuralLanguage = output.neuralLanguage)
+        else copy(modelVoices = modelVoices + (key to VoiceOutput(output.voiceName, output.speed, output.pitch, output.neuralLanguage)))
 
     internal fun usedSpeaker(id: String): VoicePrefs =
         if (!validSpeakerId(id) || id.isEmpty()) this
@@ -83,7 +89,7 @@ data class VoicePrefs(
             else (listOf(id) + favoriteSpeakers).distinct().take(24))
 
     fun encode(): JSONObject = JSONObject()
-        .put("voice", voiceName).put("input", inputTag)
+        .put("voice", voiceName).put("input", inputTag).put("neuralLanguage", neuralLanguage)
         .put("speed", speed).put("pitch", pitch)
         .put("readReplies", readReplies).put("visual", showVisual).put("look", look.name)
 
@@ -96,7 +102,7 @@ data class VoicePrefs(
         .put("pronunciations", JSONObject(pronunciations))
         .put("byModel", JSONObject().also { map ->
             modelVoices.forEach { (key, v) ->
-                map.put(key, JSONObject().put("voice", v.id).put("speed", v.speed).put("pitch", v.pitch))
+                map.put(key, JSONObject().put("voice", v.id).put("speed", v.speed).put("pitch", v.pitch).put("neuralLanguage", v.neuralLanguage))
             }
         })
 
@@ -109,7 +115,8 @@ data class VoicePrefs(
             json.optJSONObject("byModel")?.let { map ->
                 map.keys().asSequence().associateWith { key ->
                     val item = map.getJSONObject(key)
-                    VoiceOutput(item.getString("voice"), item.getInt("speed"), item.getInt("pitch"))
+                    VoiceOutput(item.getString("voice"), item.getInt("speed"), item.getInt("pitch"),
+                        item.optString("neuralLanguage").takeIf { it in studioVoiceLanguages } ?: "en")
                 }
             }.orEmpty(), json.optBoolean("longPauses", false),
             autoStop = json.opt("autoStop") == true,
@@ -125,7 +132,8 @@ data class VoicePrefs(
                     val value = objectValue.opt(key) as? String
                     if (value != null && validPronunciation(key, value)) key to value else null
                 }.toMap()
-            }.orEmpty()
+            }.orEmpty(),
+            neuralLanguage = json.optString("neuralLanguage").takeIf { it in studioVoiceLanguages } ?: "en"
         )
     }
 }

@@ -188,7 +188,7 @@ internal object NeuralVoice {
         return voiceTensor(style.getJSONObject("style_dp")) to voiceTensor(style.getJSONObject("style_ttl"))
     }
 
-    suspend fun speak(context: Context, text: String, id: String, speed: Int, pack: SpeechPack = SpeechPack.CLASSIC, emit: suspend (FloatArray) -> Unit) =
+    suspend fun speak(context: Context, text: String, id: String, speed: Int, pack: SpeechPack = SpeechPack.CLASSIC, language: String = "en", emit: suspend (FloatArray) -> Unit) =
         withContext(Dispatchers.Default) {
             mutex.withLock {
                 val dir = pack.home(context)
@@ -199,9 +199,10 @@ internal object NeuralVoice {
                 }
                 val index = readIndex(dir)
                 val (dp, ttl) = readStyle(dir, id)
-                val segments = voiceUtterances(text)
+                require(language in pack.languages)
+                val segments = voiceUtterances(text, language)
                 require(segments.isNotEmpty())
-                runSpeech(dir, segments, index, dp, ttl, speed.coerceIn(70, 160), emit)
+                runSpeech(dir, segments, index, dp, ttl, speed.coerceIn(70, 160), language, emit)
             }
         }
 }

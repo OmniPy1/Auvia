@@ -31,4 +31,19 @@ class SpeechPrefsTest {
         assertEquals(100, user.copy(pitch = 130).previewOutput(user.voiceName).pitch)
         assertNull(SpeechPack.fromId("android"))
     }
+
+    @Test fun neuralLanguagePersistsSeparatelyFromDictationAndPerModelVoice() {
+        val source = VoicePrefs(inputTag = "en-US", voiceName = "supertonic3:F1", neuralLanguage = "ja")
+        val french = source.previewOutput("supertonic:F1").copy(neuralLanguage = "fr")
+        val saved = source.withOutput("device", french)
+        val restored = VoicePrefs.decode(saved.encode())
+        assertEquals(saved, restored)
+        assertEquals("ja", restored.neuralLanguage)
+        assertEquals("fr", restored.forModel("device").neuralLanguage)
+        assertEquals("en-US", restored.forModel("device").inputTag)
+        assertEquals("en", restored.previewOutput("supertonic:M2").neuralLanguage)
+        assertEquals("ja", restored.previewOutput("supertonic3:M2").neuralLanguage)
+        assertEquals("en", VoicePrefs.decode(saved.encode().put("neuralLanguage", "unknown")).neuralLanguage)
+        assertEquals("en", VoicePrefs.decode(saved.encode().apply { remove("neuralLanguage") }).neuralLanguage)
+    }
 }

@@ -46,4 +46,14 @@ class VoiceLibraryTest {
             org.json.JSONArray(listOf("good", "good", "", "bad\nname", "x".repeat(129)))))
         assertEquals(listOf("good"), decoded.favoriteSpeakers)
     }
+
+    @Test fun neuralLanguageFiltersReflectBothInstalledModelLanguageSets() {
+        val entries = voiceLibrary(emptyList(), setOf(SpeechPack.CLASSIC, SpeechPack.STUDIO))
+        val prefs = VoicePrefs()
+        assertEquals(20, matchingVoices(entries, "", "Installed", prefs, "es").size)
+        val japanese = matchingVoices(entries, "", "Installed", prefs, "ja")
+        assertEquals(10, japanese.size)
+        assertTrue(japanese.all { it.category == "Supertonic 3" })
+        assertTrue(matchingVoices(entries, "", "All", prefs, "fa").isEmpty())
+    }
 }

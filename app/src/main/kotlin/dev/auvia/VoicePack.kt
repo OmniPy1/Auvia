@@ -26,7 +26,7 @@ private fun PackPanel(vm: AuviaModel, overrideKey: String?, pack: SpeechPack) {
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(pack.title, style = MaterialTheme.typography.titleMedium)
-            Text("10 neural voices · English · Offline", style = MaterialTheme.typography.bodyMedium)
+            Text("10 neural voices · ${pack.languages.size} languages · Offline", style = MaterialTheme.typography.bodyMedium)
             if (busy && voice.activePack == pack) {
                 if (voice.packChecking || voice.packRemoving) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -78,7 +78,7 @@ private fun PackPanel(vm: AuviaModel, overrideKey: String?, pack: SpeechPack) {
                         if (removePack) vm.update(vm.state.copy(voice = now.withoutNeuralVoices(pack)))
                         else if (damaged) vm.notice = "Voice pack repaired. Your voice selections were kept."
                         else if (now == before) {
-                            val first = now.forModel(overrideKey).copy(voiceName = pack.prefix + "F1", speed = 100, pitch = 100)
+                            val first = now.forModel(overrideKey).previewOutput(pack.prefix + "F1").copy(speed = 100, pitch = 100)
                             vm.update(vm.state.copy(voice = now.withOutput(overrideKey, first).usedSpeaker(first.voiceName)))
                         } else vm.notice = "Voices installed. Select one in Voice settings."
                     }

@@ -322,6 +322,7 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
                         }
                     }
                     HorizontalDivider(Modifier.padding(vertical = 4.dp), color = colors.outlineVariant.copy(alpha = .4f))
+                    SheetAction("Screenshot", Icons.Rounded.PhotoLibrary) { menu = false; scans.screenshots() }
                     SheetAction("Any file", Icons.Rounded.AttachFile) { menu = false; anyFile() }
                     SheetAction("Audio or video", Icons.Rounded.PlayArrow) { menu = false; mediaFile() }
                     SheetAction("Scan PDF page", Icons.Rounded.PictureAsPdf) { menu = false; choosePdf() }

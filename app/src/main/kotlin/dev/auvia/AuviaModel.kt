@@ -59,6 +59,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     }
     private val providerKeys = ProviderKeys(application)
     internal val google = GoogleSession(application, viewModelScope)
+    internal val brave = BraveSession(application, viewModelScope)
     internal var attachment by mutableStateOf<WholeFile?>(null)
     private var sessionKey by mutableStateOf("")
     private var keyHost by mutableStateOf("")
@@ -625,6 +626,80 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         prepare(item.spoken, skipLookup = true)
     }
 
+    internal val groundedSearchReady get() = brave.ready && !brave.busy && !networkPolicy.offline &&
+        !keyBusy && !state.freeOnly && (if (localOnly) localStatus == "Ready" else
+            state.provider.direct && hasKey && model.isNotBlank() &&
+                Request(state.provider, serverHost, model.trim(), "Search").let { it.authorized(false, it) })
+
+    internal fun searchGrounded(item: Lookup, city: String) {
+        if (!currentLookup(item) || !groundedSearchReady) return
+        val weather = item.weather
+        val searchCity = weather?.city?.ifBlank { city.trim() }
+        val question = when {
+            item.nearby != null -> {
+                if (!validCity(city.trim())) return
+                item.question + " in " + city.trim()
+            }
+            weather != null -> {
+                if (searchCity == null || !validCity(searchCity)) return
+                explicitWeatherSearch(item.question, weather.copy(city = searchCity))
+            }
+            else -> item.question
+        }
+        if (question.length > 512) { notice = "Shorten the search question."; return }
+        val local = localOnly
+        fun selected() = if (localOnly) deviceRequest("Search", item.question)
+            else Request(state.provider, serverHost, model.trim(), "Search")
+        val destination = selected()
+        val starting = chat
+        dismiss()
+        stopVoice()
+        val id = ++epoch
+        busy = true
+        partial = ""
+        notice = ""
+        liveAsk = starting.draft
+        liveLabel = "Web search"
+        fun stillAllowed() = epoch == id && foreground && chat.id == starting.id &&
+            draft == starting.draft && localOnly == local && selected() == destination &&
+            !networkPolicy.offline && !state.freeOnly && brave.ready && !keyBusy && attachment == null
+        work = viewModelScope.launch {
+            try {
+                check(stillAllowed())
+                val sources = brave.fetch(question)
+                ensureActive()
+                check(stillAllowed() && sources.isNotEmpty())
+                val req = destination.copy(prompt = groundingPrompt(question, sources))
+                val token = if (local) null else requireNotNull(providerKeys.read(req.route, req.origin))
+                ensureActive()
+                check(stillAllowed())
+                if (!local) {
+                    val count = (approvedSends + 1).coerceAtMost(1_000_000)
+                    approvedSends = count
+                    runCatching { ledger.writeSends(count) }
+                }
+                ensureActive()
+                check(stillAllowed())
+                val output = engines.infer(req, local, if (local) null else req, token,
+                    onPartial = { if (epoch == id) partial = sourceFreeAnswer(it) })
+                ensureActive()
+                if (stillAllowed()) {
+                    val answer = sourceFreeAnswer(output) + SOURCES + sources.joinToString("\n") { it.url }
+                    val label = if (local) localModelName(destination.model) else destination.route.label
+                    replace(starting.copy(turns = starting.turns + Turn(starting.draft, answer,
+                        WEB_LABEL + "Brave · " + label), draft = ""))
+                    record("Approved web retrieval and selected model answer")
+                    if (!temporary && (item.spoken || state.voice.readReplies) && !voice.running) read(answer)
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                if (epoch == id) notice = "Web search or model answer failed. Check the search key, model and available credits. Draft kept."
+            } finally {
+                if (epoch == id) { busy = false; liveAsk = ""; partial = "" }
+            }
+        }
+    }
+
     internal fun searchWithModel(item: Lookup, city: String = "") {
         val req = item.nativeApproval ?: return
         if (!currentLookup(item) || !nativeSearchReady || req != Request(state.provider, serverHost, model.trim(), draft)) {
@@ -1086,6 +1161,10 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                     return
                 }
                 if (automatic && native != null && (needsCity || area != null || searchPrompt.length > 512)) {
+                    lookup = Lookup(chat.id, draft, true, weather, score, area, native)
+                    return
+                }
+                if (automatic && groundedSearchReady) {
                     lookup = Lookup(chat.id, draft, true, weather, score, area, native)
                     return
                 }

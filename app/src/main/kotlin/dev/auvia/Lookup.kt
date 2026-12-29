@@ -174,6 +174,20 @@ internal fun LookupSheet(vm: AuviaModel, item: Lookup) {
                     TextButton(onClick = { alternate = !alternate }) { Text(if (alternate) "Hide other lookup options" else "Other lookup options") }
                 }
                 if (item.nativeApproval == null || !vm.nativeSearchReady || alternate) {
+                if (vm.groundedSearchReady) {
+                    Text("Search the web with selected AI", style = MaterialTheme.typography.titleMedium)
+                    Text("Brave Search receives this question and its search key. Retrieved excerpts and the question go only to the selected model (" +
+                        (if (vm.localOnly) vm.localName else vm.state.provider.label + " · " + vm.model) + "). No prior chat, files or GPS are sent. Charges may apply.")
+                    Text(item.question)
+                    if (weather?.city?.isBlank() == true || kind != null) {
+                        OutlinedTextField(city, { city = it.take(70); candidates = emptyList(); error = "" },
+                            Modifier.fillMaxWidth(), singleLine = true, enabled = !finding,
+                            shape = fieldShape(), label = { Text("City for web search") })
+                    }
+                    OutlinedButton(enabled = !finding && ((weather?.city?.isBlank() != true && kind == null) || validCity(city.trim())),
+                        onClick = { vm.searchGrounded(item, city) }) { Text("Search and answer in chat") }
+                    HorizontalDivider()
+                }
                 if (kind != null) {
                     Text("Search for ${kind.label} near you. Overpass receives the category and approximate coordinates once to look up OpenStreetMap data. No chat or key is sent.")
                     Button(enabled = !finding, onClick = {

@@ -17,11 +17,11 @@ class NeuralVoiceTest {
     @Test fun runtimeAndOptionalRealVoice() {
         assertTrue(OrtEnvironment.getEnvironment().version.isNotBlank())
         if (InstrumentationRegistry.getArguments().getString("auviaVoicePack") != "1") {
-            check(!InstrumentationRegistry.getInstrumentation().targetContext.packageName.endsWith(".candidate144"))
+            check(!InstrumentationRegistry.getInstrumentation().targetContext.packageName.endsWith(".candidate145"))
             return
         }
         val app = InstrumentationRegistry.getInstrumentation().targetContext
-        check(app.packageName == "dev.auvia.candidate144" && !NeuralVoice.installed(app))
+        check(app.packageName == "dev.auvia.candidate145" && !NeuralVoice.installed(app))
         runBlocking {
             try {
                 var percent = -1
@@ -81,6 +81,16 @@ class NeuralVoiceTest {
                 NeuralVoice.install(app, studio) { }
                 assertTrue(NeuralVoice.installed(app, studio))
                 assertFalse(NeuralVoice.installed(app))
+                // Exercise the same real pinned graph with explicit non-English model tags.
+                for ((language, sample) in listOf("es" to "Hola, ¿cómo estás?", "ja" to "こんにちは。")) {
+                    var samples = 0
+                    NeuralVoice.speak(app, sample, "F1", 100, studio, language) { pcm ->
+                        assertTrue(pcm.all { it.isFinite() && abs(it) <= 1f })
+                        assertTrue("Silence in $language", pcm.count { abs(it) > .01f } > 1000)
+                        samples += pcm.size
+                    }
+                    assertTrue("Duration in $language: $samples samples", samples in 11025..441000)
+                }
                 for (style in listOf("F1", "M5")) {
                     var buffers = 0
                     NeuralVoice.speak(app, "Hello, this is Auvia. How can I help today?", style, 100, studio) { pcm ->

@@ -32,6 +32,9 @@ internal fun connectorCatalog() = listOf(
     ConnectorEntry("mcp", "Remote MCP", "Tools",
         "Connect a user-configured HTTPS MCP server, list its tools and review every call. No automatic model access.",
         ConnectorKind.CONFIGURABLE, "Server-specific bearer token if required"),
+    ConnectorEntry("brave", "Brave Search", "Search",
+        "Optional direct web context for your selected AI, including local models.",
+        ConnectorKind.CONFIGURABLE, "Search API key"),
     ConnectorEntry("weather", "Open-Meteo", "Live",
         "Current conditions from Open-Meteo. No account. Figures come from the response, not from a guess.",
         ConnectorKind.READY, "none"),
@@ -113,7 +116,7 @@ internal fun ConnectorsDirectory(vm: AuviaModel, go: (Place) -> Unit) {
         ) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(entry.name, style = MaterialTheme.typography.titleMedium)
-                Text(entry.category + " · " + connectorStatus(entry, login, vm.google.email, vm.google.scopes, vm.google.fresh))
+                Text(entry.category + " · " + if (entry.id == "brave") (if (vm.brave.ready) "Key saved" else "Not configured") else connectorStatus(entry, login, vm.google.email, vm.google.scopes, vm.google.fresh))
                 Text(entry.detail)
                 if (entry.id == "google" || entry.id == "drive" || entry.id == "gmail" || entry.id == "calendar") {
                     val readKind = GoogleReadKind.fromId(entry.id)
@@ -144,6 +147,7 @@ internal fun ConnectorsDirectory(vm: AuviaModel, go: (Place) -> Unit) {
                     Text("Scopes: " + entry.scopes)
                     when (entry.id) {
                         "github" -> TextButton(onClick = { go(Place.GITHUB) }) { Text("Open GitHub connection") }
+                        "brave" -> BraveSettings(vm.brave, vm.busy)
                         "mcp" -> TextButton(onClick = { go(Place.PROVIDERS) }) { Text("Open remote MCP setup") }
                         "google", "drive", "gmail", "calendar" -> Text("The sign-in button uses Google’s account popup on this device. Read-only until you approve the scopes.")
                         "weather", "wikipedia", "news", "hours" -> TextButton(onClick = { go(Place.CHAT) }) { Text("Ask in chat") }

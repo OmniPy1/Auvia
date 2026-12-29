@@ -362,8 +362,9 @@ class VoiceController(private val app: Application) {
                         launch(Dispatchers.Default) {
                             try {
                                 // The decoder emits one buffer per normalized phrase.
-                                val phrases = voiceUtterances(text).iterator()
-                                NeuralVoice.speak(app, text, id, prefs.speed, pack) { samples ->
+                                val language = pack.outputLanguage(prefs.neuralLanguage)
+                                val phrases = voiceUtterances(text, language).iterator()
+                                NeuralVoice.speak(app, text, id, prefs.speed, pack, language) { samples ->
                                     chunks.send(phrases.next() to samples)
                                 }
                             } finally { chunks.close() }
@@ -409,7 +410,7 @@ class VoiceController(private val app: Application) {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                if (session == generation) fail("Couldn’t play this neural voice. Verify its pack in Voice › Voices, check audio, or try a shorter English passage.")
+                if (session == generation) fail("Couldn’t play this neural voice. Verify its pack in Voice › Voices, check audio, or try a shorter passage in the selected language.")
             } catch (_: LinkageError) {
                 if (session == generation) fail("Neural speech is unavailable on this device. Choose an Android voice.")
             }

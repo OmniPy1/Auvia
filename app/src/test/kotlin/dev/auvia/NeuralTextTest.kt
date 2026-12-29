@@ -30,4 +30,20 @@ class NeuralTextTest {
         json.getJSONArray("dims").put(1, 3)
         assertTrue(runCatching { voiceTensor(json) }.isFailure)
     }
+
+    @Test fun multilingualSpeechUsesOnlyConfiguredModelTagsAndPreservesWords() {
+        assertEquals(5, SpeechPack.CLASSIC.languages.size)
+        assertEquals(31, SpeechPack.STUDIO.languages.size)
+        assertEquals("<fr>Bonjour.</fr>", neuralTaggedText("Bonjour.", "fr"))
+        assertTrue(runCatching { neuralTaggedText("<es>Hello.", "en") }.isFailure)
+        assertTrue(runCatching { neuralTaggedText("Hello.", "bad>") }.isFailure)
+        val japanese = voiceUtterances("こんにちは。今日は何をお手伝いしましょうか？", "ja")
+        assertTrue(japanese.isNotEmpty())
+        assertTrue(japanese.joinToString("").contains("こんにちは"))
+        assertEquals("Hola, ¿en qué puedo ayudarte hoy?", voicePreview(VoicePrefs(
+            voiceName = "supertonic:F1", neuralLanguage = "es")))
+        assertTrue(studioVoiceLanguages.all { language ->
+            voiceUtterances(voicePreview(VoicePrefs(voiceName = "supertonic3:F1", neuralLanguage = language)), language).isNotEmpty()
+        })
+    }
 }

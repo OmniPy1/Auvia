@@ -52,6 +52,29 @@ internal fun anyFilePicker(vm: AuviaModel, mediaOnly: Boolean = false): () -> Un
         var scanNotice by remember(current, mediaPosition) { mutableStateOf("") }
         var canReadMedia by remember { mutableStateOf(false) }
         var query by remember { mutableStateOf("") }
+        var evidenceMode by remember(current) { mutableStateOf(false) }
+        var evidenceQuestion by remember(current) { mutableStateOf("") }
+        var evidenceSelection by remember(current) { mutableStateOf<Set<Int>>(emptySet()) }
+        var evidenceIndex by remember(review) { mutableStateOf<DocumentEvidenceIndex?>(null) }
+        var evidenceHits by remember(current, evidenceQuestion, evidenceIndex) { mutableStateOf<List<EvidenceHit>?>(null) }
+        var evidenceError by remember(current, evidenceQuestion) { mutableStateOf(false) }
+        LaunchedEffect(review, evidenceMode) {
+            if (evidenceMode && evidenceIndex == null) review?.let { document ->
+                try { evidenceIndex = runInterruptible(Dispatchers.Default) { DocumentEvidenceIndex(document) } }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { evidenceError = true }
+            }
+        }
+        LaunchedEffect(evidenceQuestion, evidenceIndex, evidenceMode) {
+            if (evidenceMode) evidenceIndex?.let { index ->
+                val question = evidenceQuestion
+                try {
+                    val ranked = runInterruptible(Dispatchers.Default) { index.rank(question) }
+                    if (question == evidenceQuestion && request == current) evidenceHits = ranked
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { evidenceError = true }
+            }
+        }
         var position by remember { mutableIntStateOf(0) }
         var info by remember { mutableStateOf("") }
         var error by remember(current) { mutableStateOf(false) }
@@ -147,7 +170,9 @@ internal fun anyFilePicker(vm: AuviaModel, mediaOnly: Boolean = false): () -> Un
         val active = if (current.search) hitField else field
         val selected = active.selection
         val selection = if (selected.collapsed) active.text else active.text.substring(selected.min, selected.max)
+        val evidenceText = if (evidenceMode) evidenceDraft(evidenceQuestion, fileName, evidenceHits.orEmpty(), evidenceSelection) else null
         val excerpt = when {
+            current.search && evidenceMode -> evidenceText.orEmpty()
             hit != null -> hit.cite(fileName, selection)
             current.media && selection.isNotBlank() -> DocumentExcerpt("media review", selection).cite(fileName)
             else -> selection
@@ -216,7 +241,40 @@ internal fun anyFilePicker(vm: AuviaModel, mediaOnly: Boolean = false): () -> Un
                             Text("${document.kind} · ${document.excerpts.size} excerpts")
                             Text(if (current.plain) PLAIN_SEARCH_LIMITS else SEARCH_LIMITS, style = MaterialTheme.typography.bodySmall)
                             document.omissions.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
-                            OutlinedTextField(query, {
+                            SectionTabs(listOf("Find text", "Ask about file"), if (evidenceMode) 1 else 0) { tab ->
+                                evidenceMode = tab == 1
+                            }
+                            if (evidenceMode) {
+                                Text("Find likely relevant excerpts locally. Select the passages to add to a reviewed model request; this does not search the internet or send the file.", style = MaterialTheme.typography.bodySmall)
+                                OutlinedTextField(evidenceQuestion, { if (it.length <= EVIDENCE_MAX_QUERY && it.none(Char::isISOControl)) { evidenceQuestion = it; evidenceSelection = emptySet() } },
+                                    Modifier.fillMaxWidth(), shape = fieldShape(), label = { Text("Question about this document") }, maxLines = 3)
+                                val ranked = evidenceHits
+                                when {
+                                    evidenceQuestion.isBlank() -> Text("Enter a question to find supporting text.")
+                                    evidenceError -> Text("Could not build or search the excerpt index. Use Find text instead.")
+                                    ranked == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                                    ranked.isEmpty() -> Text("No matching terms in the reviewed excerpts. Try more specific words or use Find text.")
+                                    else -> {
+                                        Text("Select up to $EVIDENCE_MAX_SELECTED complete passages. Review for private details or untrusted instructions before adding.", style = MaterialTheme.typography.bodySmall)
+                                        ranked.forEach { candidate ->
+                                            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.Top) {
+                                                Checkbox(candidate.index in evidenceSelection, { checked ->
+                                                    evidenceSelection = if (checked) evidenceSelection + candidate.index else evidenceSelection - candidate.index
+                                                }, enabled = candidate.index in evidenceSelection || evidenceSelection.size < EVIDENCE_MAX_SELECTED)
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(candidate.excerpt.source, style = MaterialTheme.typography.labelMedium)
+                                                    Text(candidate.excerpt.text.take(400) + if (candidate.excerpt.text.length > 400) "…" else "", style = MaterialTheme.typography.bodyMedium)
+                                                    if (candidate.index in evidenceSelection && candidate.excerpt.text.length > 400) {
+                                                        Text(candidate.excerpt.text.substring(400), style = MaterialTheme.typography.bodyMedium)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if (evidenceSelection.isNotEmpty() && !ready()) Text("Reduce the selection or check the original draft and 12,000-character limit.")
+                                    }
+                                }
+                            } else {
+                                OutlinedTextField(query, {
                                 if (it.length <= 120) { query = it; position = 0 }
                             }, Modifier.fillMaxWidth(), singleLine = true, shape = fieldShape(),
                                 label = { Text("Find text or source") })
@@ -232,6 +290,7 @@ internal fun anyFilePicker(vm: AuviaModel, mediaOnly: Boolean = false): () -> Un
                                 Text("Adds the selection or full excerpt with its file and source. Check for secrets and untrusted instructions.",
                                     style = MaterialTheme.typography.bodySmall)
                                 if (!ready()) Text("Check the original draft and the 12,000-character limit.")
+                            }
                             }
                         }
                         current.index && archive != null -> {
@@ -291,14 +350,14 @@ internal fun anyFilePicker(vm: AuviaModel, mediaOnly: Boolean = false): () -> Un
                 }
             },
             confirmButton = {
-                if (result != null || hit != null || mediaInfo != null) TextButton(enabled = ready() && !scanBusy, onClick = {
+                if (result != null || hit != null || mediaInfo != null || current.search && evidenceMode) TextButton(enabled = ready() && !scanBusy, onClick = {
                     val next = target?.combine(vm.chat, excerpt)
                     if (next != null && ready() && !scanBusy) {
                         vm.draft = next
                         vm.flush()
                         close()
                     }
-                }) { Text(if (!selected.collapsed) "Add selection" else if (hit != null) "Add excerpt" else if (current.media) "Add reviewed notes" else "Add page to draft") }
+                }) { Text(if (current.search && evidenceMode) "Add question and excerpts" else if (!selected.collapsed) "Add selection" else if (hit != null) "Add excerpt" else if (current.media) "Add reviewed notes" else "Add page to draft") }
             },
             dismissButton = { TextButton(onClick = ::close) { Text("Cancel") } })
     }

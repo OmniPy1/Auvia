@@ -553,7 +553,7 @@ fun VoiceControls(vm: AuviaModel) {
                     val neuralStyles = SpeechPack.entries.reversed().filter { it in voice.installedPacks }
                         .flatMap { pack -> NeuralVoice.ids.map { pack to it } }
                     val ids = neuralStyles.map { (pack, id) -> pack.prefix + id } + listOf("") + available.map { it.id }
-                    val names = neuralStyles.map { (pack, id) -> "${pack.title} $id · English · Neural" } + listOf("Auto · device language") + available.map {
+                    val names = neuralStyles.map { (pack, id) -> "${pack.title} $id · Neural · ${pack.languages.size} languages" } + listOf("Auto · device language") + available.map {
                         val rating = when (it.quality) {
                             Voice.QUALITY_VERY_HIGH -> "Very high"
                             Voice.QUALITY_HIGH -> "High"
@@ -570,7 +570,8 @@ fun VoiceControls(vm: AuviaModel) {
                     }
                     fun preview(index: Int) {
                         if (vm.foreground && !voice.sessionVisible && !voice.capturing) {
-                            voice.preview("Hello, this is Auvia. How can I help today?", output.previewOutput(ids[index]))
+                            val previewOutput = output.previewOutput(ids[index])
+                            voice.preview(voicePreview(previewOutput), previewOutput)
                         }
                     }
                     DisposableEffect(voice) {
@@ -593,9 +594,19 @@ fun VoiceControls(vm: AuviaModel) {
                 }
                 var libraryOpen by remember { mutableStateOf(false) }
                 OutlinedButton(onClick = { libraryOpen = true }) { Text("Browse voice library") }
-                if (libraryOpen) VoiceLibrarySheet(vm, output, { libraryOpen = false }) { id ->
+                if (libraryOpen) VoiceLibrarySheet(vm, output, { libraryOpen = false }) { chosen ->
                     val now = vm.state.voice
-                    apply(now.withOutput(if (custom) key else null, output.previewOutput(id)).usedSpeaker(id))
+                    apply(now.withOutput(if (custom) key else null, chosen).usedSpeaker(chosen.voiceName))
+                }
+                SpeechPack.fromId(output.voiceName)?.let { pack ->
+                    val languages = pack.languages
+                    val names = languages.map { Locale.forLanguageTag(it).displayLanguage }
+                    val current = pack.outputLanguage(output.neuralLanguage)
+                    VoicePicker("Speech language · " + Locale.forLanguageTag(current).displayLanguage, names) {
+                        changeOutput(output.copy(neuralLanguage = languages[it]))
+                    }
+                    Text("Choose the language of the reply. This controls pronunciation and does not translate text.",
+                        style = MaterialTheme.typography.bodySmall)
                 }
                 VoiceStep("Speed", output.speed, if (neural) 70..160 else 50..200) { changeOutput(output.copy(speed = it)) }
                 if (!neural) VoiceStep("Pitch", output.pitch, 70..130) { changeOutput(output.copy(pitch = it)) }
@@ -622,7 +633,7 @@ fun VoiceControls(vm: AuviaModel) {
                 var advanced by rememberSaveable { mutableStateOf(false) }
                 TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Hide sample" else "Custom sample") }
                 if (advanced) {
-                    var sample by remember { mutableStateOf("Hello, this is Auvia. What would you like to work on today?") }
+                    var sample by remember(output.voiceName, output.neuralLanguage) { mutableStateOf(voicePreview(output)) }
                     OutlinedTextField(sample, { sample = it.take(320) }, Modifier.fillMaxWidth(), shape = fieldShape(),
                         label = { Text("Voice sample") }, maxLines = 4)
                     Button(enabled = sample.isNotBlank(), onClick = { voice.preview(applyPronunciations(sample, prefs.pronunciations), output) }) {
@@ -633,8 +644,8 @@ fun VoiceControls(vm: AuviaModel) {
                     voice.preview(sample, output)
                 }
                 if (advanced && voice.previewing) TextButton(onClick = voice::stop) { Text("Stop sample") }
-                TextButton(onClick = { changeOutput(output.copy(voiceName = "", speed = 100, pitch = 100)) }) {
-                    Text("Reset speaker, speed and pitch")
+                TextButton(onClick = { changeOutput(output.copy(voiceName = "", speed = 100, pitch = 100, neuralLanguage = "en")) }) {
+                    Text("Reset speaker, language, speed and pitch")
                 }
             }
             if (tab == 2) {

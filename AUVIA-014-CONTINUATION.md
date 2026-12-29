@@ -104,3 +104,12 @@ still require physical-device validation.
 - Tablet/refresh-rate benchmarks, owner-signed production update migration.
 - Continue each master directive section against fresh code and test results.
   Never mark unsupported features as working.
+
+## 0.14.5 tranche (verification pending)
+- Optional user-key Brave Search LLM Context API, direct HTTPS fixed destination; explicitly approved lookup can pass bounded retrieved sources to the selected local/direct model without chat history, attachments or GPS. Native provider search remains preferred. No OpenRouter or Auvia backend. Search key encrypted separately. Strict offline and unverified-charge blocking apply; search results and model answers are not independently fact-checked. Real-key end-to-end testing remains necessary. Official API: https://api-dashboard.search.brave.com/app/documentation/llm-context.
+- Private photo and screenshot picking, preview, adjustable region selection, explicit OCR, and separate approval for selected image pixels to supported online vision. No live screen capture.
+- Local document question/evidence ranking, source-labelled selected excerpts, bounded review and draft insertion. Lexical, not semantic embeddings; no automatic file transmission.
+- Supertonic multilingual selection and persistent per-model language, previews, library filters, punctuation-aware chunking. Kokoro/Piper external engine options, not bundled implementations.
+- Added JVM and device tests; run the existing verification workflow before claiming success.
+- Candidate dev.auvia.candidate145 code 42. Existing production signing unchanged. No production install or physical device test performed.
+- Outstanding: full production signing identity, broader provider/connector live credential tests, native alternative voices, live camera/MediaProjection, audio/video transcription, semantic retrieval, rich workspaces and research across sources, additional integrations/automation, physical device visual/performance verification.
