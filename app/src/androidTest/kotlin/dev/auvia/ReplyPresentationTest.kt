@@ -32,4 +32,40 @@ class ReplyPresentationTest {
             ui.waitUntil(15000) { vm.storage.isEmpty() }
         }
     }
+
+    @Test fun jumpToLatestPreservesManualScrollWhenNewTurnArrives() {
+        val vm = ui.runOnIdle { ViewModelProvider(ui.activity)[AuviaModel::class.java] }
+        ui.waitUntil(15000) { vm.loaded }
+        val original = ui.runOnIdle { vm.state }
+        try {
+            ui.runOnIdle {
+                vm.open(Conversation(turns = (0..19).map {
+                    Turn("Question $it", "Reply $it", "On this phone")
+                }))
+            }
+            val feed = ui.onNodeWithTag("conversation-feed")
+            feed.performScrollToIndex(0)
+            ui.onNodeWithText("Reply 19").assertIsDisplayed()
+            ui.onNodeWithContentDescription("Jump to latest").assertDoesNotExist()
+            feed.performScrollToIndex(10)
+            ui.onNodeWithText("Reply 9").assertIsDisplayed()
+            val jump = ui.onNodeWithContentDescription("Jump to latest").assertIsDisplayed()
+            ui.runOnIdle {
+                vm.update(vm.state.copy(chats = vm.state.chats.map { chat ->
+                    if (chat.id == vm.chat.id) chat.copy(turns = chat.turns +
+                        Turn("New question", "New reply", "On this phone")) else chat
+                }))
+            }
+            // A just-arrived reply should not yank the feed away from old content.
+            ui.onNodeWithText("Reply 9").assertIsDisplayed()
+            jump.assertIsDisplayed().performClick()
+            ui.waitUntil(10000) {
+                ui.onAllNodesWithContentDescription("Jump to latest").fetchSemanticsNodes().isEmpty()
+            }
+            ui.onNodeWithText("New reply").assertIsDisplayed()
+        } finally {
+            ui.runOnIdle { vm.update(original) }
+            ui.waitUntil(15000) { vm.storage.isEmpty() }
+        }
+    }
 }

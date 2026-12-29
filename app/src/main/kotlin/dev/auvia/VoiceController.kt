@@ -256,7 +256,11 @@ class VoiceController(private val app: Application) {
         val task = Runnable {
             if (session == generation) {
                 if (awaitingWake) stop()
-                else if (capturing) finishRecognition(null)
+                else if (capturing) {
+                    // Ask Android for its final result at the session limit instead of
+                    // discarding a phrase that may be complete but not yet finalized.
+                    if (!ending && recognizer != null) finishCapture() else finishRecognition(null)
+                }
                 else fail("Audio timed out. Try again or use text.")
             }
         }
@@ -269,13 +273,13 @@ class VoiceController(private val app: Application) {
             .setAudioAttributes(attributes)
             .setWillPauseWhenDucked(true)
             .setOnAudioFocusChangeListener({ change ->
-                if (change < 0 && session == generation) fail("Stopped when another app took audio focus.")
+                if (change < 0 && session == generation) interruptAudio("Stopped when another app took audio focus.")
             }, main).build()
         check(audio.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
         focus = request
         val route = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
-                if (session == generation) fail("Audio stopped after a route change.")
+                if (session == generation) interruptAudio("Audio stopped after a route change.")
             }
         }
         val filter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
@@ -717,21 +721,29 @@ class VoiceController(private val app: Application) {
         }
     }
 
-    private fun finishRecognition(final: String?, result: ((String) -> Unit)? = null) {
+    private fun interruptAudio(reason: String) {
+        if (capturing && !awaitingWake) finishRecognition(null, reason = reason)
+        else fail(reason)
+    }
+
+    private fun finishRecognition(final: String?, reason: String? = null, result: ((String) -> Unit)? = null) {
         val transcript = VoiceTranscript.resolve(final, partial)
         stop()
         if (transcript.finalText != null) {
             result?.invoke(transcript.finalText)
         } else {
             unfinished = transcript.unfinished
-            status = if (unfinished.isEmpty()) "No speech recognized. Your draft is unchanged."
+            status = reason ?: if (unfinished.isEmpty()) "No speech recognized. Your draft is unchanged."
                 else "No final transcript"
         }
     }
 
     internal fun finishCapture() {
         if (!capturing || ending) return
+        if (recognizer == null) { finishRecognition(null); return }
         ending = true
+        pauseTimer?.let { main.removeCallbacks(it) }
+        pauseTimer = null
         level = 0f
         listening = false
         status = "Finishing dictation…"
@@ -771,6 +783,7 @@ class VoiceController(private val app: Application) {
     }
 
     private fun startRecognition(session: Long, prefs: VoicePrefs, wakeOnly: Boolean, result: (String) -> Unit) {
+        if (session != generation || !capturing || ending) return
         if (Build.VERSION.SDK_INT < 31) {
             fail("On-device speech recognition is unavailable. Use the keyboard.")
             return
@@ -780,6 +793,26 @@ class VoiceController(private val app: Application) {
             if (!wakeOnly) requestFocus(session)
             val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(app)
             this.recognizer = recognizer
+            val endpoint = SpeechEndpoint(if (prefs.longPauses) 5000L else 3000L)
+            fun scheduleEndpoint() {
+                if (!prefs.autoStop || wakeOnly || ending || session != generation) return
+                val remaining = endpoint.remaining(SystemClock.elapsedRealtime()) ?: return
+                if (remaining == 0L) {
+                    finishCapture()
+                    return
+                }
+                // Only one callback is queued even on a fast RMS stream. Recheck
+                // recently heard audio at that deadline before stopping.
+                if (pauseTimer != null) return
+                val task = Runnable {
+                    if (session == generation && capturing && !ending) {
+                        pauseTimer = null
+                        scheduleEndpoint()
+                    }
+                }
+                pauseTimer = task
+                main.postDelayed(task, remaining)
+            }
             recognizer.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
                     if (session == generation && !ending) {
@@ -789,12 +822,14 @@ class VoiceController(private val app: Application) {
                 }
                 override fun onBeginningOfSpeech() {
                     if (session == generation && !ending) {
+                        endpoint.activity(SystemClock.elapsedRealtime())
                         listening = true
                         status = "Listening on device…"
                     }
                 }
                 override fun onRmsChanged(rmsdB: Float) {
                     if (session == generation && capturing && !ending) {
+                        if (!wakeOnly && prefs.autoStop) endpoint.audio(rmsdB, SystemClock.elapsedRealtime())
                         level = visualLevel(rmsdB)
                         trace = rollWave(trace, level)
                     }
@@ -804,6 +839,8 @@ class VoiceController(private val app: Application) {
                 override fun onEndOfSpeech() {
                     if (session != generation) return
                     ending = true
+                    pauseTimer?.let { main.removeCallbacks(it) }
+                    pauseTimer = null
                     level = 0f
                     listening = false
                     status = "Transcribing on device…"
@@ -812,18 +849,9 @@ class VoiceController(private val app: Application) {
                 override fun onPartialResults(partialResults: Bundle?) {
                     if (session != generation || wakeOnly) return
                     val words = firstResult(partialResults)
-                    if (words.isBlank() || words == partial) return
+                    if (!endpoint.partial(words, SystemClock.elapsedRealtime())) return
                     partial = words
-                    // Only a final result may be submitted. Ask for one on a stalled transcript,
-                    // including on recognizers that disregard Android's silence hints.
-                    if (!ending && prefs.autoStop) {
-                        pauseTimer?.let { main.removeCallbacks(it) }
-                        val task = Runnable {
-                            if (session == generation && capturing && !ending) finishCapture()
-                        }
-                        pauseTimer = task
-                        main.postDelayed(task, if (prefs.longPauses) 5000L else 3000L)
-                    }
+                    scheduleEndpoint()
                 }
                 override fun onResults(results: Bundle?) {
                     if (session != generation) return
@@ -845,12 +873,13 @@ class VoiceController(private val app: Application) {
                         if (wakeOnly) stop() else finishRecognition(null)
                         return
                     }
-                    fail(when (error) {
+                    val reason = when (error) {
                         SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone access was denied."
                         SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE, SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ->
                             "This language is unavailable offline. Select another in Studio."
                         else -> "On-device dictation failed. Use the keyboard or check installed language packs."
-                    })
+                    }
+                    if (wakeOnly) fail(reason) else finishRecognition(null, reason = reason)
                 }
             })
             recognizer.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {

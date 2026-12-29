@@ -104,8 +104,9 @@ internal fun TeamResults(vm: AuviaModel) {
         vm.findings.forEach { result ->
             Text(result.name, style = MaterialTheme.typography.titleMedium)
             SelectionContainer { Text(result.answer) }
-            TextButton(enabled = vm.state.notes.size < 50 && result.answer !in vm.state.notes, onClick = {
-                vm.update(vm.state.copy(notes = listOf(result.answer) + vm.state.notes))
+            if (result.answer.length > NOTE_CHARS) Text("Select or copy part of this finding to save a shorter note.", style = MaterialTheme.typography.bodySmall)
+            TextButton(enabled = vm.state.notes.size < 50 && validNoteText(result.answer) && result.answer !in vm.state.notes, onClick = {
+                vm.update(vm.state.addNote(result.answer))
                 vm.notice = "Copied this finding to your saved notes."
             }) { Text(if (result.answer in vm.state.notes) "Saved" else "Save as note") }
         }

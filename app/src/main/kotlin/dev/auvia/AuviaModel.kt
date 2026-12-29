@@ -632,20 +632,21 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val query = item.weather
+        val searchCity = query?.city?.ifBlank { city.trim() }
         val prompt = if (item.nearby != null) {
             if (!validCity(city.trim())) { notice = "Enter a city or ZIP code first."; return }
             "Find ${item.nearby.label} in ${city.trim()}. Give concise results with verified source links."
-        } else if (query != null && query.city.isBlank()) {
-            if (!validCity(city.trim())) { notice = "Enter a city or ZIP code first."; return }
-            val span = if (query.days > 1) "for the next ${query.days} days" else if (query.day == 1) "tomorrow" else "today"
-            "What's the weather in ${city.trim()} $span?"
+        } else if (query != null) {
+            if (searchCity == null || !validCity(searchCity)) { notice = "Enter a city or ZIP code first."; return }
+            explicitWeatherSearch(req.prompt, query.copy(city = searchCity))
         } else req.prompt
+        if (prompt.length > 512) { notice = "Shorten the search question."; return }
         dismiss()
         stopVoice()
-        runNativeSearch(req, item.spoken, automatic = false, searchPrompt = prompt)
+        runNativeSearch(req, item.spoken, automatic = false, searchPrompt = prompt, weatherCity = searchCity)
     }
 
-    private fun runNativeSearch(req: Request, spoken: Boolean, automatic: Boolean, searchPrompt: String = req.prompt) {
+    private fun runNativeSearch(req: Request, spoken: Boolean, automatic: Boolean, searchPrompt: String = req.prompt, weatherCity: String? = null) {
         fun authorized() = nativeSearchReady && foreground && attachment == null &&
             req == Request(state.provider, serverHost, model.trim(), draft) &&
             (!automatic || (!temporary && canAutoSendVoice(state.voice.voiceAutoSend, draft)))
@@ -675,7 +676,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                 }
                 ensureActive()
                 if (id == epoch && chat.id == starting.id && draft == starting.draft) {
-                    replace(starting.copy(turns = starting.turns + Turn(starting.draft, result.text, result.source), draft = ""))
+                    replace(starting.copy(turns = starting.turns + Turn(starting.draft, result.text, weatherSearchSource(result.source, weatherCity)), draft = ""))
                     record("Selected AI web search")
                     if (foreground && !temporary && (spoken || state.voice.readReplies) && !voice.running) read(result.text)
                 }
@@ -983,6 +984,8 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                     pacedReply(state.appearance.reduceMotion, { if (epoch == id) partial = it }) {
                         weatherPresentation(result.text)?.let { it.title + "\n\n" + it.body } ?: sourceFreeAnswer(result.text)
                     }
+                    ensureActive()
+                    if (!current()) return@launch
                     partial = ""
                     replace(start.copy(turns = start.turns + Turn(start.draft, result.text, result.source), draft = ""))
                     record(if (spoken) "Spoken lookup" else "Nearby search")
@@ -1073,16 +1076,16 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                 if (networkPolicy.offline) { notice = OFFLINE_NOTICE; return }
                 dismiss()
                 stopVoice()
-                val directQuestion = nativeSearchQuestion(draft, weather, area, score) &&
-                    (weather == null || weatherQuery(draft) != null || weatherQuery(asked) != null)
+                val directQuestion = nativeSearchQuestion(draft, weather, area, score)
+                val searchPrompt = if (weather != null && validCity(weather.city)) explicitWeatherSearch(draft, weather) else draft
                 val needsCity = weather?.city?.isBlank() == true && area == null
                 val native = if (nativeSearchReady && (directQuestion || needsCity || area != null))
                     Request(state.provider, serverHost, model.trim(), draft) else null
-                if (automatic && native != null && directQuestion) {
-                    runNativeSearch(native, true, automatic = true)
+                if (automatic && native != null && directQuestion && searchPrompt.length <= 512) {
+                    runNativeSearch(native, true, automatic = true, searchPrompt = searchPrompt, weatherCity = weather?.city)
                     return
                 }
-                if (automatic && native != null && (needsCity || area != null)) {
+                if (automatic && native != null && (needsCity || area != null || searchPrompt.length > 512)) {
                     lookup = Lookup(chat.id, draft, true, weather, score, area, native)
                     return
                 }

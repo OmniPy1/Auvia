@@ -41,7 +41,7 @@ internal fun AnswerNote(vm: AuviaModel, turn: Turn, close: () -> Unit) {
             }, style = MaterialTheme.typography.bodySmall)
             Button(enabled = text.isNotBlank() && text.length <= 4000 && vm.state.notes.size < 50 && !vm.temporary,
                 onClick = {
-                    vm.update(vm.state.copy(notes = listOf(text.trim()) + vm.state.notes))
+                    vm.update(vm.state.addNote(text.trim()))
                     vm.notice = "Added to Notes."
                     close()
                 }) { Text("Save to Notes") }

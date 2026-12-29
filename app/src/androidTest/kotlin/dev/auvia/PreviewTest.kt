@@ -17,6 +17,7 @@ class PreviewTest {
         ui.activityRule.scenario.recreate()
         ui.waitUntil(15000) { ui.onAllNodesWithText("Synthetic violet").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("Delete note").performScrollTo().performClick()
+        ui.onNodeWithText("Delete permanently").performClick()
         ui.onNodeWithText("Synthetic violet").assertDoesNotExist()
     }
 }

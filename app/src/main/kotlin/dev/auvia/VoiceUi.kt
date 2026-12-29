@@ -528,7 +528,7 @@ fun VoiceControls(vm: AuviaModel) {
                     Text("Dictation", style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     VoiceOption("Auto-stop dictation",
-                        "Finish after ${if (prefs.longPauses) 5 else 3} seconds without new words. Android may end sooner or omit partial results.",
+                        "Ask Android to finish after ${if (prefs.longPauses) 5 else 3} seconds without new words or audible activity. The recognizer may finish sooner.",
                         prefs.autoStop) { apply(prefs.copy(autoStop = it)) }
                     VoiceOption("Longer pauses", "Ask Android to wait longer between phrases. Support varies.",
                         prefs.longPauses) { apply(prefs.copy(longPauses = it)) }

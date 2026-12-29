@@ -142,7 +142,9 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
         followupWeather(visibleDraft, vm.chat.turns.lastOrNull()) else null
     val route = if (vm.attachment == null && visibleDraft.isNotBlank() && visibleDraft.length <= 512) {
         if (vm.useHistory && followup != null) {
-            previewPath("What's the weather?", vm.localOnly, vm.state.provider, nativeSearch = false)
+            previewPath(
+                if (validCity(followup.city)) "weather in ${followup.city}"
+                else "What's the weather?", vm.localOnly, vm.state.provider, nativeSearch = vm.nativeSearchReady)
         } else previewPath(visibleDraft, vm.localOnly, vm.state.provider, nativeSearch = vm.nativeSearchReady)
     } else null
     val onlineTool = when (route?.path) {
@@ -373,7 +375,7 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
             }
             val summary = passages.joinToString("\n") { it.text }
             Button(enabled = summary.length in 1..4000 && vm.state.notes.size < 50, onClick = {
-                vm.update(vm.state.copy(notes = listOf(summary) + vm.state.notes))
+                vm.update(vm.state.addNote(summary))
                 vm.notice = "Saved highlights to Notes."
                 showHighlights = false
             }) { Text("Save highlights") }

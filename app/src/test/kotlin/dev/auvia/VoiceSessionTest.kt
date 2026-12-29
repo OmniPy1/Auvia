@@ -87,4 +87,34 @@ class VoiceSessionTest {
         assertEquals("full sentence", result.finalText)
         assertEquals("", result.unfinished)
     }
+
+    @Test fun endpointWaitsForQuietEvenWhenRecognizedWordsStopChanging() {
+        val detector = SpeechEndpoint(3000L)
+        detector.activity(0L)
+        detector.audio(5f, 100L)
+        assertNull(detector.remaining(1000L)) // No hypothesis to finalize yet.
+        assertTrue(detector.partial("hello", 1100L))
+        assertEquals(1000L, detector.remaining(3100L) ?: -1L)
+        assertFalse(detector.partial("hello", 3200L))
+        detector.audio(8f, 4000L)
+        assertEquals(2900L, detector.remaining(4100L) ?: -1L)
+        detector.audio(-6f, 6200L)
+        assertEquals(800L, detector.remaining(6200L) ?: -1L)
+        assertEquals(0L, detector.remaining(7000L) ?: -1L)
+    }
+
+    @Test fun endpointIgnoresEmptyHypothesesAndInvalidAudioAndHonorsLongPause() {
+        val detector = SpeechEndpoint(5000L)
+        assertFalse(detector.partial(" ", 50L))
+        assertNull(detector.remaining(200L))
+        assertTrue(detector.partial("hello", 300L))
+        detector.audio(Float.NaN, 1000L)
+        detector.audio(Float.NEGATIVE_INFINITY, 3000L)
+        assertEquals(300L, detector.remaining(5000L) ?: -1L)
+        assertTrue(detector.partial("hello there", 5100L))
+        assertEquals(5000L, detector.remaining(5100L) ?: -1L)
+        assertEquals(0L, detector.remaining(10100L) ?: -1L)
+        // Timer expiration itself never turns interim text into a sendable query.
+        assertNull(VoiceTranscript.resolve(null, "hello there").finalText)
+    }
 }

@@ -12,7 +12,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
@@ -35,6 +38,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -428,7 +432,16 @@ private fun Chat(vm: AuviaModel, list: LazyListState, search: Boolean, setSearch
     val chat = vm.chat
     val turns = chat.turns
     val scope = rememberCoroutineScope()
+    val still = LocalStyle.current.reduceMotion
+    val showLatest by remember(list) {
+        derivedStateOf { list.canScrollBackward }
+    }
     fun top() { scope.launch { list.scrollToItem(0) } }
+    fun jumpToLatest() {
+        scope.launch {
+            if (still) list.scrollToItem(0) else list.animateScrollToItem(0)
+        }
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val available = maxHeight
         Column(Modifier.fillMaxSize()) {
@@ -437,6 +450,18 @@ private fun Chat(vm: AuviaModel, list: LazyListState, search: Boolean, setSearch
                     Welcome(vm)
                 } else {
                     ConversationFeed(vm, list, search, setSearch) { top() }
+                    // In the reversed list item zero is newest. Keep the list
+                    // anchor under the user's control when an answer is streaming.
+                    AnimatedVisibility(
+                        visible = showLatest && !search && vm.finding.isBlank(),
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 12.dp),
+                        enter = fadeIn(tween(if (still) 0 else 150)),
+                        exit = fadeOut(tween(if (still) 0 else 120))
+                    ) {
+                        FilledTonalIconButton(onClick = { jumpToLatest() }, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.Rounded.ArrowDownward, "Jump to latest")
+                        }
+                    }
                 }
             }
             Column(Modifier.fillMaxWidth().heightIn(max = (available * .6f).coerceAtLeast(96.dp))
@@ -489,7 +514,7 @@ private fun ConversationFeed(vm: AuviaModel, list: LazyListState, search: Boolea
             }
         }
     }
-    LazyColumn(state = list, reverseLayout = true, modifier = Modifier.fillMaxSize(),
+    LazyColumn(state = list, reverseLayout = true, modifier = Modifier.fillMaxSize().testTag("conversation-feed"),
         verticalArrangement = Arrangement.spacedBy(vm.state.dock.gap.dp, Alignment.Bottom),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
         if (vm.benchmark.running) item(key = "benchmark") { Text(vm.benchmark.status) }
@@ -575,47 +600,106 @@ private fun Notes(vm: AuviaModel, list: LazyListState, openChat: () -> Unit) {
     var editing by remember { mutableIntStateOf(-1) }
     var before by remember { mutableStateOf("") }
     var revised by remember { mutableStateOf("") }
-    if (editing >= 0) {
-        val unchanged = notes.getOrNull(editing) == before
+    var capturedNotes by remember { mutableStateOf<List<String>>(emptyList()) }
+    var capturedHistory by remember { mutableStateOf<List<NoteRevisions>>(emptyList()) }
+    var delete by remember { mutableIntStateOf(-1) }
+    var clearHistory by remember { mutableStateOf(false) }
+    var recover by remember { mutableIntStateOf(-1) }
+    var clearLegacy by remember { mutableStateOf(false) }
+    val canChange = vm.loaded && !vm.busy && !vm.importing
+    fun capture(note: String) {
+        before = note
+        capturedNotes = vm.state.notes
+        capturedHistory = vm.state.noteRevisions
+    }
+    fun unchanged(index: Int) = vm.state.notes == capturedNotes && vm.state.noteRevisions == capturedHistory && vm.state.notes.getOrNull(index) == before
+    fun mutate(operation: (Workspace) -> Workspace): Boolean {
+        if (!canChange) return false
+        return runCatching { operation(vm.state) }.fold(
+            onSuccess = { vm.update(it); true },
+            onFailure = { vm.notice = "Could not update note. Try again or clear stored revision history to free space."; false }
+        )
+    }
+    if (editing >= 0 && !clearHistory) {
+        val isCurrent = unchanged(editing)
+        val history = vm.state.noteHistoryRows().getOrNull(editing) ?: NoteRevisions()
         ActionSheet(onDismissRequest = { editing = -1 },
             title = { Text("Edit note") },
             text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    OutlinedTextField(revised, { revised = it.take(4000) }, Modifier.fillMaxWidth(), shape = fieldShape(), label = { Text("Note text") }, maxLines = 7)
-                    Text(if (unchanged) "Existing copies in chats and exports stay unchanged." else "Notes have changed. Reopen the note.")
-                    vm.state.notePast.take(5).forEachIndexed { index, past ->
-                        TextButton(onClick = { revised = past }) { Text("Restore previous " + (index + 1)) }
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(revised, { if (it.length <= maxOf(NOTE_CHARS, before.length)) revised = it }, Modifier.fillMaxWidth(), shape = fieldShape(), label = { Text("Note text") }, maxLines = 7)
+                    Text(if (isCurrent) "Existing copies in chats and exports stay unchanged." else "Notes have changed. Reopen the note.", style = MaterialTheme.typography.bodySmall)
+                    if (history.past.isNotEmpty() || history.future.isNotEmpty()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(enabled = canChange && isCurrent && revised == before && history.past.isNotEmpty(), onClick = {
+                                if (unchanged(editing) && mutate { it.undoNote(editing, before) }) { before = vm.state.notes[editing]; revised = before; capture(before) }
+                            }) { Text("Undo saved edit") }
+                            TextButton(enabled = canChange && isCurrent && revised == before && history.future.isNotEmpty(), onClick = {
+                                if (unchanged(editing) && mutate { it.undoNote(editing, before, redo = true) }) { before = vm.state.notes[editing]; revised = before; capture(before) }
+                            }) { Text("Redo saved edit") }
+                        }
+                        Text("Previous versions", style = MaterialTheme.typography.labelLarge)
+                        history.past.forEachIndexed { index, previous ->
+                            TextButton(enabled = canChange && isCurrent, onClick = { revised = previous }) {
+                                Column(Modifier.fillMaxWidth()) {
+                                    Text("Revision ${index + 1}", style = MaterialTheme.typography.labelMedium)
+                                    Text(previous, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                        TextButton(enabled = canChange && isCurrent, onClick = { clearHistory = true }) { Text("Clear this note’s revision history") }
                     }
+                    if (revised.length > NOTE_CHARS) Text("Shorten to $NOTE_CHARS characters to save changes.")
                 }
             },
             confirmButton = {
-                TextButton(enabled = unchanged && revised.isNotBlank() && revised.trim() != before, onClick = {
-                    if (vm.state.notes == notes && notes.getOrNull(editing) == before) {
-                        val history = (listOf(before) + vm.state.notePast).distinct().take(40)
-                        vm.update(vm.state.copy(
-                            notes = notes.mapIndexed { i, item -> if (i == editing) revised.trim() else item },
-                            notePast = history
-                        ))
-                        editing = -1
-                    }
+                TextButton(enabled = canChange && isCurrent && validNoteText(revised.trim()) && revised.trim() != before, onClick = {
+                    if (unchanged(editing) && mutate { it.editNote(editing, before, revised.trim()) }) editing = -1
                 }) { Text("Save changes") }
             }, dismissButton = { TextButton(onClick = { editing = -1 }) { Text("Cancel") } })
+    }
+    if (clearHistory) ActionSheet(onDismissRequest = { clearHistory = false }, title = { Text("Clear revision history?") },
+        text = { Text("This permanently removes previous and redo versions of this note. Its current text stays unchanged.") },
+        confirmButton = { TextButton(enabled = canChange && unchanged(editing), onClick = {
+            if (unchanged(editing) && mutate { it.clearNoteHistory(editing, before) }) {
+                capture(before)
+                clearHistory = false
+            }
+        }) { Text("Clear history") } }, dismissButton = { TextButton(onClick = { clearHistory = false }) { Text("Cancel") } })
+    if (delete >= 0) ActionSheet(onDismissRequest = { delete = -1 }, title = { Text("Delete note?") },
+        text = { Text("Delete this note and all of its saved revisions? Existing copies in chats and exported files stay unchanged.") },
+        confirmButton = { TextButton(enabled = canChange && unchanged(delete), onClick = {
+            if (unchanged(delete) && mutate { it.deleteNote(delete, before) }) delete = -1
+        }) { Text("Delete permanently") } }, dismissButton = { TextButton(onClick = { delete = -1 }) { Text("Cancel") } })
+    if (clearLegacy) ActionSheet(onDismissRequest = { clearLegacy = false }, title = { Text("Delete older unassigned versions?") },
+        text = { Text("This deletes the unassigned recovery copies from an earlier app version. Current notes and their own revisions are not changed.") },
+        confirmButton = { TextButton(enabled = canChange, onClick = {
+            if (mutate { it.copy(notePast = emptyList()) }) clearLegacy = false
+        }) { Text("Delete older versions") } }, dismissButton = { TextButton(onClick = { clearLegacy = false }) { Text("Cancel") } })
+    if (recover >= 0) {
+        val previous = vm.state.notePast.getOrNull(recover)
+        ActionSheet(onDismissRequest = { recover = -1 }, title = { Text("Recover older version") },
+            scrollBody = true, text = { Text(previous.orEmpty()) },
+            confirmButton = { TextButton(enabled = canChange && previous != null && validNoteText(previous) && notes.size < NOTE_LIMIT, onClick = {
+                if (previous != null && mutate { it.recoverLegacyNote(recover, previous) }) { recover = -1; search = ""; revealNewNote = true }
+            }) { Text("Save as new note") } }, dismissButton = { TextButton(onClick = { recover = -1 }) { Text("Cancel") } })
     }
     LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(vm.state.dock.gap.dp)) {
         item { Title("Private notes") }
         item {
             Box(Modifier.enterPage("note-composer")) {
                 AuviaPanel {
-                    Text("Notes stay on this device. Add one to a prompt to use it with a model.")
-                    OutlinedTextField(edit, { edit = it.take(4000) }, Modifier.fillMaxWidth(), shape = fieldShape(),
+                    Text("Notes and their revisions stay on this device. Exports include current notes only.")
+                    OutlinedTextField(edit, { edit = it.take(NOTE_CHARS) }, Modifier.fillMaxWidth(), shape = fieldShape(),
                         label = { Text("New note") }, maxLines = 6)
-                    Button(enabled = edit.isNotBlank() && notes.size < 50, onClick = {
-                        focus.clearFocus()
-                        search = ""
-                        vm.update(vm.state.copy(notes = listOf(edit.trim()) + notes))
-                        revealNewNote = true
-                        edit = ""
-                    }) { Text("Save note  ·  " + notes.size + "/50") }
+                    Button(enabled = canChange && validNoteText(edit.trim()) && notes.size < NOTE_LIMIT, onClick = {
+                        if (mutate { it.addNote(edit.trim()) }) {
+                            focus.clearFocus()
+                            search = ""
+                            revealNewNote = true
+                            edit = ""
+                        }
+                    }) { Text("Save note  ·  " + notes.size + "/$NOTE_LIMIT") }
                 }
             }
         }
@@ -630,16 +714,29 @@ private fun Notes(vm: AuviaModel, list: LazyListState, openChat: () -> Unit) {
                         vm.draft = (vm.draft + "\n" + note).trim()
                         openChat()
                     }) { Text("Add to prompt") }
-                    TextButton(onClick = {
-                        before = note
+                    TextButton(enabled = canChange, onClick = {
+                        capture(note)
                         revised = note
                         editing = i
                     }) { Text("Edit note") }
-                    TextButton(onClick = {
-                        vm.update(vm.state.copy(notes = notes.filterIndexed { index, _ -> index != i }))
+                    TextButton(enabled = canChange, onClick = {
+                        capture(note)
+                        delete = i
                     }) { Text("Delete note") }
                 }
             } }
+        }
+        if (vm.state.notePast.isNotEmpty()) item {
+            AuviaPanel {
+                Text("Older recovery copies", style = MaterialTheme.typography.titleMedium)
+                Text("Earlier Auvia versions did not track which note each revision came from. Recover one as a new note to avoid overwriting another note.", style = MaterialTheme.typography.bodySmall)
+                vm.state.notePast.forEachIndexed { index, previous ->
+                    TextButton(enabled = canChange, onClick = { recover = index }) {
+                        Text(previous, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                TextButton(enabled = canChange, onClick = { clearLegacy = true }) { Text("Delete older recovery copies") }
+            }
         }
     }
 }

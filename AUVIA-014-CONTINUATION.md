@@ -71,6 +71,19 @@ lock, screenshot protection and Quick Settings tile.
 - Candidate dev.auvia.candidate143 version code 40 uses a disposable test key.
   Production signing key still required.
 
+## 0.14.4 tranche (verification pending)
+- Sourced AI weather follow-ups reuse only a previously explicitly supplied
+  city, never infer coordinates or locations from generated answers.
+- Dictation endpoint uses partial updates and audio activity; interrupted
+  hypotheses remain recoverable only as drafts. No unfinalized auto-submission.
+- Accessible jump-to-latest with reduced-motion support and manual scroll
+  anchor regression coverage.
+- Encrypted local workspace v12 adds per-note revision history (8 revisions,
+  160k chars aggregate), undo/redo and confirmed deletion. Legacy global
+  histories remain unassigned recovery copies. Existing encrypted transfer
+  exports current notes only. No downgrade compatibility guarantee.
+- Candidate dev.auvia.candidate144 version code 41. Production signing unchanged.
+
 ## Verification
 Run Android CI with lint, JVM and emulator tests, native build, signature and
 checksum checks. Inspect actual screenshots. Physical-device microphone,

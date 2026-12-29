@@ -71,3 +71,35 @@ internal fun independentQuestion(text: String) = text.length in 1..512 &&
         scoreQuery(text) != null || scoreQuery(toolInput(text)) != null ||
         phoneCommand(text) != null || nearbyKind(text) != null || isWebLookup(text) || reminderDraft(text) != null || imagePrompt(text) != null ||
         (Regex("(?i)^(?:please\\s+)?remember\\b").containsMatchIn(withoutLead(text)) && memoryCandidates(text).isNotEmpty()))
+
+/**
+ * A conservative endpoint fallback for recognizers that stall instead of supplying a final result.
+ * The Android recognizer still owns finalization. We never submit an interim hypothesis.
+ * RMS is advisory and device-specific: sustained non-quiet audio postpones the fallback;
+ * it does not prove that speech is occurring.
+ */
+internal class SpeechEndpoint(private val quietMillis: Long) {
+    init { require(quietMillis > 0) }
+    private var lastSignal: Long? = null
+    private var hypothesis = ""
+
+    fun partial(words: String, now: Long): Boolean {
+        if (words.isBlank() || words == hypothesis) return false
+        hypothesis = words
+        activity(now)
+        return true
+    }
+
+    fun activity(now: Long) {
+        lastSignal = maxOf(lastSignal ?: now, now)
+    }
+
+    fun audio(db: Float, now: Long) {
+        if (db.isFinite() && db >= 0f) activity(now)
+    }
+
+    fun remaining(now: Long): Long? {
+        if (hypothesis.isEmpty()) return null
+        return (quietMillis - (now - (lastSignal ?: now)).coerceAtLeast(0L)).coerceAtLeast(0L)
+    }
+}

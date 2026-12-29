@@ -59,6 +59,21 @@ Open-Meteo · Model time Dec 28, 7:30 PM GMT-6"""
         assertFalse(presentation.speech.contains("Model time"))
     }
 
+    @Test fun sourcedAIWeatherFollowupsUseOnlyExplicitLocation() {
+        val source = weatherSearchSource(WEB_LABEL + "OpenAI", "Iowa City, Iowa")
+        val answer = "Sourced answer." + SOURCES + "https://example.org/weather"
+        val prior = Turn("What's the weather?", answer, source)
+        assertEquals(WeatherQuery("Iowa City, Iowa", 1), followupWeather("What about tomorrow?", prior))
+        assertEquals(WeatherQuery("Iowa City, Iowa", 0, 10), followupWeather("next ten days", prior.copy(question = "What about tomorrow?")))
+        assertNull(followupWeather("Tomorrow?", prior.copy(answer = "Unverified")))
+        assertNull(followupWeather("Tomorrow?", prior.copy(via = WEB_LABEL + "OpenAI")))
+        assertNull(followupWeather("weather near me", prior))
+        assertEquals("weather in Austin", explicitWeatherSearch("weather in Austin", WeatherQuery("Austin", 0)))
+        val prompt = explicitWeatherSearch("What about tomorrow?", WeatherQuery("Iowa City, Iowa", 1))
+        assertTrue(prompt.contains("Iowa City, Iowa tomorrow"))
+        assertTrue(prompt.contains("What about tomorrow?"))
+    }
+
     @Test fun repeatedProseOnlyAndSpeechUnitsAreConservative() {
         val line = "The weather forecast is available in your conversation."
         assertEquals(line, conversationalProse("$line\n\n$line"))

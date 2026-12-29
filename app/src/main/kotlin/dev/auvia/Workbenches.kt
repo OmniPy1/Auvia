@@ -278,11 +278,11 @@ internal fun Workbenches(vm: AuviaModel, chat: () -> Unit) {
                             chat()
                         }
                     }, enabled = usable && fits) { Text("Open copy in Chat") }
-                    if (!prompt && result.length <= 4000) {
+                    if (!prompt && validNoteText(result)) {
                         val saved = result in vm.state.notes
                         OutlinedButton(enabled = usable && !saved && vm.state.notes.size < 50, onClick = {
                             if (!vm.temporary && vm.chat == thread && result !in vm.state.notes && vm.state.notes.size < 50) {
-                                vm.update(vm.state.copy(notes = listOf(result) + vm.state.notes))
+                                vm.update(vm.state.addNote(result))
                             }
                         }) { Text(if (saved) "Saved to Notes" else "Save result to Notes") }
                     }

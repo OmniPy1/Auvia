@@ -161,6 +161,9 @@ internal fun LookupSheet(vm: AuviaModel, item: Lookup) {
                 if (item.nativeApproval != null && vm.nativeSearchReady) {
                     Text("Use ${item.nativeApproval.route.label} to search the web and answer directly in chat. This question and your API key go to the selected provider; no chat history or files are sent. Charges may apply.")
                     Text(item.question)
+                    if (weather != null && weather.city.isNotBlank()) {
+                        Text("Forecast for ${weather.city}", style = MaterialTheme.typography.bodyMedium)
+                    }
                     if (weather?.city?.isBlank() == true || kind != null) {
                         OutlinedTextField(city, { city = it.take(70); candidates = emptyList(); error = "" },
                             Modifier.fillMaxWidth(), singleLine = true, enabled = !finding,

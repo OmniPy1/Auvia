@@ -219,17 +219,41 @@ internal fun forecastText(raw: String, place: WeatherPlace, day: Int, days: Int 
     }
 }
 
-/** Interpret short, unambiguous follow-ups only after a completed app weather lookup. */
-internal fun followupWeather(text: String, previous: Turn?): WeatherQuery? {
-    if (previous == null || !previous.via.startsWith("Open-Meteo") || text.length !in 1..100 ||
-        text.any { it.isISOControl() }) return null
-    val prior = weatherPresentation(previous.answer) ?: return null
-    // The prior selected location is more trustworthy than a guessed location from prose.
-    val city = when {
+private const val WEATHER_LOCATION = " · Weather location: "
+
+/** Only a city that was explicitly supplied to a successful AI search is kept.
+ * Never infer a location from generated answer prose or precise device coordinates. */
+internal fun weatherSearchSource(source: String, city: String?): String =
+    if (source.startsWith(WEB_LABEL) && city != null && validCity(city)) source + WEATHER_LOCATION + city else source
+
+internal fun priorWeatherCity(turn: Turn): String? {
+    if (turn.via.startsWith(WEB_LABEL) && turn.sourceLinks().isNotEmpty()) {
+        val stored = turn.via.substringAfter(WEATHER_LOCATION, "")
+        if (validCity(stored)) return stored
+        // Earlier native-search builds stored only the original question.
+        return (weatherQuery(turn.question) ?: weatherQuery(toolInput(turn.question)))?.city?.takeIf(::validCity)
+    }
+    if (!turn.via.startsWith("Open-Meteo")) return null
+    val prior = weatherPresentation(turn.answer) ?: return null
+    return when {
         prior.place == "Nearby" -> ""
         validCity(prior.place.removeSuffix(", United States")) -> prior.place.removeSuffix(", United States")
-        else -> weatherQuery(previous.question)?.city?.takeIf { it.isNotBlank() } ?: return null
+        else -> weatherQuery(turn.question)?.city?.takeIf { it.isNotBlank() }
     }
+}
+
+internal fun explicitWeatherSearch(question: String, query: WeatherQuery): String {
+    require(validCity(query.city))
+    val span = if (query.days > 1) "for the next ${query.days} days" else if (query.day == 1) "tomorrow" else "today"
+    val direct = weatherQuery(question) ?: weatherQuery(toolInput(question))
+    return if (direct?.city == query.city) question
+        else "Weather in ${query.city} $span. Answer this question: $question"
+}
+
+/** Interpret short, unambiguous follow-ups only after a completed weather lookup. */
+internal fun followupWeather(text: String, previous: Turn?): WeatherQuery? {
+    if (previous == null || text.length !in 1..100 || text.any { it.isISOControl() }) return null
+    val city = priorWeatherCity(previous) ?: return null
     val request = withoutLead(text)
     val unqualified = weatherQuery(request)
     if (unqualified != null && unqualified.city.isBlank()) {

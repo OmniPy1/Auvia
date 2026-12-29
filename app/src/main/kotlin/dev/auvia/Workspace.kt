@@ -35,16 +35,18 @@ data class Workspace(
     val facts: List<MemoryFact> = emptyList(),
     val notePast: List<String> = emptyList(),
     val morningHour: Int = -1,
-    val autoLocalModel: Boolean = false
+    val autoLocalModel: Boolean = false,
+    val noteRevisions: List<NoteRevisions> = emptyList()
 ) {
     val persona get() = personas.firstOrNull { it.name == chosen }
-    fun encode(): String = JSONObject().put("version", 11).put("styles",JSONObject(styles)).put("provider",provider.name).put("dock", dock.encode())
+    fun encode(): String = JSONObject().put("version", 12).put("styles",JSONObject(styles)).put("provider",provider.name).put("dock", dock.encode())
         .put("directModels", JSONObject(directModels)).put("customHost",customHost)
         .put("freeOnly",freeOnly).put("favorites",JSONArray(favorites)).put("briefs",JSONObject(projectBriefs))
         .put("summary",summary).put("useSummary",useSummary)
         .put("facts", JSONArray().apply { facts.forEach { put(it.memoryRow()) } })
         .put("morningHour", morningHour).put("autoLocalModel", autoLocalModel)
         .put("notePast", JSONArray(notePast))
+        .put("noteRevisions", JSONArray().apply { noteRevisions.forEach { put(it.encode()) } })
         .put("chats", JSONArray().apply {
             chats.forEach { c ->
                 put(JSONObject().put("id", c.id).put("title", c.title).put("folder", c.folder)
@@ -67,7 +69,7 @@ data class Workspace(
         fun decode(data: String): Workspace {
             val json = JSONObject(data)
             val version = json.getInt("version")
-            require(version in 1..11)
+            require(version in 1..12)
             fun strings(name: String) = json.getJSONArray(name).let { a -> List(a.length()) { a.getString(it) } }
             fun turn(a: JSONArray) = Turn(a.getString(0), a.getString(1), a.getString(2), a.optLong(3), a.optLong(4))
             val common = Workspace(notes = strings("notes"),
@@ -148,6 +150,13 @@ data class Workspace(
                         }
                     }
                 }.orEmpty(),
+                noteRevisions = if (version < 12) emptyList() else json.getJSONArray("noteRevisions").let { rows ->
+                    require(rows.length() == 0 || rows.length() == common.notes.size)
+                    require(rows.length() <= maxOf(NOTE_LIMIT, common.notes.size))
+                    List(rows.length()) { index -> NoteRevisions.decode(rows.getJSONArray(index)) }.also { history ->
+                        require(history.sumOf { row -> (row.past + row.future).sumOf { it.length.toLong() } } <= NOTE_REVISION_CHARS)
+                    }
+                },
                 morningHour = if (version < 10) -1 else json.getInt("morningHour").also { require(it in -1..23) },
                 dock = if (version >= 4) DockPrefs.decode(json.optJSONObject("dock")) else DockPrefs(),
                 recipes = List(recipes.length()) { i -> SkillRecipe.decode(recipes.getJSONObject(i)) })

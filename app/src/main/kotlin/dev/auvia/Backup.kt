@@ -42,7 +42,7 @@ internal data class Transfer(val chats: List<Conversation>, val notes: List<Stri
         require(all.sumOf { it.draft.length.toLong() + it.turns.sumOf { t ->
             t.question.length.toLong() + t.answer.length
         } } <= 2_000_000L)
-        return current.copy(chats = all, notes = current.notes + notes)
+        return current.copy(chats = all).appendImportedNotes(notes)
     }
 }
 
