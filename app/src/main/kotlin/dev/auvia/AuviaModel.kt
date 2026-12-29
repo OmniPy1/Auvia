@@ -595,8 +595,8 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         notice = ""
         work = viewModelScope.launch {
             try {
-                val answer = Weather.forecast(place, query.day)
-                if (!temporary && query.day == 0 && item.weather?.city?.isNotBlank() == true) {
+                val answer = Weather.forecast(place, query.day, query.days)
+                if (!temporary && query.day == 0 && query.days == 1 && query.city.isNotBlank()) {
                     withContext(Dispatchers.IO) { ForecastBoard.remember(getApplication(), place, answer) }
                 }
                 ensureActive()
@@ -735,8 +735,19 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun startVoiceLookup(query: VoiceQuery) {
-        if (!foreground || !state.voice.voiceAutoSend || query.text != draft || busy || attachment != null) return
+    internal fun searchNearby(item: Lookup, position: WeatherPlace) {
+        val kind = item.nearby ?: return
+        if (!currentLookup(item) || nearbyKind(draft) != kind || !hasNearbyPermission(getApplication())) return
+        dismiss()
+        stopVoice()
+        startLookup(VoiceQuery(draft, null, null, null, false, null, kind), position, item.spoken)
+    }
+
+    // A typed search may enter here only from the nearby review sheet with a position already approved.
+    private fun startLookup(query: VoiceQuery, approved: WeatherPlace? = null, spoken: Boolean = true) {
+        if (!foreground || query.text != draft || busy || attachment != null) return
+        if (approved == null && (!spoken || !state.voice.voiceAutoSend || temporary)) return
+        if (approved != null && query.nearby == null) return
         val route = state.provider
         val host = serverHost
         val chosen = model.trim()
@@ -756,8 +767,12 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
             val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, url)
                 .addCategory(android.content.Intent.CATEGORY_BROWSABLE)
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            val thread = chat.id
             runCatching { getApplication<Application>().startActivity(intent) }
-                .onSuccess { notice = "Search opened in your browser. Your draft is still here." }
+                .onSuccess {
+                    if (chat.id == thread && draft == query.text) draft = ""
+                    notice = "Search opened in your browser."
+                }
                 .onFailure { notice = "No browser available. Your question is still here." }
             return
         }
@@ -769,16 +784,34 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         liveLabel = when {
             query.weather != null -> "Open-Meteo"
             query.topic != null || query.news -> "Wikipedia"
-            query.place != null -> "OpenStreetMap"
+            query.nearby != null || query.place != null -> "OpenStreetMap"
             query.score != null -> "TheSportsDB"
             else -> "Web search"
         }
         busy = true
         work = viewModelScope.launch {
             try {
+                fun current() = id == epoch && chat.id == start.id && draft == start.draft &&
+                    foreground && (approved != null || (state.voice.voiceAutoSend && !temporary))
+                val position = if (query.localPosition) {
+                    val point = approved ?: try {
+                        nearby(getApplication())
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { null }
+                    ensureActive()
+                    if (!current()) return@launch
+                    if (point == null || !hasNearbyPermission(getApplication())) {
+                        notice = "No location fix. Check Location in phone settings or try again."
+                        lookup = Lookup(start.id, start.draft, spoken, query.weather, nearby = query.nearby)
+                        return@launch
+                    }
+                    point
+                } else null
                 val result = when {
+                    query.nearby != null -> Nearby.search(query.nearby, requireNotNull(position))
                     query.weather != null -> {
-                        val places = Weather.places(query.weather.city)
+                        val places = if (position != null) listOf(position) else Weather.places(query.weather.city)
+                        if (!current()) return@launch
                         if (places.size != 1) {
                             if (id == epoch && start.id == chat.id && foreground) {
                                 notice = "Use a city and state to narrow the forecast."
@@ -786,8 +819,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                             }
                             return@launch
                         }
-                        check(foreground && state.voice.voiceAutoSend)
-                        VoiceResult(Weather.forecast(places.single(), query.weather.day), "Open-Meteo")
+                        VoiceResult(Weather.forecast(places.single(), query.weather.day, query.weather.days), "Open-Meteo")
                     }
                     query.topic != null -> VoiceResult(Wiki.summary(query.topic), "Wikipedia")
                     query.news -> VoiceResult(News.today(), "Wikipedia · In the news")
@@ -806,8 +838,9 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                     pacedReply(state.appearance.reduceMotion, { if (epoch == id) partial = it }) { result.text.substringBeforeLast(SOURCES) }
                     partial = ""
                     replace(start.copy(turns = start.turns + Turn(start.draft, result.text, result.source), draft = ""))
-                    record("Spoken lookup")
-                    if (foreground && !voice.running) read(result.text.substringBeforeLast(SOURCES))
+                    record(if (spoken) "Spoken lookup" else "Nearby search")
+                    if (foreground && !temporary && (spoken || state.voice.readReplies) && !voice.running)
+                        read(result.text.substringBeforeLast(SOURCES))
                 }
             } catch (cancel: CancellationException) { throw cancel }
             catch (_: Exception) {
@@ -885,19 +918,20 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
             val news = weather == null && wiki == null && (newsBrief(draft) || newsBrief(asked))
             val hours = if (weather == null && wiki == null && !news) hoursPlace(draft) ?: hoursPlace(asked) else null
             val score = if (weather == null && wiki == null && !news && hours == null) scoreQuery(draft) ?: scoreQuery(asked) else null
-            if (weather != null || score != null || wiki != null || news || hours != null || isWebLookup(draft)) {
+            val area = nearbyKind(draft)
+            if (weather != null || score != null || wiki != null || news || hours != null || area != null || isWebLookup(draft)) {
                 dismiss()
                 stopVoice()
                 if (automatic) {
-                    val voiceQuery = VoiceQuery(draft, weather, score, wiki, news, hours)
-                    if (voiceQuery.needsDetail()) {
-                        notice = if (weather != null) "Which city? Include it in your weather question."
+                    val voiceQuery = VoiceQuery(draft, weather, score, wiki, news, hours, area)
+                    if (voiceQuery.needsDetail(voiceQuery.localPosition && hasNearbyPermission(getApplication()))) {
+                        notice = if (voiceQuery.localPosition) "Allow approximate location for this local search."
                             else "Which team? Include the team name in your question."
-                        lookup = Lookup(chat.id, draft, true, weather, score)
-                    } else startVoiceLookup(voiceQuery)
+                        lookup = Lookup(chat.id, draft, true, weather, score, area)
+                    } else startLookup(voiceQuery)
                     return
                 }
-                lookup = Lookup(chat.id, draft, spokenTurn, weather, score)
+                lookup = Lookup(chat.id, draft, spokenTurn, weather, score, area)
                 return
             }
         }
@@ -1055,7 +1089,8 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                 }
                 val output = pacedReply(state.appearance.reduceMotion, { if (epoch == id) partial = it }) { emit ->
                     engines.infer(req, localOnly, approval, token, selected,
-                        approveAfterUpload = { awaitFilePrompt(req) }, onPartial = emit)
+                        approveAfterUpload = { awaitFilePrompt(req) },
+                        onNanoStatus = { if (id == epoch) availability = it }, onPartial = emit)
                 }
                 ensureActive()
                 if (epoch == id && starting.id == chat.id) {

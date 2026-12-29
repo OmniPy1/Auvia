@@ -40,6 +40,8 @@ class InteractionTest {
         ui.onNodeWithText("Tools").performClick()
         ui.onNodeWithText("Any file").assertDoesNotExist()
         ui.onNodeWithText("Insert a note").assertExists()
+        ui.onNodeWithText("Skills").assertExists()
+        ui.onNodeWithText("Connectors").assertExists()
         ui.onNodeWithContentDescription("Close attachments").performClick()
         ui.runOnIdle { assertEquals("Test draft", vm.draft) }
     }

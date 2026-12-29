@@ -44,7 +44,8 @@ internal fun VoiceGraphic(
     level: Float = 0f,
     beat: Int = 0,
     trace: FloatArray = FloatArray(0),
-    height: Dp = 86.dp
+    height: Dp = 86.dp,
+    expanded: Boolean = false
 ) {
     if (!prefs.showVisual) return
     val still = LocalStyle.current.reduceMotion
@@ -62,8 +63,8 @@ internal fun VoiceGraphic(
             pulse.animateTo(0f, tween(280))
         }
     }
-    val loop = rememberInfiniteTransition(label = "Voice motion")
-    val spin = loop.animateFloat(0f, 1f, infiniteRepeatable(tween(cycle, easing = LinearEasing)), label = "Phase")
+    val spin = if (still) null else rememberInfiniteTransition(label = "Voice motion")
+        .animateFloat(0f, 1f, infiniteRepeatable(tween(cycle, easing = LinearEasing)), label = "Phase")
     val colors = MaterialTheme.colorScheme
     val ink = remember(colors.primary, colors.secondary) {
         Brush.horizontalGradient(listOf(colors.secondary, colors.primary, colors.secondary))
@@ -71,20 +72,20 @@ internal fun VoiceGraphic(
     val line = remember { Path() }
     Canvas(Modifier.fillMaxWidth().height(height)) {
         val turn = 6.2831855f
-        val t = if (still) 1.2f else turn * spin.value
+        val t = if (spin == null) 1.2f else turn * spin.value
         val power = if (still) .62f else voiceEnergy(phase, t, strength.value,
             if (phase == VoicePhase.SPEAK) pulse.value else 0f)
-        val width = minOf(size.width * .96f, 310.dp.toPx())
+        val width = if (expanded) size.width else minOf(size.width * .96f, 310.dp.toPx())
         if (width <= 0f || size.height <= 0f) return@Canvas
         val left = center.x - width / 2f
         val live = phase == VoicePhase.SPEAK && trace.isNotEmpty()
         // Speaking without a waveform is one orb. Never stack that orb on the ribbon.
-        if (phase == VoicePhase.SPEAK && !live && size.height >= 48.dp.toPx()) {
+        if (!expanded && phase == VoicePhase.SPEAK && !live && size.height >= 48.dp.toPx()) {
             voiceOrb(t, power, colors.primary, colors.secondary)
             return@Canvas
         }
         val frequency = if (phase == VoicePhase.SPEAK || phase == VoicePhase.PREVIEW) prefs.pitch / 100f else 1f
-        if (live) {
+        if (live && !still && !expanded) {
             val slot = width / trace.size
             trace.forEachIndexed { i, amp ->
                 val px = left + slot * (i + .5f)
@@ -102,26 +103,32 @@ internal fun VoiceGraphic(
                     val energy = .65f + .35f * sin(t * 3f + i * 1.5f)
                     val extent = (3 - kotlin.math.abs(i - 2)) * .80f
                     val half = unit * (.025f + extent * energy * power)
-                    drawLine(colors.onSurface, Offset(x, center.y - half), Offset(x, center.y + half),
+                    drawLine(colors.primary, Offset(x, center.y - half), Offset(x, center.y + half),
                         strokeWidth = unit * .52f, cap = StrokeCap.Round)
                 }
             }
             VoiceLook.RIBBON -> {
-                val strands = 4
-                repeat(strands) { layer ->
+                val samples = if (expanded) 144 else 80
+                repeat(6) { layer ->
                     line.reset()
-                    val lift = (layer - 1.5f) * size.height * .04f
-                    for (i in 0..88) {
-                        val x = i / 88f
-                        val envelope = sin(x * turn / 2f)
-                        val shape = sin(1.55f * frequency * turn * x - t)
+                    val lag = (layer - 2.5f) * .23f
+                    for (i in 0..samples) {
+                        val x = i.toFloat() / samples
+                        val u = x * turn
+                        val envelope = .18f + .82f * sin(u * .5f)
+                        val shape = .65f * sin(1.55f * frequency * u - t + lag) +
+                            .24f * cos(2.75f * u + t - lag) +
+                            .11f * sin(4.6f * u - t * 2f + lag * 2f)
                         val px = left + width * x
-                        val py = center.y + envelope * shape * power * size.height * .40f + lift
+                        val py = center.y + envelope * size.height * (shape * power * .445f + lag * .07f)
                         if (i == 0) line.moveTo(px, py) else line.lineTo(px, py)
                     }
-                    drawPath(line, ink, alpha = .28f + layer * .14f,
-                        style = Stroke(width = (if (layer == 1 || layer == 2) 2.1f else 1.35f).dp.toPx(),
-                            cap = StrokeCap.Round))
+                    if (expanded && layer == 3) {
+                        drawPath(line, ink, alpha = .065f, style = Stroke(width = 12.dp.toPx()))
+                        drawPath(line, ink, alpha = .14f, style = Stroke(width = 5.dp.toPx()))
+                    }
+                    drawPath(line, ink, alpha = if (layer == 3) 1f else .18f + layer * .074f,
+                        style = Stroke(width = (if (layer == 3) 2.2f else 1.2f).dp.toPx(), cap = StrokeCap.Round))
                 }
             }
             VoiceLook.HALO -> {
@@ -162,5 +169,31 @@ private fun DrawScope.voiceOrb(turn: Float, power: Float, primary: Color, second
         val ink = if (layer == 1) secondary else primary
         drawCircle(Brush.radialGradient(
             listOf(ink.copy(alpha = .70f), ink.copy(alpha = .10f), Color.Transparent), spot, radius), radius, spot)
+    }
+}
+
+/** Soft, feathered light shared by Studio and voice. Frame updates only invalidate drawing. */
+@Composable
+internal fun AmbientLight(modifier: Modifier, level: Float = 0f, phase: VoicePhase? = null) {
+    val style = LocalStyle.current
+    if (style.highContrast) return
+    val colors = MaterialTheme.colorScheme
+    val clock = if (style.reduceMotion) null else rememberInfiniteTransition(label = "Ambient light")
+        .animateFloat(0f, 6.2831855f, infiniteRepeatable(tween(12500, easing = LinearEasing)), label = "Drift")
+    val power = animateFloatAsState(if (style.reduceMotion) 0f else level.coerceIn(0f, 1f),
+        if (style.reduceMotion) snap() else tween(150), label = "Acoustic light")
+    Canvas(modifier) {
+        if (size.minDimension <= 0f) return@Canvas
+        val t = clock?.value ?: 0f
+        val y = if (phase == null) .44f else .275f
+        val energy = if (phase == null) .14f else .18f + power.value * .14f
+        repeat(3) { i ->
+            val ink = when (i) { 0 -> colors.primary; 1 -> colors.secondary; else -> colors.tertiary }
+            val angle = t + i * 2.094395f
+            val at = Offset(size.width * (.5f + .35f * cos(angle)), size.height * (y + .125f * sin(angle)))
+            val radius = size.minDimension * (.73f + .12f * sin(angle) + energy * .4f)
+            drawCircle(Brush.radialGradient(listOf(ink.copy(alpha = energy), ink.copy(alpha = energy * .42f),
+                ink.copy(alpha = 0f)), at, radius), radius, at)
+        }
     }
 }

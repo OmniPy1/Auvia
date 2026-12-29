@@ -8,6 +8,7 @@ import android.speech.tts.Voice
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.background
@@ -69,7 +70,8 @@ import java.util.Locale
 @Composable
 fun VoiceStatus(vm: AuviaModel) {
     val voice = vm.voice
-    if (voice.status.isBlank() || voice.capturing || voice.sessionVisible) return
+    ChatWakeIndicator(vm)
+    if (voice.status.isBlank() || voice.capturing || voice.sessionVisible || voice.previewing) return
     if (voice.speaking) VoiceGraphic(vm.effectiveVoice(), VoicePhase.SPEAK, level = voice.level,
         beat = voice.speechBeat, trace = voice.trace, height = 76.dp)
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -92,10 +94,11 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
     var handsFree by remember(thread) { mutableStateOf(false) }
     var reply by remember(thread) { mutableStateOf<SpokenReply?>(null) }
     var original by remember(thread) { mutableStateOf("") }
+    var choice by remember(thread) { mutableStateOf<VoiceDraftChoice?>(null) }
 
     fun available() = vm.foreground && vm.loaded && !vm.busy && !vm.importing && !vm.listing &&
         vm.chat.id == thread && vm.lookup == null && vm.pending == null && vm.pendingPhone == null &&
-        vm.pendingReminder == null && vm.pendingFacts.isEmpty() && !vm.requestPicture
+        vm.pendingReminder == null && vm.pendingFacts.isEmpty() && !vm.requestPicture && !vm.pictureBusy
     fun localReady() = vm.localOnly && vm.localStatus == "Ready" && !vm.temporary &&
         vm.attachment == null && !vm.keyBusy
     val direct = localReady() && vm.draft.isBlank()
@@ -121,24 +124,30 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
         val offline = vm.localOnly
         val model = if (offline) vm.state.weightId else vm.model
         val host = vm.serverHost
-        val clean = before.isBlank() && vm.attachment == null && !vm.temporary
-        val askLocal = clean && localReady()
+        val clean = vm.attachment == null && !vm.temporary
+        fun sameModel() = offline == vm.localOnly && if (offline) model == vm.state.weightId
+            else route == vm.state.provider && model == vm.model && host == vm.serverHost
         original = before
         reply = null
         voice.sessionVisible = true
         voice.dictate(vm.state.voice) { spoken ->
-            val next = withTranscript(before, spoken)
+            val next = withTranscript("", spoken)
             if (!voice.sessionVisible || !available() || vm.draft != before || next == null) {
                 closeSheet()
                 vm.notice = "Couldn’t insert speech. Your draft was preserved."
                 return@dictate
             }
+            if (before.isNotBlank()) {
+                closeSheet()
+                choice = VoiceDraftChoice(before, next) { clean && sameModel() }
+                return@dictate
+            }
             vm.draft = next
-            val unchanged = offline == vm.localOnly && if (offline) model == vm.state.weightId
-                else route == vm.state.provider && model == vm.model && host == vm.serverHost
             val separateTool = independentQuestion(next)
-            if (!clean || !unchanged || vm.temporary || vm.attachment != null ||
-                (!separateTool && (vm.keyBusy || (offline && (!askLocal || !localReady()))))) {
+            // Inference checks availability itself. Nano can be installed even when
+            // the Models screen has never been opened to verify its status.
+            if (!clean || !sameModel() || vm.temporary || vm.attachment != null ||
+                (!separateTool && !offline && vm.keyBusy)) {
                 closeSheet()
                 vm.notice = "Speech added to your draft. Review and tap send."
                 return@dictate
@@ -151,6 +160,14 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
             if (vm.lookup != null || vm.pending != null || vm.pendingPhone != null || vm.pendingReminder != null ||
                 vm.pendingFacts.isNotEmpty() || vm.requestPicture || (!vm.busy && !voice.running)) closeSheet()
         }
+    }
+    choice?.let { captured ->
+        VoiceDraftSheet(vm, captured, canUse = { available() && captured === choice },
+            dismiss = { choice = null }, sent = sent)
+    }
+    ChatWake(vm, available() && choice == null && !unavailable) {
+        focus.clearFocus()
+        listen()
     }
     LaunchedEffect(voice.cutIn) {
         if (voice.cutIn) {
@@ -166,7 +183,10 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
     DisposableEffect(voice, lifecycle, thread) {
         // A pause/resume pair can happen between frames, before Compose observes foreground=false.
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE) endSession()
+            if (event == Lifecycle.Event.ON_PAUSE) {
+                choice = null
+                endSession()
+            }
         }
         lifecycle.addObserver(observer)
         onDispose {
@@ -251,16 +271,23 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
     Dialog(onDismissRequest = { endSession() },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).enterPage("voice")) {
-            if (vm.state.voice.showVisual) VoiceGlow(phase, inactive, voice)
-            Column(Modifier.fillMaxSize().safeDrawingPadding().padding(20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(title, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            val visual = vm.state.voice.showVisual
+            if (visual && !inactive) AmbientLight(Modifier.fillMaxSize(), voice.level, phase)
+            val horizontal = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                .padding(horizontal = 20.dp)
+            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
+                .padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(title, horizontal.semantics { liveRegion = LiveRegionMode.Polite },
                     style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-                Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+                // Only the transcript scrolls. The waveform retains its own full-bleed viewport.
+                if (visual) BoxWithConstraints(Modifier.fillMaxWidth().weight(.44f),
+                    contentAlignment = Alignment.Center) {
+                    if (!inactive) VoiceGraphic(vm.effectiveVoice(), phase, level = voice.level,
+                        beat = voice.speechBeat, trace = voice.trace, height = minOf(maxHeight, 320.dp), expanded = true)
+                }
+                Column(horizontal.fillMaxWidth().weight(.56f).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (!inactive) VoiceGraphic(vm.effectiveVoice(), phase, level = voice.level,
-                        beat = voice.speechBeat, trace = voice.trace, height = 104.dp)
                     if (showText && turn != null && !interrupted) {
                         Surface(Modifier.align(Alignment.End), shape = MaterialTheme.shapes.large,
                             color = MaterialTheme.colorScheme.surfaceContainerHigh) {
@@ -290,11 +317,12 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
                             "Local replies stay here. Live searches go online when you finish speaking."
                             else "Auvia will answer aloud. Live lookups need approval.")
                         voice.capturing -> Text(when {
-                            vm.draft.isNotBlank() || vm.temporary || vm.attachment != null ->
+                            vm.draft.isNotBlank() -> "Your draft stays separate. You can choose what to keep."
+                            vm.temporary || vm.attachment != null ->
                                 "Speech will go into your draft for review."
                             vm.localOnly -> if (vm.state.voice.voiceAutoSend)
-                                "Live searches go online. Other questions stay in your draft until a model is ready."
-                                else "Time and lookups work here. Other questions stay in your draft until a model is ready."
+                                "Auvia will try your on-device model. Live searches go online."
+                                else "Auvia will try your on-device model. Live lookups need approval."
                             vm.state.voice.voiceAutoSend -> "Asking " + vm.state.provider.label + " directly. Online voice and search may incur charges."
                             else -> "Review the message before it goes online."
                         })
@@ -306,7 +334,7 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
                         }
                     }
                 }
-                Row(Modifier.fillMaxWidth().padding(top = 12.dp),
+                Row(horizontal.fillMaxWidth().padding(top = 12.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically) {
                     if (voice.capturing || muted) {
@@ -355,36 +383,6 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun VoiceGlow(phase: VoicePhase, inactive: Boolean, voice: VoiceController) {
-    val style = LocalStyle.current
-    if (style.highContrast) return
-    val colors = MaterialTheme.colorScheme
-    val color by animateColorAsState(when (phase) {
-        VoicePhase.LISTEN -> colors.secondary
-        VoicePhase.SPEAK -> colors.tertiary
-        else -> colors.primary
-    }, tween(style.transitionMs), label = "Voice light")
-    val level by animateFloatAsState(if (inactive) 0f else voice.level,
-        if (style.reduceMotion) snap() else tween(style.transitionMs), label = "Voice energy")
-    val loop = rememberInfiniteTransition(label = "Voice glow")
-    val cycle by loop.animateFloat(0f, 1f, infiniteRepeatable(tween(
-        if (phase == VoicePhase.SPEAK) 1600 else 2800, easing = LinearEasing)), label = "Glow cycle")
-    val breathe = if (inactive || style.reduceMotion) 0f else sin(cycle * 6.2831855f)
-    Canvas(Modifier.fillMaxSize()) {
-        val speaking = phase == VoicePhase.SPEAK && !inactive
-        val energy = when {
-            inactive -> 0f
-            style.reduceMotion -> .35f
-            speaking -> .42f + level * .40f + .16f * breathe
-            phase == VoicePhase.LISTEN -> .12f + level * .16f
-            else -> .18f + level * .20f + .04f * breathe
-        }
-        drawRect(Brush.radialGradient(listOf(color.copy(alpha = .50f * energy), Color.Transparent),
-            Offset(center.x, size.height * .42f), minOf(size.width, size.height) * (.48f + energy * .34f)))
     }
 }
 
@@ -443,7 +441,7 @@ private fun VoiceStep(title: String, percent: Int, range: IntRange, change: (Int
 }
 
 @Composable
-private fun VoiceOption(title: String, description: String, checked: Boolean, change: (Boolean) -> Unit) {
+internal fun VoiceOption(title: String, description: String, checked: Boolean, change: (Boolean) -> Unit) {
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
         Row(Modifier.fillMaxWidth().softSwitch(checked, change)
             .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.Top) {
@@ -477,7 +475,7 @@ fun VoiceControls(vm: AuviaModel) {
             if (tab == 0) {
                 Text("Voice mode", style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                VoiceOption("Ask by voice", "Send final speech to your model or a live lookup. Online requests omit chat history and may cost money. Turn off for review.",
+                VoiceOption("Ask by voice", "Send final speech to your model or a live lookup. Online requests omit chat history and may cost money. With location permission, weather or nearby searches may send rounded coordinates to Open-Meteo or OpenStreetMap. Turn off for review.",
                     prefs.voiceAutoSend) { apply(prefs.copy(voiceAutoSend = it)) }
                 if (prefs.voiceAutoSend) VoiceOption("Search in browser",
                     "When your model has no built-in web search, open spoken web searches in Google. Turn off to keep them in your draft.",
@@ -502,6 +500,7 @@ fun VoiceControls(vm: AuviaModel) {
                     }
                 }
                 if (voice.supportsDictation()) {
+                    ChatWakeOption(vm)
                     Text("Dictation", style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     VoiceOption("Auto-stop dictation",
@@ -524,12 +523,13 @@ fun VoiceControls(vm: AuviaModel) {
                 val output = prefs.forModel(key)
                 val custom = key != null && key in prefs.modelVoices
                 fun changeOutput(next: VoicePrefs) = apply(prefs.withOutput(if (custom) key else null, next))
-                val neural = output.voiceName.startsWith("supertonic:")
+                val neural = SpeechPack.fromId(output.voiceName) != null
                 val available = voice.speakers
-                if (voice.packReady || available.isNotEmpty() || output.voiceName.isNotEmpty()) {
-                    val neuralIds = if (voice.packReady) NeuralVoice.ids else emptyList()
-                    val ids = neuralIds.map { "supertonic:$it" } + listOf("") + available.map { it.id }
-                    val names = neuralIds.map { "Supertonic $it · English · Neural" } + listOf("Auto · device language") + available.map {
+                if (voice.installedPacks.isNotEmpty() || available.isNotEmpty() || output.voiceName.isNotEmpty()) {
+                    val neuralStyles = SpeechPack.entries.reversed().filter { it in voice.installedPacks }
+                        .flatMap { pack -> NeuralVoice.ids.map { pack to it } }
+                    val ids = neuralStyles.map { (pack, id) -> pack.prefix + id } + listOf("") + available.map { it.id }
+                    val names = neuralStyles.map { (pack, id) -> "${pack.title} $id · English · Neural" } + listOf("Auto · device language") + available.map {
                         val rating = when (it.quality) {
                             Voice.QUALITY_VERY_HIGH -> "Very high"
                             Voice.QUALITY_HIGH -> "High"
@@ -541,13 +541,22 @@ fun VoiceControls(vm: AuviaModel) {
                         it.locale.displayName + " · " + rating + " · " + it.id
                     }
                     fun choose(id: String) = changeOutput(output.previewOutput(id))
-                    if (voice.packReady || available.isNotEmpty()) androidx.compose.runtime.key(vm.currentSpeakerKey(), ids) {
+                    fun preview(index: Int) {
+                        if (vm.foreground && !voice.sessionVisible && !voice.capturing) {
+                            voice.preview("Hello, this is Auvia. How can I help today?", output.previewOutput(ids[index]))
+                        }
+                    }
+                    DisposableEffect(voice) {
+                        onDispose { if (voice.previewing) voice.stop() }
+                    }
+                    if (voice.installedPacks.isNotEmpty() || available.isNotEmpty()) androidx.compose.runtime.key(vm.currentSpeakerKey(), ids) {
                         SpeakerDeck(names, ids.indexOf(output.voiceName), output, voice,
-                            { index -> voice.read("Hello, this is Auvia. How can I help today?", output.previewOutput(ids[index])) },
+                            { index -> preview(index) },
                             { index -> choose(ids[index]) })
                     }
                     VoicePicker("Speaker · " + (names.getOrNull(ids.indexOf(output.voiceName)) ?: output.voiceName), names) {
                         choose(ids[it])
+                        preview(it)
                     }
                     if (output.voiceName.isEmpty()) {
                         val auto = pickSpeaker(available, "", Locale.getDefault())
@@ -582,10 +591,11 @@ fun VoiceControls(vm: AuviaModel) {
                     var sample by remember { mutableStateOf("Hello, this is Auvia. What would you like to work on today?") }
                     OutlinedTextField(sample, { sample = it.take(320) }, Modifier.fillMaxWidth(), shape = fieldShape(),
                         label = { Text("Voice sample") }, maxLines = 4)
-                    Button(enabled = sample.isNotBlank(), onClick = { voice.read(sample, output) }) {
+                    Button(enabled = sample.isNotBlank(), onClick = { voice.preview(sample, output) }) {
                         Text("Preview voice")
                     }
                 }
+                if (advanced && voice.previewing) TextButton(onClick = voice::stop) { Text("Stop sample") }
                 TextButton(onClick = { changeOutput(output.copy(voiceName = "", speed = 100, pitch = 100)) }) {
                     Text("Reset speaker, speed and pitch")
                 }
@@ -619,8 +629,21 @@ private fun SpeakerDeck(names: List<String>, selected: Int, sample: VoicePrefs, 
         if (selected < 0 || selected == pager.currentPage) return@LaunchedEffect
         if (reduced) pager.scrollToPage(selected) else pager.animateScrollToPage(selected)
     }
-    LaunchedEffect(pager.isScrollInProgress) { if (pager.isScrollInProgress) voice.stop() }
-    Text("Voice mode", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+    val dragging by pager.interactionSource.collectIsDraggedAsState()
+    var dragOrigin by remember { mutableIntStateOf(-1) }
+    // Never auto-play on entry, restore, pack installation or a programmatic settings change.
+    LaunchedEffect(dragging, pager.isScrollInProgress) {
+        if (dragging) {
+            dragOrigin = pager.settledPage
+            if (voice.previewing) voice.stop()
+        } else if (!pager.isScrollInProgress && dragOrigin >= 0) {
+            val changed = pager.settledPage != dragOrigin
+            dragOrigin = -1
+            if (changed) preview(pager.settledPage)
+        }
+    }
+    Text(if (voice.previewing) voice.status else "Swipe to preview a voice",
+        style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val edge = minOf(maxWidth * .50f, 204.dp)
         HorizontalPager(state = pager, contentPadding = PaddingValues(horizontal = (maxWidth - edge) / 2),
@@ -642,20 +665,25 @@ private fun SpeakerDeck(names: List<String>, selected: Int, sample: VoicePrefs, 
                     translationY = distance * 14.dp.toPx()
                 }
                 alpha = 1f - .22f * distance
-            }.softTap(onClickLabel = if (active) "Preview voice" else "Center voice") {
+            }.softTap(onClickLabel = if (active) "Preview voice" else "Center and preview voice") {
                 if (active) preview(page)
-                else scope.launch { if (reduced) pager.scrollToPage(page) else pager.animateScrollToPage(page) }
+                else scope.launch {
+                    if (voice.previewing) voice.stop()
+                    if (reduced) pager.scrollToPage(page) else pager.animateScrollToPage(page)
+                    if (pager.settledPage == page) preview(page)
+                }
             }, shape = RoundedCornerShape(20), color = colors.surfaceContainer,
                 border = BorderStroke((1f + ring).dp, colors.primary.copy(alpha = .14f + .46f * ring))) {
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
                     0f to Color.Transparent, .72f to Color.Transparent,
                     1f to colors.primary.copy(alpha = if (active) .16f else .02f)
                 ))) {
-                    if (sample.showVisual) VoiceGraphic(sample.copy(pitch = (sample.pitch + page * 3).coerceIn(70, 130)),
-                        if (active && voice.speaking) VoicePhase.SPEAK else VoicePhase.PREVIEW,
-                        level = if (active) voice.level else 0f, beat = if (active) voice.speechBeat else 0,
-                        trace = if (active && voice.speaking) voice.trace else FloatArray(0),
-                        height = edge * .68f)
+                    if (sample.showVisual && (active || !voice.previewing)) {
+                        val live = active && voice.previewing && voice.speaking
+                        VoiceGraphic(sample, if (live) VoicePhase.SPEAK else VoicePhase.PREVIEW,
+                            level = if (live) voice.level else 0f, beat = if (live) voice.speechBeat else 0,
+                            trace = if (live) voice.trace else FloatArray(0), height = edge * .68f)
+                    }
                     Text(names[page].substringBefore(" · "),
                         Modifier.align(if (sample.showVisual) Alignment.BottomCenter else Alignment.Center).padding(12.dp),
                         style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,
@@ -690,8 +718,8 @@ private fun SpeakerDeck(names: List<String>, selected: Int, sample: VoicePrefs, 
         horizontalArrangement = Arrangement.SpaceEvenly) {
         Text("${page + 1} / ${names.size}", style = MaterialTheme.typography.labelMedium)
         TextButton(enabled = !pager.isScrollInProgress, onClick = {
-            if (voice.running) voice.stop() else preview(page)
-        }) { Text(if (voice.running) "Stop" else "Preview") }
+            if (voice.previewing) voice.stop() else preview(page)
+        }) { Text(if (voice.previewing) "Stop" else "Preview") }
         TextButton(enabled = selected != page && !pager.isScrollInProgress,
             onClick = { select(page) }) { Text(if (selected == page) "Selected" else "Use voice") }
     }

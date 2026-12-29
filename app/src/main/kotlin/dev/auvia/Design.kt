@@ -341,24 +341,7 @@ private fun ThemePreview(draft: ThemeDraft, section: Int) {
 }
 
 @Composable
-private fun ThemeWash(modifier: Modifier) {
-    val style = LocalStyle.current
-    val colors = MaterialTheme.colorScheme
-    val loop = rememberInfiniteTransition(label = "Theme preview")
-    val shift by loop.animateFloat(
-        0f, 1f,
-        infiniteRepeatable(tween(8400, easing = LinearEasing), RepeatMode.Reverse),
-        label = "Theme wash"
-    )
-    if (style.reduceMotion || style.highContrast) return
-    Canvas(modifier) {
-        val radius = size.minDimension * .55f
-        drawCircle(colors.primary.copy(alpha = .12f), radius,
-            Offset(size.width * (.15f + .7f * shift), size.height * .32f))
-        drawCircle(colors.secondary.copy(alpha = .10f), radius * .72f,
-            Offset(size.width * (.82f - .5f * shift), size.height * .72f))
-    }
-}
+private fun ThemeWash(modifier: Modifier) = AmbientLight(modifier)
 
 @Composable
 private fun MotionSample(reduced: Boolean) {

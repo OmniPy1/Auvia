@@ -7,6 +7,25 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DesignTest {
+    @Test fun setupGivesArtworkRoomAndHandsOffUnderFullCover() {
+        for (height in listOf(260f, 600f, 940f, 1600f)) {
+            assertTrue(setupBandDp(height) in 40f..minOf(128f, height * .18f))
+        }
+        for (reduced in listOf(false, true)) {
+            assertEquals(0f, arrivalOpacity(0f, reduced), .001f)
+            assertEquals(1f, arrivalOpacity(.20f, reduced), .001f)
+            var previous = 1f
+            for (step in 200..1000) {
+                val t = step / 1000f
+                val alpha = arrivalOpacity(t, reduced)
+                assertTrue(alpha in 0f..previous)
+                if (alpha < .99f) assertTrue(welcomeOpacity(t) < .01f)
+                previous = alpha
+            }
+            assertEquals(0f, previous, .001f)
+        }
+    }
+
     @Test fun presetRoundTripPreservesUnrelatedState() {
         val state = Workspace(notes = listOf("Private note"), events = listOf("Saved"), model = "Test")
         val old = ThemeDraft.current(state)

@@ -8,9 +8,9 @@ internal fun nextPhrase(text: String, shown: Int, finished: Boolean): Int {
     if (shown >= text.length) return text.length
     val remaining = text.length - shown
     val target = when {
-        finished -> maxOf(24, (remaining + 4) / 5)
-        remaining > 480 -> remaining / 4
-        remaining > 100 -> 48
+        finished -> maxOf(14, (remaining + 14) / 15)
+        remaining > 480 -> maxOf(40, remaining / 12)
+        remaining > 100 -> 24
         else -> 16
     }
     var boundary = shown
@@ -53,12 +53,23 @@ internal suspend fun pacedReply(
         update.getOrNull()?.let { text = it }
         finishing = finishing || update.isClosed
         if (finishing && shown >= text.length) break
-        val end = if (finishing && ++finishSteps >= 9) text.length else nextPhrase(text, shown, finishing)
+        // Drain large bursts evenly. A fixed budget avoids a large jump at the end.
+        val end = if (finishing) {
+            val frames = 24 - finishSteps++
+            if (frames <= 1) text.length else {
+                val step = (text.length - shown) / frames
+                val start = if (step > 36) shown + step - 14 else shown
+                nextPhrase(text, start, true)
+            }
+        } else nextPhrase(text, shown, false)
         if (end > shown) {
             shown = end
             publish(text.take(end))
-            if (finishing && shown == text.length) break
-            delay(if (finishing || text.length - shown > 160) 36L else 65L)
+            if (finishing && shown == text.length) {
+                delay(86L)
+                break
+            }
+            delay(if (text.length - shown > 500) 62L else 92L)
         }
     }
     reader.await()

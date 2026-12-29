@@ -4,9 +4,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal data class VoiceQuery(val text: String, val weather: WeatherQuery?, val score: ScoreQuery?,
-    val topic: String?, val news: Boolean, val place: String?) {
-    val general get() = weather == null && score == null && topic == null && !news && place == null
-    fun needsDetail() = weather?.city?.isBlank() == true || (score != null && cleanScoreTeam(score.team) == null)
+    val topic: String?, val news: Boolean, val place: String?, val nearby: NearbyKind? = null) {
+    val general get() = weather == null && score == null && topic == null && !news && place == null && nearby == null
+    val localPosition get() = weather?.city?.isBlank() == true || nearby != null
+    fun needsDetail(locationGranted: Boolean = false) =
+        (localPosition && !locationGranted) || (score != null && cleanScoreTeam(score.team) == null)
 }
 
 internal data class VoiceResult(val text: String, val source: String)

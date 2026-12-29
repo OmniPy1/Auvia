@@ -142,8 +142,70 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
                     contentAlignment = Alignment.Center) {
                     Box(Modifier.size(40.dp).background(colors.onSurface.copy(alpha = .075f), CircleShape),
                         contentAlignment = Alignment.Center) {
+                        val rotation = androidx.compose.animation.core.animateFloatAsState(
+                            if (menu) 45f else 0f, tween(ms), label = "Add menu")
                         Icon(Icons.Rounded.Add, "Add or use a tool",
+                            Modifier.graphicsLayer { rotationZ = rotation.value },
                             tint = colors.onSurface.copy(alpha = if (canEdit) .9f else .4f))
+                    }
+                    ComposerMenu(menu, { menu = false }) {
+                        var tab by rememberSaveable { mutableIntStateOf(0) }
+                        SheetHeader({ menu = false }, "Close attachments") { Text("Add to chat") }
+                        SectionTabs(listOf("Files", "Tools"), tab) { tab = it }
+                        key(tab) {
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp).enterPage(tab)) {
+                                if (tab == 0) {
+                                    Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        listOf("Photos" to Icons.Rounded.PhotoLibrary, "Camera" to Icons.Rounded.PhotoCamera,
+                                            "Text file" to Icons.Rounded.Description).forEachIndexed { i, (title, icon) ->
+                                            Surface(modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.large,
+                                                color = colors.surface, onClick = {
+                                                    menu = false
+                                                    when (i) {
+                                                        0 -> scans.photos()
+                                                        1 -> scans.camera()
+                                                        else -> runCatching { picker.launch(arrayOf("text/plain","text/markdown","text/csv")) }
+                                                            .onFailure { vm.notice = "No document picker available." }
+                                                    }
+                                                }) {
+                                                Column(Modifier.padding(horizontal = 4.dp, vertical = 12.dp),
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    Icon(icon, null, tint = colors.primary)
+                                                    Text(title, textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = MaterialTheme.typography.labelLarge)
+                                                }
+                                            }
+                                        }
+                                    }
+                                    SheetAction("Any file", Icons.Rounded.AttachFile) { menu = false; anyFile() }
+                                    SheetAction("Scan PDF page", Icons.Rounded.PictureAsPdf) { menu = false; choosePdf() }
+                                    if (vm.canAttach) SheetAction("Upload whole file", Icons.Rounded.CloudUpload) { menu = false; upload() }
+                                    Text("Review text locally before adding it. Photo descriptions and uploads require separate approval.",
+                                        Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                                    Text("Latin text scanning runs here. ML Kit may send usage and diagnostics to Google.",
+                                        Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                                } else {
+                                    SheetAction("Skills", Icons.Rounded.AutoAwesome) { menu = false; go(Place.LABS) }
+                                    SheetAction("Connectors", Icons.Rounded.Extension) { menu = false; go(Place.CONNECTORS) }
+                                    SheetAction("Insert a note", Icons.Rounded.Description) { menu = false; go(Place.NOTES) }
+                                    SheetAction("Create an image", Icons.Rounded.Palette) { menu = false; showPicture = true }
+                                    SheetAction("Phone actions", Icons.Rounded.OpenInNew, !vm.voice.running) {
+                                        menu = false
+                                        phoneActions = true
+                                    }
+                                    SheetAction(if (expanded) "Collapse composer" else "Expand composer", Icons.Rounded.UnfoldMore) {
+                                        menu = false
+                                        expanded = !expanded
+                                    }
+                                    if (!vm.temporary && vm.draft.isNotBlank()) {
+                                        SheetAction("Find key sentences offline", Icons.Rounded.Search) { menu = false; showHighlights = true }
+                                    }
+                                    listOf(Place.TOOLS, Place.MODELS, Place.AGENTS, Place.WORKFLOWS, Place.ACTIVITY).forEach { place ->
+                                        ToolLine(place) { menu = false; go(place) }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
                 Box(propagateMinConstraints = true) {
@@ -214,63 +276,6 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
                 if (vm.draft.isNotBlank() && window == null) Text("Shorten your draft or assistant style to fit.")
             }
             if (vm.importing) LinearProgressIndicator(Modifier.fillMaxWidth())
-        }
-    }
-    if (menu) AuviaSheet({ menu = false }) {
-        var tab by rememberSaveable { mutableIntStateOf(0) }
-        SheetHeader({ menu = false }, "Close attachments") { Text("Add to chat") }
-        SectionTabs(listOf("Files", "Tools"), tab) { tab = it }
-        key(tab) {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 20.dp).enterPage(tab)) {
-                if (tab == 0) {
-                    Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("Photos" to Icons.Rounded.PhotoLibrary, "Camera" to Icons.Rounded.PhotoCamera,
-                            "Text file" to Icons.Rounded.Description).forEachIndexed { i, (title, icon) ->
-                            Surface(modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.large,
-                                color = colors.surface, onClick = {
-                                    menu = false
-                                    when (i) {
-                                        0 -> scans.photos()
-                                        1 -> scans.camera()
-                                        else -> runCatching { picker.launch(arrayOf("text/plain","text/markdown","text/csv")) }
-                                            .onFailure { vm.notice = "No document picker available." }
-                                    }
-                                }) {
-                                Column(Modifier.padding(horizontal = 4.dp, vertical = 18.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Icon(icon, null, tint = colors.primary)
-                                    Text(title, textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = MaterialTheme.typography.labelLarge)
-                                }
-                            }
-                        }
-                    }
-                    SheetAction("Any file", Icons.Rounded.AttachFile) { menu = false; anyFile() }
-                    SheetAction("Scan PDF page", Icons.Rounded.PictureAsPdf) { menu = false; choosePdf() }
-                    if (vm.canAttach) SheetAction("Upload whole file", Icons.Rounded.CloudUpload) { menu = false; upload() }
-                    Text("Review text locally before adding it. Photo descriptions and uploads require separate approval.",
-                        Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                    Text("Latin text scanning runs here. ML Kit may send usage and diagnostics to Google.",
-                        Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                } else {
-                    SheetAction("Insert a note", Icons.Rounded.Description) { menu = false; go(Place.NOTES) }
-                    SheetAction("Create an image", Icons.Rounded.Palette) { menu = false; showPicture = true }
-                    SheetAction("Phone actions", Icons.Rounded.OpenInNew, !vm.voice.running) {
-                        menu = false
-                        phoneActions = true
-                    }
-                    SheetAction(if (expanded) "Collapse composer" else "Expand composer", Icons.Rounded.UnfoldMore) {
-                        menu = false
-                        expanded = !expanded
-                    }
-                    if (!vm.temporary && vm.draft.isNotBlank()) {
-                        SheetAction("Find key sentences offline", Icons.Rounded.Search) { menu = false; showHighlights = true }
-                    }
-                    listOf(Place.TOOLS, Place.MODELS, Place.AGENTS, Place.LABS, Place.WORKFLOWS, Place.ACTIVITY).forEach { place ->
-                        ToolLine(place) { menu = false; go(place) }
-                    }
-                }
-            }
         }
     }
     val commanded = vm.pendingPhone

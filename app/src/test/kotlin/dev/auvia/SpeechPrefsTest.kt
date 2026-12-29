@@ -16,4 +16,19 @@ class SpeechPrefsTest {
         assertTrue(next.longPauses)
         assertFalse(VoicePrefs.decode(user.encode().apply { remove("longPauses") }).longPauses)
     }
+
+    @Test fun removingOnePackKeepsTheOthersAndDeviceVoices() {
+        val user = VoicePrefs(voiceName = "supertonic3:M5", modelVoices = mapOf(
+            "one" to VoiceOutput("supertonic:F1", 110, 100),
+            "two" to VoiceOutput("supertonic3:F2", 100, 100),
+            "three" to VoiceOutput("android", 95, 95)))
+        val next = VoicePrefs.decode(user.encode()).withoutNeuralVoices(SpeechPack.STUDIO)
+        assertEquals("", next.voiceName)
+        assertEquals("supertonic:F1", next.forModel("one").voiceName)
+        assertEquals("", next.forModel("two").voiceName)
+        assertEquals("android", next.forModel("three").voiceName)
+        assertEquals(SpeechPack.STUDIO, SpeechPack.fromId(user.voiceName))
+        assertEquals(100, user.copy(pitch = 130).previewOutput(user.voiceName).pitch)
+        assertNull(SpeechPack.fromId("android"))
+    }
 }

@@ -70,7 +70,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         readPlace(intent)
-        setContent { WorkspaceScreen(vm, requestedPlace, requestedAction, requestedChat, requestedDraft) { clearWidgetRequest() } }
+        setContent {
+            SetupHost(vm) {
+                WorkspaceScreen(vm, requestedPlace, requestedAction, requestedChat, requestedDraft) { clearWidgetRequest() }
+            }
+        }
     }
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
@@ -101,17 +105,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun WorkspaceScreen(vm: AuviaModel, requested: Place?, action: String, chatId: String, bubbleDraft: String, clearRequest: () -> Unit) {
     val state = vm.state
-    var page by rememberSaveable { mutableStateOf(Place.CHAT) }
+    var page by rememberSaveable { mutableStateOf(state.dock.start) }
     var initialized by rememberSaveable { mutableStateOf(false) }
     var library by rememberSaveable { mutableStateOf(false) }
-    if (vm.loaded && !vm.introduced) {
-        // Keep Home out of the accessibility tree and defer incoming intents until setup finishes.
-        AuviaTheme(state) {
-            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface,
-                contentColor = MaterialTheme.colorScheme.onSurface) { FirstRun(vm) }
-        }
-        return
-    }
     LaunchedEffect(vm.loaded, requested, action, chatId, bubbleDraft) {
         if (!vm.loaded) return@LaunchedEffect
         if (requested == null && action.isBlank() && chatId.isBlank()) {
@@ -236,7 +232,10 @@ private fun WorkspaceScreen(vm: AuviaModel, requested: Place?, action: String, c
                                 PageSurface(destination, state.dock, hover, !keyboard && !library && !vm.voice.running,
                                     open = { open(it) }, drawer = { drawer(false) }) {
                                     panels.SaveableStateProvider(destination.name) {
-                                        Column(Modifier.fillMaxSize().enterPage(destination, travel = travel)) {
+                                        val arriving = LocalArrivalTarget.current != null
+                                        val skipEntry = remember { arriving }
+                                        val body = Modifier.fillMaxSize()
+                                        Column(if (skipEntry) body else body.enterPage(destination, travel = travel)) {
                                             val list = rememberLazyListState()
                                             when (destination) {
                                                 Place.CHAT -> Chat(vm, chatList, searching, { searching = it }) { open(it) }

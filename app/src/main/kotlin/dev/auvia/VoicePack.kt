@@ -9,36 +9,45 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun VoicePack(vm: AuviaModel, overrideKey: String?) {
+    SpeechPack.entries.reversed().forEach { pack ->
+        key(pack) { PackPanel(vm, overrideKey, pack) }
+    }
+}
+
+@Composable
+private fun PackPanel(vm: AuviaModel, overrideKey: String?, pack: SpeechPack) {
     val voice = vm.voice
+    val installed = pack in voice.installedPacks
+    val busy = voice.packProgress >= 0
     val uri = LocalUriHandler.current
     var confirm by remember { mutableStateOf(false) }
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Supertonic 2", style = MaterialTheme.typography.titleMedium)
+            Text(pack.title, style = MaterialTheme.typography.titleMedium)
             Text("10 neural voices · English · Offline", style = MaterialTheme.typography.bodyMedium)
-            if (voice.packProgress >= 0) {
+            if (busy && voice.activePack == pack) {
                 LinearProgressIndicator(progress = { voice.packProgress / 100f }, modifier = Modifier.fillMaxWidth())
-                if (!voice.packReady) TextButton(onClick = voice::cancelPack) {
+                if (!installed) TextButton(onClick = voice::cancelPack) {
                     Text("Cancel download · " + voice.packProgress + "%")
                 }
             } else {
-                if (voice.packReady) TextButton(onClick = { confirm = true }) { Text("Remove voice pack") }
-                else Button(onClick = { confirm = true }) { Text("Get voices · 267 MB") }
+                if (installed) TextButton(enabled = !busy, onClick = { confirm = true }) { Text("Remove voice pack") }
+                else Button(enabled = !busy, onClick = { confirm = true }) { Text("Get voices · ${pack.megabytes} MB") }
             }
-            if (voice.packMessage.isNotEmpty()) Text(voice.packMessage, style = MaterialTheme.typography.bodySmall)
+            if (voice.activePack == pack && voice.packMessage.isNotEmpty()) Text(voice.packMessage, style = MaterialTheme.typography.bodySmall)
         }
     }
     if (confirm) {
-        val remove = voice.packReady
+        val remove = installed
         ActionSheet(onDismissRequest = { confirm = false }, scrollBody = true,
-            title = { Text(if (remove) "Remove voices?" else "Get Supertonic 2") },
+            title = { Text(if (remove) "Remove ${pack.title}?" else "Get ${pack.title}") },
             text = {
                 Column {
                     if (remove) Text("Delete this pack and return its selections to Android speech.")
                     else {
-                        Text("Download about 267 MB from Hugging Face. No account or API key. Replies stay on this device for speech. Starts with voice F1.")
+                        Text("Download about ${pack.megabytes} MB from Hugging Face. No account or API key. Replies stay on this device for speech. Starts with voice F1.")
                         TextButton(onClick = {
-                            runCatching { uri.openUri(NeuralVoice.licenseUrl) }
+                            runCatching { uri.openUri(pack.licenseUrl) }
                                 .onFailure { vm.notice = "Could not open the license. Check your browser." }
                         }) { Text("Read OpenRAIL-M and Attachment A") }
                         Text("By continuing you agree to these terms, including use restrictions.")
@@ -48,11 +57,11 @@ internal fun VoicePack(vm: AuviaModel, overrideKey: String?) {
                 Button(onClick = {
                     confirm = false
                     val before = vm.state.voice
-                    voice.installPack(remove) {
+                    voice.installPack(remove, pack) {
                         val now = vm.state.voice
-                        if (remove) vm.update(vm.state.copy(voice = now.withoutNeuralVoices()))
+                        if (remove) vm.update(vm.state.copy(voice = now.withoutNeuralVoices(pack)))
                         else if (now == before) {
-                            val first = now.forModel(overrideKey).copy(voiceName = "supertonic:F1", speed = 100, pitch = 100)
+                            val first = now.forModel(overrideKey).copy(voiceName = pack.prefix + "F1", speed = 100, pitch = 100)
                             vm.update(vm.state.copy(voice = now.withOutput(overrideKey, first)))
                         } else vm.notice = "Voices installed. Select one in Voice settings."
                     }
@@ -61,9 +70,9 @@ internal fun VoicePack(vm: AuviaModel, overrideKey: String?) {
     }
 }
 
-internal fun VoicePrefs.withoutNeuralVoices() = copy(
-    voiceName = if (voiceName.startsWith("supertonic:")) "" else voiceName,
+internal fun VoicePrefs.withoutNeuralVoices(pack: SpeechPack = SpeechPack.CLASSIC) = copy(
+    voiceName = if (voiceName.startsWith(pack.prefix)) "" else voiceName,
     modelVoices = modelVoices.mapValues { (_, value) ->
-        if (value.id.startsWith("supertonic:")) value.copy(id = "") else value
+        if (value.id.startsWith(pack.prefix)) value.copy(id = "") else value
     }
 )

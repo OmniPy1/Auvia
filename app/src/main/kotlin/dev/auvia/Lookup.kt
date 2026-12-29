@@ -25,11 +25,17 @@ internal data class Lookup(
     val question: String,
     val spoken: Boolean,
     val weather: WeatherQuery?,
-    val score: ScoreQuery? = null
+    val score: ScoreQuery? = null,
+    val nearby: NearbyKind? = null
 )
 
 private val webPattern = Regex("""(?i)^(?:(?:please |can you |could you )?(?:search (?:the web |online |for )?|look up |google |find (?:me )?(?:the )?latest )|.*\b(?:latest news|breaking news|today['’]?s (?:headlines|news|scores)|current score|live scores?|open now|near me|stock price|current news|game score|what time does .* close|where can i watch|who won .* (?:today|yesterday|last night))\b)""")
-internal fun isWebLookup(input: String) = input.length <= 512 && webPattern.containsMatchIn(withoutLead(input))
+private val tvSchedule = Regex(
+    """(?i)^(?:please )?(?:(?:tell|show) me )?(?:(?:what|which)(?:'s|s| is| (?:tv )?(?:shows?|programs?|movies?|games?) (?:are|is)) (?:currently )?(?:playing |airing )?on (?:tv|television)|(?:tv|television) (?:guide|schedule|listings))(?: currently| (?:right )?now| today| tonight)?$"""
+)
+internal fun isWebLookup(input: String) = input.length <= 512 && withoutLead(input).let {
+    webPattern.containsMatchIn(it) || tvSchedule.matches(it)
+}
 
 /** Drop a search prefix so weather and Wikipedia still match “search the weather in Austin”. */
 internal fun toolInput(text: String): String {
@@ -46,15 +52,24 @@ internal fun sameAsk(draft: String, stored: String) =
 
 
 private const val coarse = Manifest.permission.ACCESS_COARSE_LOCATION
-private suspend fun nearby(context: Context): WeatherPlace? {
-    if (context.checkSelfPermission(coarse) != PackageManager.PERMISSION_GRANTED) return null
+internal fun hasNearbyPermission(context: Context) =
+    context.checkSelfPermission(coarse) == PackageManager.PERMISSION_GRANTED
+
+internal suspend fun nearby(context: Context): WeatherPlace? {
+    if (!hasNearbyPermission(context)) return null
     val manager = context.getSystemService(LocationManager::class.java) ?: return null
-    if (!manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) return null
+    if (!LocationManagerCompat.isLocationEnabled(manager)) return null
+    val provider = when {
+        android.os.Build.VERSION.SDK_INT >= 31 && manager.isProviderEnabled(LocationManager.FUSED_PROVIDER) ->
+            LocationManager.FUSED_PROVIDER
+        manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
+        else -> return null
+    }
     return withTimeoutOrNull(9000L) {
         suspendCancellableCoroutine<WeatherPlace?> { cont ->
             val cancel = android.os.CancellationSignal()
             cont.invokeOnCancellation { cancel.cancel() }
-            LocationManagerCompat.getCurrentLocation(manager, LocationManager.NETWORK_PROVIDER,
+            LocationManagerCompat.getCurrentLocation(manager, provider,
                 cancel, ContextCompat.getMainExecutor(context)) { location ->
                 if (cont.isActive) cont.resume(location?.let {
                     WeatherPlace("Nearby", round(it.latitude * 100) / 100, round(it.longitude * 100) / 100)
@@ -70,6 +85,7 @@ internal fun LookupSheet(vm: AuviaModel, item: Lookup) {
     val scope = rememberCoroutineScope()
     val weather = item.weather
     val score = item.score
+    val kind = item.nearby
     var city by remember(item) { mutableStateOf(weather?.city.orEmpty()) }
     var team by remember(item) { mutableStateOf(score?.team.orEmpty()) }
     var candidates by remember(item) { mutableStateOf(emptyList<WeatherPlace>()) }
@@ -77,17 +93,25 @@ internal fun LookupSheet(vm: AuviaModel, item: Lookup) {
     var finding by remember(item) { mutableStateOf(false) }
     var locate by remember(item) { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) locate = true else error = "Location was not allowed. Enter a city instead."
+        if (granted) locate = true else error = if (kind != null)
+            "Location was not allowed. Try a search with a city instead."
+        else "Location was not allowed. Enter a city instead."
     }
     LaunchedEffect(locate, vm.foreground) {
         if (locate && vm.foreground && vm.currentLookup(item)) {
             finding = true
             try {
                 val place = nearby(context)
-                if (place == null) error = "No nearby location available. Enter a city instead."
-                else candidates = listOf(place)
+                if (place == null) error = "No nearby location available. Check Location in phone settings."
+                else if (vm.currentLookup(item) && hasNearbyPermission(context)) {
+                    when {
+                        kind != null -> vm.searchNearby(item, place)
+                        item.spoken && vm.state.voice.voiceAutoSend -> vm.getForecast(item, place)
+                        else -> candidates = listOf(place)
+                    }
+                }
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { error = "Couldn’t get a location. Enter a city instead." }
+            catch (_: Exception) { error = "Couldn’t get a location. Check Location in phone settings." }
             finally { finding = false; locate = false }
         }
     }
@@ -102,6 +126,8 @@ internal fun LookupSheet(vm: AuviaModel, item: Lookup) {
     ActionSheet(onDismissRequest = vm::dismiss, scrollBody = true,
         title = {
             Text(when {
+                kind != null -> "Nearby ${kind.label}"
+                weather != null && weather.days > 1 -> "${weather.days}-day forecast"
                 weather != null && weather.day == 1 -> "Tomorrow’s weather"
                 weather != null -> "Today’s weather"
                 wikiTopic(item.question) != null -> "Wikipedia"
@@ -113,7 +139,14 @@ internal fun LookupSheet(vm: AuviaModel, item: Lookup) {
         },
         text = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (weather == null && score == null) {
+                if (kind != null) {
+                    Text("Search for ${kind.label} near you. Overpass receives the category and approximate coordinates once to look up OpenStreetMap data. No chat or key is sent.")
+                    Button(enabled = !finding, onClick = {
+                        error = ""
+                        if (hasNearbyPermission(context)) locate = true else permission.launch(coarse)
+                    }) { Text("Search with approximate location") }
+                    if (finding) LinearProgressIndicator(Modifier.fillMaxWidth())
+                } else if (weather == null && score == null) {
                     val topic = wikiTopic(item.question)
                     val place = hoursPlace(item.question)
                     if (topic != null) {
@@ -179,7 +212,7 @@ internal fun LookupSheet(vm: AuviaModel, item: Lookup) {
                     if (finding) LinearProgressIndicator(Modifier.fillMaxWidth())
                     if (candidates.isNotEmpty()) {
                         Text("Confirm a place to send its coordinates to Open-Meteo once.")
-                        if (!vm.temporary && weather.day == 0 && weather.city.isNotBlank()) {
+                        if (!vm.temporary && weather.day == 0 && weather.days == 1 && weather.city.isNotBlank()) {
                             Text("This city and today’s forecast will appear on your widget. Clear them in Activity.")
                         }
                     }

@@ -23,6 +23,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -35,62 +37,76 @@ internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modi
     val current = if (vm.localOnly) vm.localName else vm.model.ifBlank { vm.state.provider.label }
     val displayName = showName || (if (vm.localOnly) vm.state.weightId.isNotBlank() else vm.model.isNotBlank())
     val fill = MaterialTheme.colorScheme.onSurface.copy(alpha = .075f)
-    if (displayName) {
-        Row(modifier.widthIn(min = 48.dp, max = 152.dp).heightIn(min = 48.dp)
-            .semantics { stateDescription = current; contentDescription = "Choose model" }
-            .softTap(enabled = ready) { open = true }, verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.background(fill, CircleShape).padding(horizontal = 10.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text(current, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.labelMedium)
-                Icon(Icons.Rounded.UnfoldMore, null, Modifier.size(16.dp))
-            }
-        }
-    } else Box(modifier.size(48.dp).semantics { stateDescription = current }
-        .softTap(enabled = ready) { open = true }, contentAlignment = Alignment.Center) {
-        Box(Modifier.size(40.dp).background(fill, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(if (vm.localOnly) Icons.Rounded.Layers else Icons.Rounded.CloudQueue,
-                "Choose model", tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (ready) .84f else .44f))
-        }
-    }
-    if (open) AuviaSheet({ open = false }) {
-        SheetHeader({ open = false }, "Close model picker") {
-            Text(current, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-            Text("On this phone", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            ModelChoice("Download or import", "Free offline models · No account or key", false, ready) {
-                open = false
-                vm.setLocal(true)
-                configure()
-            }
-            vm.deviceModels.installed.forEach { model ->
-                ModelChoice(model.name, "Offline · " + model.mb + " MB", vm.localOnly && vm.state.weightId == model.id, ready) {
-                    open = false
-                    vm.useDevice(model.id)
+    Box(modifier) {
+        if (displayName) {
+            Row(Modifier.widthIn(min = 48.dp, max = 152.dp).heightIn(min = 48.dp)
+                .semantics { stateDescription = current; contentDescription = "Choose model" }
+                .softTap(enabled = ready) { open = true }, verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.background(fill, CircleShape).padding(horizontal = 10.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(current, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelMedium)
+                    Icon(Icons.Rounded.UnfoldMore, null, Modifier.size(16.dp))
                 }
             }
-            ModelChoice("Gemini Nano", "Android AICore · " + vm.availability, vm.localOnly && vm.state.weightId.isEmpty(), ready) {
-                open = false
-                vm.useDevice("")
-                if (vm.availability != "Ready") { vm.checkDevice(false); configure() }
+        } else Box(Modifier.size(48.dp).semantics { stateDescription = current }
+            .softTap(enabled = ready) { open = true }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(40.dp).background(fill, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(if (vm.localOnly) Icons.Rounded.Layers else Icons.Rounded.CloudQueue,
+                    "Choose model", tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (ready) .84f else .44f))
             }
-            Spacer(Modifier.height(12.dp))
-            Text("Online", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            ModelChoice("Online models", "Direct providers · Bring your own key",
-                !vm.localOnly, ready && !vm.keyBusy && !vm.deviceModels.installing) {
-                open = false
-                vm.setLocal(false)
-                configure()
+        }
+        ComposerMenu(open, { open = false }) {
+            SheetHeader({ open = false }, "Close model picker") {
+                Text("Choose a model")
             }
-            if (vm.model.isNotBlank() && (!vm.state.provider.direct || vm.hasKey)) {
-                ModelChoice(vm.model, vm.state.provider.label, !vm.localOnly, ready && !vm.keyBusy) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                Text("On this phone", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                ModelChoice("Download or import", "Free offline models · No account or key", false, ready) {
+                    open = false
+                    vm.setLocal(true)
+                    configure()
+                }
+                vm.deviceModels.installed.forEach { model ->
+                    ModelChoice(model.name, "Offline · " + model.mb + " MB", vm.localOnly && vm.state.weightId == model.id, ready) {
+                        open = false
+                        vm.useDevice(model.id)
+                    }
+                }
+                ModelChoice("Gemini Nano", "Android AICore · " + vm.availability, vm.localOnly && vm.state.weightId.isEmpty(), ready) {
+                    open = false
+                    vm.useDevice("")
+                    if (vm.availability != "Ready") { vm.checkDevice(false); configure() }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text("Online", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                ModelChoice("Online models", "Direct providers · Bring your own key",
+                    false, ready && !vm.keyBusy && !vm.deviceModels.installing) {
                     open = false
                     vm.setLocal(false)
+                    configure()
                 }
+                if (vm.model.isNotBlank() && (!vm.state.provider.direct || vm.hasKey)) {
+                    ModelChoice(vm.model, vm.state.provider.label, !vm.localOnly, ready && !vm.keyBusy) {
+                        open = false
+                        vm.setLocal(false)
+                    }
+                }
+                TextButton(enabled = ready, onClick = { open = false; configure() }) { Text("Model settings") }
             }
-            TextButton(enabled = ready, onClick = { open = false; configure() }) { Text("Model settings") }
         }
+    }
+}
+
+@Composable
+internal fun ComposerMenu(expanded: Boolean, dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val screen = androidx.compose.ui.platform.LocalConfiguration.current
+    val w = minOf(328.dp, (screen.screenWidthDp - 32).coerceAtLeast(1).dp)
+    DropdownMenu(expanded = expanded, onDismissRequest = dismiss,
+        modifier = Modifier.width(w).heightIn(max = (screen.screenHeightDp * .58f).dp),
+        shape = RoundedCornerShape(26.dp), containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        offset = androidx.compose.ui.unit.DpOffset(0.dp, 8.dp)) {
+        Column(Modifier.width(w), content = content)
     }
 }
 
@@ -98,7 +114,15 @@ internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modi
 private fun ModelChoice(name: String, info: String, chosen: Boolean, enabled: Boolean, choose: () -> Unit) {
     Row(Modifier.fillMaxWidth().softTap(enabled = enabled, onClick = choose).padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
+        val symbol = when (name) {
+            "Download or import" -> Icons.Rounded.Download
+            "Online models" -> Icons.Rounded.CloudQueue
+            "Gemini Nano" -> Icons.Rounded.AutoAwesome
+            else -> Icons.Rounded.Layers
+        }
+        Icon(symbol, null, Modifier.size(22.dp), tint = if (chosen) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(name, style = MaterialTheme.typography.titleMedium)
             Text(info, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -129,17 +153,15 @@ internal fun Welcome(vm: AuviaModel, go: (Place) -> Unit) {
         }
         val defaultInk = LocalStyle.current.finish == Finish.MIDNIGHT &&
             vm.state.palette == Finish.MIDNIGHT.tint && !LocalStyle.current.highContrast
-        Canvas(Modifier.size(48.dp).graphicsLayer { alpha = bloom.value }) {
+        val arrival = LocalArrivalTarget.current
+        val mark = Modifier.size(48.dp).graphicsLayer { alpha = bloom.value }
+        Canvas(if (arrival == null) mark else mark.onGloballyPositioned {
+            arrival.value = it.boundsInRoot().center
+        }) {
             val r = size.minDimension / 2
             val t = bloom.value
             val ink = if (defaultInk) Color(0xFFD97D5D) else colors.primary
-            repeat(14) { i ->
-                rotate(i * 360f / 14f - 24f * (1f - t)) {
-                    val reach = .94f - ((i * 11) % 7) * .033f
-                    drawLine(ink, center,
-                        center - Offset(0f, reach * r * (.63f + .37f * t)), r * .145f, StrokeCap.Round)
-                }
-            }
+            drawWelcomeMark(ink, center, r, t)
         }
         Spacer(Modifier.height(12.dp))
         Text(greeting, Modifier.padding(horizontal = 18.dp).graphicsLayer {

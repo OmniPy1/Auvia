@@ -13,6 +13,16 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
@@ -225,8 +235,9 @@ fun ResponseText(text: String, settled: Boolean = true) {
                 when (block) {
                     is ReplyBlock.Media -> ReplyMedia(block, settled)
                     is ReplyBlock.Literal -> Text(block.source, style = readingStyle())
-                    is ReplyBlock.Prose -> Text(
+                    is ReplyBlock.Prose -> ReplyParagraph(
                         remember(block, colors.primary) { inlineText(cleanProse(block.text), colors.primary) },
+                        settled = settled,
                         modifier = if (block.level > 0) Modifier.semantics { heading() } else Modifier,
                         style = when (block.level) {
                             0 -> readingStyle()
@@ -254,6 +265,48 @@ fun ResponseText(text: String, settled: Boolean = true) {
             }
         }
     }
+}
+
+private class ParagraphHistory(var previous: String)
+
+/** One selectable layout. Only the newly appended range moves, even across wrapped lines. */
+@Composable
+private fun ReplyParagraph(value: AnnotatedString, settled: Boolean, modifier: Modifier, style: TextStyle) {
+    if (settled || LocalStyle.current.reduceMotion) {
+        Text(value, modifier, style = style)
+        return
+    }
+    val history = remember { ParagraphHistory("") }
+    val start = remember(value.text) {
+        if (value.text.startsWith(history.previous)) history.previous.length else value.length
+    }
+    SideEffect { history.previous = value.text }
+    val reveal = remember(value.text) { Animatable(if (start < value.length) 0f else 1f) }
+    LaunchedEffect(reveal) {
+        if (reveal.value < 1f) reveal.animateTo(1f, tween(90, easing = LinearOutSlowInEasing))
+    }
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    Text(value, modifier.drawWithCache {
+        val result = layout
+        val tail = if (result != null && result.layoutInput.text == value && start < value.length)
+            result.getPathForRange(start, value.length) else null
+        val paint = Paint()
+        val lift = 4.dp.toPx()
+        onDrawWithContent {
+            val t = reveal.value
+            if (tail == null || t >= .999f) drawContent() else {
+                if (start > 0) clipPath(tail, clipOp = ClipOp.Difference) { this@onDrawWithContent.drawContent() }
+                translate(top = lift * (1f - t)) {
+                    clipPath(tail) {
+                        paint.alpha = .12f + .88f * t
+                        val canvas = drawContext.canvas
+                        canvas.saveLayer(tail.getBounds(), paint)
+                        try { this@onDrawWithContent.drawContent() } finally { canvas.restore() }
+                    }
+                }
+            }
+        }
+    }, style = style, onTextLayout = { layout = it })
 }
 
 @Composable

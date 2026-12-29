@@ -32,5 +32,5 @@ internal fun independentQuestion(text: String) = text.length in 1..512 &&
         wikiTopic(text) != null || wikiTopic(toolInput(text)) != null ||
         newsBrief(text) || newsBrief(toolInput(text)) || hoursPlace(text) != null || hoursPlace(toolInput(text)) != null ||
         scoreQuery(text) != null || scoreQuery(toolInput(text)) != null ||
-        phoneCommand(text) != null || isWebLookup(text) || reminderDraft(text) != null || imagePrompt(text) != null ||
+        phoneCommand(text) != null || nearbyKind(text) != null || isWebLookup(text) || reminderDraft(text) != null || imagePrompt(text) != null ||
         (Regex("(?i)^(?:please\\s+)?remember\\b").containsMatchIn(withoutLead(text)) && memoryCandidates(text).isNotEmpty()))

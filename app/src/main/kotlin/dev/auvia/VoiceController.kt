@@ -35,7 +35,10 @@ class VoiceController(private val app: Application) {
     internal var paused by mutableStateOf(false)
         private set
     internal val canPause get() = player != null && (speaking || paused)
-    internal var packReady by mutableStateOf(false)
+    internal val packReady get() = SpeechPack.CLASSIC in installedPacks
+    internal var installedPacks by mutableStateOf<Set<SpeechPack>>(emptySet())
+        private set
+    internal var activePack by mutableStateOf<SpeechPack?>(null)
         private set
     internal var packProgress by mutableIntStateOf(-1)
         private set
@@ -45,23 +48,24 @@ class VoiceController(private val app: Application) {
 
     init {
         scope.launch {
-            packReady = withContext(Dispatchers.IO) { NeuralVoice.installed(app) }
+            installedPacks = withContext(Dispatchers.IO) { SpeechPack.entries.filter { NeuralVoice.installed(app, it) }.toSet() }
         }
     }
 
-    internal fun installPack(remove: Boolean = false, ready: () -> Unit = {}) {
+    internal fun installPack(remove: Boolean = false, pack: SpeechPack = SpeechPack.CLASSIC, ready: () -> Unit = {}) {
         if (installJob?.isActive == true) return
         stop()
+        activePack = pack
         packProgress = 0
         packMessage = ""
         installJob = scope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    if (remove) NeuralVoice.remove(app)
-                    else NeuralVoice.install(app) { value -> packProgress = value }
+                    if (remove) NeuralVoice.remove(app, pack)
+                    else NeuralVoice.install(app, pack) { value -> packProgress = value }
                 }
-                packReady = withContext(Dispatchers.IO) { NeuralVoice.installed(app) }
-                check(packReady != remove)
+                installedPacks = withContext(Dispatchers.IO) { SpeechPack.entries.filter { NeuralVoice.installed(app, it) }.toSet() }
+                check((pack in installedPacks) != remove)
                 ready()
             } catch (cancelled: CancellationException) {
                 packMessage = "Download canceled."
@@ -76,6 +80,14 @@ class VoiceController(private val app: Application) {
     }
 
     internal fun cancelPack() { installJob?.cancel() }
+
+    internal var previewing by mutableStateOf(false)
+        private set
+
+    internal fun preview(text: String, prefs: VoicePrefs) {
+        read(text, prefs)
+        previewing = running
+    }
 
     internal var sessionVisible by mutableStateOf(false)
     internal var caption by mutableStateOf("")
@@ -106,6 +118,8 @@ class VoiceController(private val app: Application) {
         private set
     internal var capturing by mutableStateOf(false)
         private set
+    internal var awaitingWake by mutableStateOf(false)
+        private set
     internal var ending by mutableStateOf(false)
         private set
     internal var partial by mutableStateOf("")
@@ -122,6 +136,7 @@ class VoiceController(private val app: Application) {
 
     fun stop() {
         generation++
+        previewing = false
         playbackCompleted = false
         caption = ""
         unfinished = ""
@@ -157,6 +172,7 @@ class VoiceController(private val app: Application) {
         trace = FloatArray(32)
         speechBeat = 0
         capturing = false
+        awaitingWake = false
         ending = false
         partial = ""
         status = ""
@@ -177,7 +193,8 @@ class VoiceController(private val app: Application) {
         val session = generation
         val task = Runnable {
             if (session == generation) {
-                if (capturing) finishRecognition(null)
+                if (awaitingWake) stop()
+                else if (capturing) finishRecognition(null)
                 else fail("Audio timed out. Try again or use text.")
             }
         }
@@ -208,8 +225,9 @@ class VoiceController(private val app: Application) {
     internal fun refresh() = prepare(null, VoicePrefs())
 
     fun read(text: String, prefs: VoicePrefs) {
-        if (prefs.voiceName.startsWith("supertonic:")) {
-            readNeural(text, prefs)
+        val pack = SpeechPack.fromId(prefs.voiceName)
+        if (pack != null) {
+            readNeural(text, prefs, pack)
         } else prepare(text, prefs)
     }
 
@@ -227,11 +245,32 @@ class VoiceController(private val app: Application) {
         }
     }
 
-    private fun readNeural(text: String, prefs: VoicePrefs) {
+    // Meter PCM at the playback head. Writes lead the speaker by up to a full
+    // hardware buffer and arrive in bursts, which made the preview jump ahead.
+    private class MeterClip(val start: Long, val samples: FloatArray, val phrase: String?)
+    private fun meter(track: AudioTrack, session: Long, queue: ArrayDeque<MeterClip>) = scope.launch {
+        val window = maxOf(1, track.sampleRate / 30)
+        while (isActive && session == generation && player === track) {
+            if (speaking && !paused) {
+                val head = track.playbackHeadPosition.toLong() and 0xffffffffL
+                while (queue.size > 1 && head >= queue[1].start) queue.removeFirst()
+                queue.firstOrNull()?.let { clip ->
+                    val pos = (head - clip.start).coerceIn(0L, clip.samples.size.toLong()).toInt()
+                    val begin = (pos - window).coerceAtLeast(0)
+                    level = speechLevel(clip.samples, begin, pos - begin)
+                    trace = rollWave(trace, level)
+                    clip.phrase?.let { caption = it }
+                }
+            }
+            delay(33)
+        }
+    }
+
+    private fun readNeural(text: String, prefs: VoicePrefs, pack: SpeechPack) {
         stop()
         val id = prefs.voiceName.substringAfter(':')
-        if (id !in NeuralVoice.ids || !packReady) {
-            fail("Install Supertonic 2 in Voice › Voices or choose an Android voice.")
+        if (id !in NeuralVoice.ids || pack !in installedPacks) {
+            fail("Install ${pack.title} in Voice › Voices or choose an Android voice.")
             return
         }
         val session = generation
@@ -243,19 +282,21 @@ class VoiceController(private val app: Application) {
                 val track = AudioTrack.Builder().setAudioAttributes(attributes)
                     .setAudioFormat(AudioFormat.Builder().setSampleRate(44100)
                         .setEncoding(AudioFormat.ENCODING_PCM_FLOAT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-                    .setBufferSizeInBytes(maxOf(22052, AudioTrack.getMinBufferSize(44100,
+                    .setBufferSizeInBytes(maxOf(44100, AudioTrack.getMinBufferSize(44100,
                         AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT)))
                     .setTransferMode(AudioTrack.MODE_STREAM).build()
                 try {
                     player = track
+                    val queue = ArrayDeque<MeterClip>()
+                    meter(track, session, queue)
                     // Bound lookahead so long responses never fill RAM with decoded audio.
                     coroutineScope {
                         val chunks = Channel<Pair<String, FloatArray>>(1)
                         launch(Dispatchers.Default) {
                             try {
                                 // The decoder emits one buffer per normalized phrase.
-                                val phrases = voiceSegments(text).iterator()
-                                NeuralVoice.speak(app, text, id, prefs.speed) { samples ->
+                                val phrases = voiceUtterances(text).iterator()
+                                NeuralVoice.speak(app, text, id, prefs.speed, pack) { samples ->
                                     chunks.send(phrases.next() to samples)
                                 }
                             } finally { chunks.close() }
@@ -269,6 +310,7 @@ class VoiceController(private val app: Application) {
                                 status = armPlayback(track, session)
                                 speaking = true
                             }
+                            queue.addLast(MeterClip(written, samples, phrase))
                             var start = 0
                             while (start < samples.size) {
                                 ensureActive()
@@ -277,11 +319,6 @@ class VoiceController(private val app: Application) {
                                 val size = track.write(samples, start, count, AudioTrack.WRITE_NON_BLOCKING)
                                 check(size >= 0)
                                 if (size == 0) { delay(16); continue }
-                                if (start == 0) caption = phrase
-                                var peak = 0f
-                                for (i in start until start + size step 4) peak = maxOf(peak, kotlin.math.abs(samples[i]))
-                                level = (peak * 3f).coerceIn(0f, 1f)
-                                trace = rollWave(trace, level)
                                 written += size
                                 start += size
                                 timeout(120000)
@@ -291,8 +328,10 @@ class VoiceController(private val app: Application) {
                         while ((track.playbackHeadPosition.toLong() and 0xffffffffL) < written) delay(25)
                     }
                 } finally {
-                    if (session == generation) player = null
-                    clearRoute()
+                    if (session == generation) {
+                        player = null
+                        clearRoute()
+                    }
                     track.release()
                 }
                 if (session == generation) {
@@ -395,7 +434,7 @@ class VoiceController(private val app: Application) {
             override fun onAudioAvailable(utteranceId: String?, audio: ByteArray?) = Unit
             override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
                 main.post {
-                    if (session == generation && utteranceId == index.toString() && start >= 0 && end > start) {
+                    if (session == generation && utteranceId == index.toString() && start in parts[index].indices && end > start) {
                         caption = parts[index].substring(start, minOf(end, parts[index].length)).ifBlank { caption }
                     }
                 }
@@ -531,6 +570,7 @@ class VoiceController(private val app: Application) {
                 status = armPlayback(track, session)
                 var start = 0
                 val samples = clip.samples
+                meter(track, session, ArrayDeque<MeterClip>().apply { addLast(MeterClip(0L, samples, null)) })
                 while (start < samples.size) {
                     ensureActive()
                     if (session != generation) return@launch
@@ -539,8 +579,6 @@ class VoiceController(private val app: Application) {
                     val size = track.write(samples, start, count, AudioTrack.WRITE_NON_BLOCKING)
                     check(size >= 0)
                     if (size == 0) { delay(16); continue }
-                    level = speechLevel(samples, start, size)
-                    trace = rollWave(trace, level)
                     start += size
                     timeout(120000)
                 }
@@ -549,8 +587,10 @@ class VoiceController(private val app: Application) {
                     delay(25)
                 }
             } finally {
-                if (player === track) player = null
-                clearRoute()
+                if (player === track) {
+                    player = null
+                    clearRoute()
+                }
                 runCatching { track.release() }
             }
             if (session == generation) done()
@@ -577,6 +617,8 @@ class VoiceController(private val app: Application) {
     internal fun finishCapture() {
         if (!capturing || ending) return
         ending = true
+        level = 0f
+        listening = false
         status = "Finishing dictation…"
         timeout(10000)
         try {
@@ -586,7 +628,7 @@ class VoiceController(private val app: Application) {
         }
     }
 
-    internal fun dictate(prefs: VoicePrefs, result: (String) -> Unit) {
+    internal fun dictate(prefs: VoicePrefs, wakeOnly: Boolean = false, result: (String) -> Unit) {
         stop()
         if (Build.VERSION.SDK_INT < 31 || !supportsDictation()) {
             fail("On-device speech recognition is unavailable. Use the keyboard.")
@@ -597,12 +639,14 @@ class VoiceController(private val app: Application) {
             return
         }
         val session = generation
+        awaitingWake = wakeOnly
         capturing = true
         running = true
         status = "Opening microphone…"
-        timeout(45000)
+        timeout(if (wakeOnly) 12000L else 45000L)
         try {
-            requestFocus(session)
+            // A brief wake check must not interrupt media as soon as chat opens.
+            if (!wakeOnly) requestFocus(session)
             val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(app)
             this.recognizer = recognizer
             recognizer.setRecognitionListener(object : RecognitionListener {
@@ -619,18 +663,23 @@ class VoiceController(private val app: Application) {
                     }
                 }
                 override fun onRmsChanged(rmsdB: Float) {
-                    if (session == generation && !ending) level = visualLevel(rmsdB)
+                    if (session == generation && capturing && !ending) {
+                        level = visualLevel(rmsdB)
+                        trace = rollWave(trace, level)
+                    }
                 }
                 override fun onBufferReceived(buffer: ByteArray?) = Unit
                 override fun onEvent(eventType: Int, params: Bundle?) = Unit
                 override fun onEndOfSpeech() {
                     if (session != generation) return
                     ending = true
+                    level = 0f
+                    listening = false
                     status = "Transcribing on device…"
-                    timeout(10000)
+                    if (!wakeOnly) timeout(10000)
                 }
                 override fun onPartialResults(partialResults: Bundle?) {
-                    if (session != generation) return
+                    if (session != generation || wakeOnly) return
                     val words = firstResult(partialResults)
                     if (words.isBlank() || words == partial) return
                     partial = words
@@ -647,6 +696,13 @@ class VoiceController(private val app: Application) {
                 }
                 override fun onResults(results: Bundle?) {
                     if (session != generation) return
+                    if (wakeOnly) {
+                        // Never pass ambient speech to the chat, even if the phrase was embedded.
+                        val matched = isChatWakePhrase(firstResult(results))
+                        stop()
+                        if (matched) result("Hey Auvia")
+                        return
+                    }
                     finishRecognition(firstResult(results)) { words ->
                         if (prefs.soundEffects) runCatching { audio.playSoundEffect(AudioManager.FX_KEY_CLICK) }
                         result(words)
@@ -655,7 +711,7 @@ class VoiceController(private val app: Application) {
                 override fun onError(error: Int) {
                     if (session != generation) return
                     if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
-                        finishRecognition(null)
+                        if (wakeOnly) stop() else finishRecognition(null)
                         return
                     }
                     fail(when (error) {
@@ -670,9 +726,12 @@ class VoiceController(private val app: Application) {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, prefs.inputTag.ifBlank { Locale.getDefault().toLanguageTag() })
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, !wakeOnly)
+                if (wakeOnly && Build.VERSION.SDK_INT >= 33) {
+                    putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, arrayListOf("Hey Auvia"))
+                }
                 // Recognizers can ignore these hints. Keep the system default unless explicitly requested.
-                if (prefs.longPauses) {
+                if (!wakeOnly && prefs.longPauses) {
                     putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
                     putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1300L)
                 }

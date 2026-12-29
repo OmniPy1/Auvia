@@ -14,7 +14,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 
-internal data class WeatherQuery(val city: String, val day: Int)
+internal data class WeatherQuery(val city: String, val day: Int, val days: Int = 1) {
+    init { require(day in 0..1 && days in 1..16 && (day == 0 || days == 1)) }
+}
 internal data class WeatherPlace(val label: String, val lat: Double, val lon: Double) {
     init {
         require(lat in -90.0..90.0 && lon in -180.0..180.0)
@@ -37,7 +39,10 @@ private val weatherHead = Regex(
          |is\s+it\s+(?:raining|snowing|storming|windy|sunny|cloudy)
        )(?=\s|$)"""
 )
-private val localWords = Regex("""(?i)(?:outside|out|here|near me|around here|where i am|in my area|at my location|for my location|in my location)""")
+private val localWords = Regex("""(?i)(?:outside|out|here|near me|around me|around here|where i am|in my area|at my location|for my location|in my location)""")
+private val dayNames = listOf("two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+    "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen")
+private val forecastSpan = Regex("""(?i)\b(?:for )?(?:the )?(?:next )?([2-9]|1[0-6]|\p{L}+)[ -]days?\b""")
 private val whenWords = Regex("""(?i)\b(?:today|tomorrow|right now|now)\b""")
 private val cityShape = Regex("""[\p{L}][\p{L}\p{M}.'-]*(?:,? [\p{L}][\p{L}\p{M}.'-]*){0,6}|[0-9]{5}""")
 private val nonCity = Regex(
@@ -46,7 +51,16 @@ private val nonCity = Regex(
 
 internal fun weatherQuery(text: String): WeatherQuery? {
     if (text.length > 160 || text.any { it == '\n' || it == '\r' }) return null
-    val input = withoutLead(text)
+    var input = withoutLead(text)
+    // Handle both “the ten-day forecast” and “weather for the 10 days”.
+    val span = forecastSpan.find(input)
+    var count = 1
+    if (span != null) {
+        val number = span.groupValues[1].lowercase()
+        count = number.toIntOrNull() ?: (dayNames.indexOf(number) + 2)
+        if (count !in 2..16 || whenWords.containsMatchIn(input)) return null
+        input = input.removeRange(span.range).replace("  ", " ").trim()
+    }
     val head = weatherHead.find(input)?.value ?: return null
     val days = whenWords.findAll(input).map { it.value.equals("tomorrow", true) }.toSet()
     if (days.size > 1) return null
@@ -55,13 +69,13 @@ internal fun weatherQuery(text: String): WeatherQuery? {
     rest = rest.replace(Regex("(?i)^(?:for )?(?:today|tomorrow|right now|now)(?: |$)"), "")
         .replace(Regex("(?i)(?:^| )(?:for )?(?:today|tomorrow|right now|now)$"), "")
         .replace(Regex("(?i)^outside "), "").trim()
-    if (rest.isEmpty() || localWords.matches(rest)) return WeatherQuery("", day)
+    if (rest.isEmpty() || localWords.matches(rest)) return WeatherQuery("", day, count)
     val city = rest.replace(Regex("(?i)^(?:in|for|near|around|at) "), "")
         .replace(Regex(", *"), ", ")
     // Only allow a bare place for the short command form, e.g. "weather Iowa City".
     if (city == rest && !head.equals("weather", true) && !head.equals("forecast", true)) return null
     if (!validCity(city)) return null
-    return WeatherQuery(city, day)
+    return WeatherQuery(city, day, count)
 }
 
 private fun validCity(city: String) = city.length in 2..70 && city.count { it == ',' } <= 1 &&
@@ -128,18 +142,18 @@ internal object Weather {
         weatherPlaces(fetch(url), search)
     }
 
-    suspend fun forecast(place: WeatherPlace, day: Int): String = withContext(Dispatchers.IO) {
-        require(day in 0..1)
+    suspend fun forecast(place: WeatherPlace, day: Int, days: Int = 1): String = withContext(Dispatchers.IO) {
+        require(day in 0..1 && days in 1..16 && (day == 0 || days == 1))
         val url = HttpUrl.Builder().scheme("https").host("api.open-meteo.com")
             .addPathSegments("v1/forecast")
             .addQueryParameter("latitude", place.lat.toString())
             .addQueryParameter("longitude", place.lon.toString())
-            .addQueryParameter("timezone", "auto").addQueryParameter("forecast_days", "2")
+            .addQueryParameter("timezone", "auto").addQueryParameter("forecast_days", (day + days).toString())
             .addQueryParameter("temperature_unit", "fahrenheit").addQueryParameter("wind_speed_unit", "mph")
             .addQueryParameter("current", "temperature_2m,weather_code,wind_speed_10m")
             .addQueryParameter("daily", "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max")
             .build()
-        forecastText(fetch(url), place, day)
+        forecastText(fetch(url), place, day, days)
     }
 }
 
@@ -163,8 +177,8 @@ private fun condition(code: Int) = when (code) {
     else -> "Conditions unavailable"
 }
 
-internal fun forecastText(raw: String, place: WeatherPlace, day: Int): String {
-    require(day in 0..1)
+internal fun forecastText(raw: String, place: WeatherPlace, day: Int, days: Int = 1): String {
+    require(day in 0..1 && days in 1..16 && (day == 0 || days == 1))
     val response = JSONObject(raw)
     val current = response.getJSONObject("current")
     val daily = response.getJSONObject("daily")
@@ -172,12 +186,26 @@ internal fun forecastText(raw: String, place: WeatherPlace, day: Int): String {
     val now = LocalDateTime.parse(current.getString("time"))
     require(date == now.toLocalDate().plusDays(day.toLong()))
     val zone = response.optString("timezone_abbreviation").ifBlank { response.getString("timezone") }
-    fun value(key: String) = daily.getJSONArray(key).getDouble(day).roundToInt()
-    val chance = daily.optJSONArray("precipitation_probability_max")?.optDouble(day)
+    fun value(key: String, index: Int = day) = daily.getJSONArray(key).getDouble(index).roundToInt()
+    fun precipitation(index: Int) = daily.optJSONArray("precipitation_probability_max")?.optDouble(index)
         ?.takeIf { it in 0.0..100.0 }?.roundToInt()
-    val dateLabel = date.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US))
+    val chance = precipitation(day)
+    val format = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
+    val dateLabel = date.format(format)
     val time = now.format(DateTimeFormatter.ofPattern("MMM d, h:mm a", Locale.US))
     val period = if (day == 0) "Today" else "Tomorrow"
+    if (days > 1) return buildString {
+        appendLine("${place.label} · $days-day forecast")
+        for (i in 0 until days) {
+            val row = LocalDate.parse(daily.getJSONArray("time").getString(i))
+            require(row == date.plusDays(i.toLong()))
+            append("${row.format(format)} · ${condition(value("weather_code", i))}")
+            append(" · High ${value("temperature_2m_max", i)}°F, low ${value("temperature_2m_min", i)}°F")
+            precipitation(i)?.let { append(" · $it% precipitation") }
+            appendLine()
+        }
+        append("Open-Meteo · Model time $time $zone")
+    }
     return buildString {
         appendLine("${place.label} · $period ($dateLabel)")
         if (day == 0) {

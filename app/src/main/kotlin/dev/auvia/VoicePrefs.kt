@@ -46,7 +46,8 @@ data class VoicePrefs(
     val liveTranscript: Boolean = true,
     val soundEffects: Boolean = false,
     val voiceAutoSend: Boolean = true,
-    val voiceBrowser: Boolean = true
+    val voiceBrowser: Boolean = true,
+    val chatWake: Boolean = false
 ) {
     init {
         require(speed in 50..200 && pitch in 70..130)
@@ -54,7 +55,7 @@ data class VoicePrefs(
     }
 
     internal fun previewOutput(id: String): VoicePrefs =
-        if (id.startsWith("supertonic:")) copy(voiceName = id, pitch = 100, speed = speed.coerceIn(70, 160))
+        if (SpeechPack.fromId(id) != null) copy(voiceName = id, pitch = 100, speed = speed.coerceIn(70, 160))
         else copy(voiceName = id)
 
     internal fun forModel(key: String?): VoicePrefs {
@@ -74,6 +75,7 @@ data class VoicePrefs(
         .put("longPauses", longPauses).put("autoStop", autoStop)
         .put("liveTranscript", liveTranscript).put("soundEffects", soundEffects).put("voiceAutoSend", voiceAutoSend)
         .put("voiceBrowser", voiceBrowser)
+        .put("chatWake", chatWake)
         .put("byModel", JSONObject().also { map ->
             modelVoices.forEach { (key, v) ->
                 map.put(key, JSONObject().put("voice", v.id).put("speed", v.speed).put("pitch", v.pitch))
@@ -96,7 +98,8 @@ data class VoicePrefs(
             liveTranscript = json.optBoolean("liveTranscript", true),
             soundEffects = json.opt("soundEffects") == true,
             voiceAutoSend = json.optBoolean("voiceAutoSend", true),
-            voiceBrowser = json.optBoolean("voiceBrowser", true)
+            voiceBrowser = json.optBoolean("voiceBrowser", true),
+            chatWake = json.opt("chatWake") == true
         )
     }
 }

@@ -13,40 +13,58 @@ import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
-/** Only an explicit install contacts Hugging Face. Neither the text nor voice selection enters a URL. */
-internal object NeuralVoice {
-    private const val revision = "75e6727618a02f323c720cba9478152d4bc16ca4"
-    private const val repo = "https://huggingface.co/Supertone/supertonic-2"
-    const val licenseUrl = "$repo/blob/$revision/LICENSE"
-    val ids = (1..5).map { "F$it" } + (1..5).map { "M$it" }
-    private val mutex = Mutex()
-    private fun home(context: Context) = File(context.noBackupFilesDir, "supertonic2-$revision")
-    private val graphs = mapOf(
+/** Independent, revision-pinned packs. Keep the original ID and directory for existing installs. */
+internal enum class SpeechPack(
+    val version: Int, val prefix: String, val revision: String, val megabytes: Int,
+    val graphs: Map<String, String>
+) {
+    CLASSIC(2, "supertonic:", "75e6727618a02f323c720cba9478152d4bc16ca4", 267, mapOf(
         "duration_predictor" to "6d556b3691165c364be91dc0bd894656b5949f5acd2750d8ec2f954010845011",
         "text_encoder" to "dd5f535ed629f7df86071043e15f541ce1b2ab7f1bdbce4c7892b307bca79fa3",
         "vector_estimator" to "105e9d66fd8756876b210a6b4aa03fc393b1eaca3a8dadcc8d9a3bc785c86a35",
         "vocoder" to "19bd51f47a186069c752403518a40f7ea4c647455056d2511f7249691ecddf7c"
-    )
-    private val config = listOf("LICENSE", "onnx/unicode_indexer.json") + ids.map { "voice_styles/$it.json" }
-    fun installed(context: Context): Boolean = home(context).isDirectory
+    )),
+    STUDIO(3, "supertonic3:", "3cadd1ee6394adea1bd021217a0e650ede09a323", 401, mapOf(
+        "duration_predictor" to "c3eb91414d5ff8a7a239b7fe9e34e7e2bf8a8140d8375ffb14718b1c639325db",
+        "text_encoder" to "c7befd5ea8c3119769e8a6c1486c4edc6a3bc8365c67621c881bbb774b9902ff",
+        "vector_estimator" to "883ac868ea0275ef0e991524dc64f16b3c0376efd7c320af6b53f5b780d7c61c",
+        "vocoder" to "085de76dd8e8d5836d6ca66826601f615939218f90e519f70ee8a36ed2a4c4ba"
+    ));
 
-    suspend fun remove(context: Context) = withContext(Dispatchers.IO) {
+    val title get() = "Supertonic $version"
+    val repo get() = "https://huggingface.co/Supertone/supertonic-$version"
+    val licenseUrl get() = "$repo/blob/$revision/LICENSE"
+    fun home(context: Context) = File(context.noBackupFilesDir, "supertonic$version-$revision")
+    fun staging(context: Context) = File(context.noBackupFilesDir, prefix.dropLast(1) + ".part")
+    companion object {
+        fun fromId(id: String) = entries.firstOrNull { id.startsWith(it.prefix) }
+    }
+}
+
+/** Only an explicit install contacts Hugging Face. Neither the text nor voice selection enters a URL. */
+internal object NeuralVoice {
+    val ids = (1..5).map { "F$it" } + (1..5).map { "M$it" }
+    private val mutex = Mutex()
+    private val config = listOf("LICENSE", "onnx/unicode_indexer.json") + ids.map { "voice_styles/$it.json" }
+    fun installed(context: Context, pack: SpeechPack = SpeechPack.CLASSIC): Boolean = pack.home(context).isDirectory
+
+    suspend fun remove(context: Context, pack: SpeechPack = SpeechPack.CLASSIC) = withContext(Dispatchers.IO) {
         mutex.withLock {
-            check(home(context).deleteRecursively())
-            check(File(context.noBackupFilesDir, "supertonic.part").deleteRecursively())
+            check(pack.home(context).deleteRecursively())
+            check(pack.staging(context).deleteRecursively())
         }
     }
 
-    suspend fun install(context: Context, progress: (Int) -> Unit) = withContext(Dispatchers.IO) {
+    suspend fun install(context: Context, pack: SpeechPack = SpeechPack.CLASSIC, progress: (Int) -> Unit) = withContext(Dispatchers.IO) {
         mutex.withLock {
-            if (installed(context)) {
+            if (installed(context, pack)) {
                 progress(100)
                 return@withLock
             }
-            val staging = File(context.noBackupFilesDir, "supertonic.part")
+            val staging = pack.staging(context)
             check(staging.deleteRecursively() && staging.mkdir())
             try {
-                if (staging.usableSpace < 325_000_000L) throw IOException("Storage low")
+                if (staging.usableSpace < (pack.megabytes + 60) * 1_000_000L) throw IOException("Storage low")
                 val client = OkHttpClient.Builder()
                     .followSslRedirects(false)
                     .readTimeout(45, TimeUnit.SECONDS)
@@ -62,7 +80,7 @@ internal object NeuralVoice {
                 suspend fun fetch(path: String, digest: String? = null) {
                     currentCoroutineContext().ensureActive()
                     val sha = MessageDigest.getInstance("SHA-256")
-                    val request = Request.Builder().url("$repo/resolve/$revision/$path").build()
+                    val request = Request.Builder().url("${pack.repo}/resolve/${pack.revision}/$path").build()
                     val target = File(staging, path.substringAfterLast('/'))
                     client.newCall(request).execute().use { response ->
                         check(response.isSuccessful) { "HTTP ${response.code} for $path" }
@@ -76,10 +94,10 @@ internal object NeuralVoice {
                                 if (count < 0) break
                                 length += count
                                 total += count
-                                check(total <= 300_000_000L && length <= (if (digest == null) 600_000L else 280_000_000L))
+                                check(total <= (pack.megabytes + 30) * 1_000_000L && length <= (if (digest == null) 600_000L else 280_000_000L))
                                 sha.update(buffer, 0, count)
                                 output.write(buffer, 0, count)
-                                val percent = (total / 2_670_000L).toInt().coerceAtMost(99)
+                                val percent = (total / (pack.megabytes * 10_000L)).toInt().coerceAtMost(99)
                                 if (percent != last) {
                                     last = percent
                                     progress(percent)
@@ -95,9 +113,9 @@ internal object NeuralVoice {
                 config.forEach { fetch(it) }
                 readIndex(staging)
                 ids.forEach { readStyle(staging, it) }
-                graphs.forEach { (name, hash) -> fetch("onnx/$name.onnx", hash) }
+                pack.graphs.forEach { (name, hash) -> fetch("onnx/$name.onnx", hash) }
                 currentCoroutineContext().ensureActive()
-                check(staging.renameTo(home(context)))
+                check(staging.renameTo(pack.home(context)))
                 progress(100)
             } finally {
                 staging.deleteRecursively()
@@ -117,14 +135,14 @@ internal object NeuralVoice {
         return voiceTensor(style.getJSONObject("style_dp")) to voiceTensor(style.getJSONObject("style_ttl"))
     }
 
-    suspend fun speak(context: Context, text: String, id: String, speed: Int, emit: suspend (FloatArray) -> Unit) =
+    suspend fun speak(context: Context, text: String, id: String, speed: Int, pack: SpeechPack = SpeechPack.CLASSIC, emit: suspend (FloatArray) -> Unit) =
         withContext(Dispatchers.Default) {
             mutex.withLock {
-                val dir = home(context)
+                val dir = pack.home(context)
                 check(dir.isDirectory)
                 val index = readIndex(dir)
                 val (dp, ttl) = readStyle(dir, id)
-                val segments = voiceSegments(text)
+                val segments = voiceUtterances(text)
                 require(segments.isNotEmpty())
                 runSpeech(dir, segments, index, dp, ttl, speed.coerceIn(70, 160), emit)
             }

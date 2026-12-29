@@ -82,6 +82,7 @@ class Engines(private val app: android.content.Context) {
         token: String? = null,
         file: WholeFile? = null,
         approveAfterUpload: suspend () -> Boolean = { false },
+        onNanoStatus: (String) -> Unit = {},
         onPartial: (String) -> Unit = {}
     ): String = coroutineScope {
         require(request.authorized(localOnly, consent) && request.attachmentId == file?.nonce)
@@ -106,7 +107,13 @@ class Engines(private val app: android.content.Context) {
                 val pace = localPace(app)
                 runGguf(app, modelFile(app, request.model), request.prompt, pace.tokens, pace.threads) { append(it) }
             } else if (request.route == Route.DEVICE) {
-                check(nano.checkStatus() == FeatureStatus.AVAILABLE) { "Gemini Nano unavailable" }
+                val status = availability()
+                onNanoStatus(status)
+                if (status != "Ready") throw LocalFailure(when (status) {
+                    "Download available" -> "Tap the model name and download Gemini Nano to use it offline."
+                    "Downloading" -> "Gemini Nano is downloading. Try again when the download finishes."
+                    else -> "Gemini Nano is unavailable. Tap the model name to download or import an offline model."
+                })
                 var finished = false
                 nano.generateContentStream(request.prompt).collect { response ->
                     check(!finished)

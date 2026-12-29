@@ -2,9 +2,10 @@
 # Disposable CI emulator only, after instrumentation has uninstalled the test packages.
 set -eu
 adb install -r Auvia-candidate.apk
-adb shell am start -W -n dev.auvia.candidate12/dev.auvia.MainActivity
+adb shell settings put global animator_duration_scale 1
+adb shell am start -W -n dev.auvia.candidate13/dev.auvia.MainActivity
 sleep 4
-adb shell dumpsys activity activities | grep -E '(ResumedActivity|topResumedActivity).*dev.auvia.candidate12'
+adb shell dumpsys activity activities | grep -E '(ResumedActivity|topResumedActivity).*dev.auvia.candidate13'
 mkdir -p capture-check
 # Exercise the 0.13 first-run flow and the two paths from the owner's recording.
 python3 - <<'PY'
@@ -37,8 +38,14 @@ shot("welcome")
 for index in range(5):
     tap("Continue")
     shot(["setup-look", "setup-dock", "setup-voice", "setup-stay", "setup-begin"][index])
+record = subprocess.Popen(["adb","shell","screenrecord","--size","400x800","--time-limit","10","/sdcard/handoff.mp4"])
+time.sleep(1)
 tap("Open Auvia")
-time.sleep(3)
+time.sleep(3.5)
+shot("arrived")
+if record.wait(timeout=24) == 0:
+    subprocess.run(["adb","pull","/sdcard/handoff.mp4","capture-check/handoff.mp4"])
+subprocess.run(["adb","shell","settings","put","global","animator_duration_scale","0"])
 tap("Give me ideas")
 shot("ideas")
 back()
@@ -46,6 +53,7 @@ tap("Add or use a tool")
 shot("files")
 back()
 tap("Choose model")
+shot("model-menu")
 tap("Online models")
 shot("online")
 tap("Choose provider")

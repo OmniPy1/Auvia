@@ -237,13 +237,35 @@ internal fun NavigationEditor(vm: AuviaModel, list: LazyListState) {
                                     TextButton(onClick = { picker = index }, modifier = Modifier.testTag("icon-" + tab.place.name)) {
                                         Text("Change icon")
                                     }
-                                    DropdownMenu(picker == index, { picker = -1 }, Modifier.heightIn(max = 320.dp)) {
-                                        Mark.entries.forEach { mark ->
-                                            DropdownMenuItem(text = { Text(mark.title) }, leadingIcon = { Icon(mark.vector, null) },
-                                                onClick = {
-                                                    picker = -1
-                                                    change(prefs.edit(index, tab.copy(mark = mark)))
-                                                })
+                                    if (picker == index) AuviaSheet({ picker = -1 }) {
+                                        SheetHeader({ picker = -1 }, "Close icon picker") {
+                                            Text("Icon for " + tab.place.title)
+                                        }
+                                        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                                            .selectableGroup().padding(bottom = 12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Mark.entries.chunked(3).forEach { row ->
+                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    row.forEach { mark ->
+                                                        val selected = mark == tab.mark
+                                                        val colors = MaterialTheme.colorScheme
+                                                        Surface(Modifier.weight(1f), shape = RoundedCornerShape(20.dp),
+                                                            color = if (selected) colors.primaryContainer else colors.surfaceContainerHigh) {
+                                                            Column(Modifier.selectable(selected, role = Role.RadioButton) {
+                                                                picker = -1
+                                                                change(prefs.edit(index, tab.copy(mark = mark)))
+                                                            }.heightIn(min = 76.dp).padding(6.dp),
+                                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                                verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) {
+                                                                Icon(mark.vector, null)
+                                                                Text(mark.title, style = MaterialTheme.typography.labelMedium,
+                                                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                                                            }
+                                                        }
+                                                    }
+                                                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                                                }
+                                            }
                                         }
                                     }
                                 }

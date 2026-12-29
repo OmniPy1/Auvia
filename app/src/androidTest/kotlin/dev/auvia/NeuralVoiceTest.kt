@@ -17,11 +17,11 @@ class NeuralVoiceTest {
     @Test fun runtimeAndOptionalRealVoice() {
         assertTrue(OrtEnvironment.getEnvironment().version.isNotBlank())
         if (InstrumentationRegistry.getArguments().getString("auviaVoicePack") != "1") {
-            check(!InstrumentationRegistry.getInstrumentation().targetContext.packageName.endsWith(".candidate12"))
+            check(!InstrumentationRegistry.getInstrumentation().targetContext.packageName.endsWith(".candidate13"))
             return
         }
         val app = InstrumentationRegistry.getInstrumentation().targetContext
-        check(app.packageName == "dev.auvia.candidate12" && !NeuralVoice.installed(app))
+        check(app.packageName == "dev.auvia.candidate13" && !NeuralVoice.installed(app))
         runBlocking {
             try {
                 var percent = -1
@@ -64,6 +64,25 @@ class NeuralVoiceTest {
                 NeuralVoice.remove(app)
             }
             assertFalse(NeuralVoice.installed(app))
+            // Verify the second pack separately to keep storage use bounded.
+            val studio = SpeechPack.STUDIO
+            try {
+                NeuralVoice.install(app, studio) { }
+                assertTrue(NeuralVoice.installed(app, studio))
+                assertFalse(NeuralVoice.installed(app))
+                for (style in listOf("F1", "M5")) {
+                    var buffers = 0
+                    NeuralVoice.speak(app, "Hello, this is Auvia. How can I help today?", style, 100, studio) { pcm ->
+                        assertTrue(pcm.all { it.isFinite() && abs(it) <= 1f })
+                        assertTrue(pcm.count { abs(it) > .01f } > 1000)
+                        buffers++
+                    }
+                    assertTrue(buffers == 1)
+                }
+            } finally {
+                NeuralVoice.remove(app, studio)
+            }
+            assertFalse(NeuralVoice.installed(app, studio))
         }
     }
 }

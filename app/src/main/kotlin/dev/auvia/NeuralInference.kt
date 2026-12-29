@@ -56,6 +56,17 @@ internal fun voiceSegments(text: String): List<String> {
         .map { if (it.last() in ".!?,:;\"") it else "$it." }
 }
 
+// Very short sentences lose context when synthesized independently. Keep the same
+// bounded input size, combining adjacent short sentences into one natural utterance.
+internal fun voiceUtterances(text: String): List<String> = buildList {
+    for (part in voiceSegments(text)) {
+        val previous = lastOrNull()
+        if (previous != null && previous.length + part.length + 1 <= 125) {
+            this[lastIndex] = "$previous $part"
+        } else add(part)
+    }
+}
+
 private class Graphs(private val env: OrtEnvironment, private val directory: File,
                      private val config: OrtSession.SessionOptions) : AutoCloseable {
     private val open = mutableMapOf<String, OrtSession>()
@@ -91,14 +102,14 @@ private class Graphs(private val env: OrtEnvironment, private val directory: Fil
 private fun mask(size: Int) = VoiceTensor(longArrayOf(1, 1, size.toLong()), FloatArray(size) { 1f })
 private fun scalar(value: Int) = VoiceTensor(longArrayOf(1), floatArrayOf(value.toFloat()))
 
-// Supertonic 2 onnx/tts.json. The vocoder decodes 6 compressed 512-sample frames
+// Supertonic 2 and 3 onnx/tts.json. The vocoder decodes 6 compressed 512-sample frames
 // per latent step. No model supplied code, execution providers or external data.
 internal suspend fun runSpeech(dir: File, segments: List<String>, index: IntArray,
                                dp: VoiceTensor, ttl: VoiceTensor, speed: Int,
                                emit: suspend (FloatArray) -> Unit) {
     val environment = OrtEnvironment.getEnvironment()
     val random = Random()
-    val steps = 5
+    val steps = 8
     OrtSession.SessionOptions().use { config ->
         config.setIntraOpNumThreads(3)
         config.setInterOpNumThreads(1)
@@ -138,7 +149,9 @@ internal suspend fun runSpeech(dir: File, segments: List<String>, index: IntArra
                     phrase.last() in "?!." -> 8820
                     else -> 2646
                 }
-                val count = minOf(samples, pcm.size)
+                // The duration prediction is rounded before inference. Preserve the final
+                // vocoder frame (up to 69.7 ms) so trailing consonants are not cut off.
+                val count = pcm.size
                 emit(FloatArray(count + pause) { if (it < count) pcm[it].coerceIn(-1f, 1f) else 0f })
             }
         }

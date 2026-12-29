@@ -21,7 +21,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
@@ -33,16 +32,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bookmarks
-import androidx.compose.material.icons.rounded.CloudQueue
-import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -50,9 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -63,9 +53,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -76,7 +65,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -93,65 +81,97 @@ internal fun setupCycleMs(transitionMs: Int): Int =
 /** Finish beat before the assistant. Reduced motion stays short. */
 internal fun arrivalMs(transitionMs: Int): Int = if (transitionMs <= 0) 640 else 2_760
 
+// Measured in root pixels, including system insets and any side navigation rail.
+internal val LocalArrivalTarget = compositionLocalOf<MutableState<Offset?>?> { null }
+
+internal fun setupBandDp(height: Float): Float =
+    (height * .145f).coerceIn(40f, 128f).coerceAtMost(height * .18f)
+
+internal fun arrivalOpacity(p: Float, reduced: Boolean): Float {
+    val reveal = if (reduced) .58f else .62f
+    return easeOut(p / .16f) * (1f - easeInOut((p - reveal) / (1f - reveal)))
+}
+
+internal fun welcomeOpacity(p: Float): Float = easeOut((p - .09f) / .16f) *
+    (1f - easeInOut((p - .40f) / .19f))
+
+/** Cover setup first, mount the real destination once, then uncover it in place. */
 @Composable
-internal fun FirstRun(vm: AuviaModel) {
+internal fun SetupHost(vm: AuviaModel, workspace: @Composable () -> Unit) {
+    val view = LocalView.current
+    var opening by rememberSaveable { mutableStateOf(false) }
+    val progress = remember { Animatable(if (opening && vm.introduced) .55f else 0f) }
+    val target = remember { mutableStateOf<Offset?>(null) }
+    val ms = vm.state.appearance.transitionMs
+    fun skip() {
+        vm.finishIntro()
+        opening = false
+    }
+    LaunchedEffect(opening, vm.loaded) {
+        if (!opening || !vm.loaded) return@LaunchedEffect
+        if (!vm.introduced) {
+            if (vm.state.dock.haptics) {
+                view.performHapticFeedback(if (Build.VERSION.SDK_INT >= 30)
+                    HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.CONTEXT_CLICK)
+            }
+            progress.animateTo(.20f, tween(arrivalMs(ms) / 5, easing = LinearEasing))
+            vm.finishIntro()
+        }
+        // Start the reveal only after Home has had a chance to measure its final layout.
+        withFrameNanos { }
+        progress.animateTo(1f, tween((arrivalMs(ms) * (1f - progress.value)).roundToInt(), easing = LinearEasing))
+        opening = false
+    }
+    Box(Modifier.fillMaxSize()) {
+        if (vm.loaded && vm.introduced) {
+            CompositionLocalProvider(LocalArrivalTarget provides if (opening) target else null) {
+                Box(if (opening) Modifier.clearAndSetSemantics { } else Modifier) { workspace() }
+            }
+        } else if (vm.loaded) {
+            AuviaTheme(vm.state) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.onSurface) {
+                    FirstRun(vm) { opening = true }
+                }
+            }
+        }
+        if (opening && vm.loaded) {
+            BackHandler { skip() }
+            AuviaTheme(vm.state) {
+                Arrival(progress.asState(), target, vm.state.palette, ms == 0, ::skip)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FirstRun(vm: AuviaModel, onOpen: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val style = LocalStyle.current
     val ms = style.transitionMs
     val pager = rememberPagerState { setupTabs.size }
     val scope = rememberCoroutineScope()
-    val view = LocalView.current
-    var arriving by rememberSaveable { mutableStateOf(false) }
-    val arrival = remember { Animatable(0f) }
-    fun finish() {
-        vm.finishIntro()
-    }
-    LaunchedEffect(arriving) {
-        if (!arriving) return@LaunchedEffect
-        if (vm.state.dock.haptics) {
-            val code = if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM
-                else HapticFeedbackConstants.CONTEXT_CLICK
-            view.performHapticFeedback(code)
-        }
-        arrival.snapTo(0f)
-        arrival.animateTo(1f, tween(arrivalMs(ms), easing = LinearEasing))
-        finish()
-    }
     fun go(index: Int) {
-        if (arriving) return
         val next = index.coerceIn(0, setupTabs.lastIndex)
         scope.launch {
             if (ms == 0) pager.scrollToPage(next) else pager.animateScrollToPage(next, animationSpec = spring(.75f, Spring.StiffnessMedium))
         }
     }
     BackHandler {
-        if (arriving) finish() else if (pager.currentPage > 0) go(pager.currentPage - 1)
+        if (pager.currentPage > 0) go(pager.currentPage - 1)
     }
     val ink = setupInk(style, vm.state.palette, colors.primary)
-    val played = if (arriving) arrival.value else 0f
-    val leave = easeInOut(((played - if (ms == 0) .68f else .86f) / if (ms == 0) .32f else .14f).coerceIn(0f, 1f))
-    val chrome by animateFloatAsState(
-        if (arriving) 0f else 1f,
-        if (ms == 0) snap() else tween(420),
-        label = "Setup exit"
-    )
-    Box(
-        Modifier.fillMaxSize().graphicsLayer { alpha = if (arriving) 1f - leave else 1f }
-            .background(colors.surface).testTag("first-run")
+    BoxWithConstraints(
+        Modifier.fillMaxSize().background(colors.surface).testTag("first-run").safeDrawingPadding(),
+        contentAlignment = Alignment.TopCenter
     ) {
-        SetupField(pager, ink)
-        Box(
-            Modifier.fillMaxSize().safeDrawingPadding().graphicsLayer { alpha = chrome },
-            contentAlignment = Alignment.TopCenter
-        ) {
-            Column(
-                Modifier.widthIn(max = 560.dp).fillMaxHeight().fillMaxWidth().padding(top = 8.dp)
-            ) {
+        val band = setupBandDp(maxHeight.value).dp
+        Column(Modifier.widthIn(max = 560.dp).fillMaxSize()) {
+            SetupField(pager, ink, Modifier.fillMaxWidth().height(band).testTag("setup-field"))
             HorizontalPager(
                 state = pager,
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 22.dp).clipToBounds(),
                 beyondViewportPageCount = 1,
-                userScrollEnabled = !arriving,
                 flingBehavior = PagerDefaults.flingBehavior(
                     state = pager,
                     snapAnimationSpec = if (ms == 0) snap() else spring(.75f, Spring.StiffnessMedium),
@@ -180,8 +200,7 @@ internal fun FirstRun(vm: AuviaModel) {
             val last = pager.currentPage == pager.pageCount - 1
             val label = if (last) "Open Auvia" else "Continue"
             Button(
-                onClick = { if (last) arriving = true else go(pager.currentPage + 1) },
-                enabled = !arriving,
+                onClick = { if (last) onOpen() else go(pager.currentPage + 1) },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp).heightIn(min = 52.dp).testTag("setup-continue"),
                 shape = RoundedCornerShape(style.corner.dp)
             ) {
@@ -196,78 +215,33 @@ internal fun FirstRun(vm: AuviaModel) {
             }
             Spacer(Modifier.height(10.dp))
             SetupTabs(pager, vm.state.dock) { go(it) }
-            }
-        }
-        if (arriving) {
-            Arrival(
-                played = played,
-                ink = ink,
-                greeting = openingLine(vm.state.persona?.greeting, vm.profile.name),
-                dock = vm.state.dock,
-                onDevice = vm.localOnly,
-                reduced = ms == 0,
-                corner = style.corner,
-                onSkip = ::finish
-            )
         }
     }
 }
 
 @Composable
-private fun SetupField(pager: PagerState, ink: Color) {
+private fun SetupField(pager: PagerState, ink: Color, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
-    val style = LocalStyle.current
-    val ms = style.transitionMs
-    val still = ms == 0
-    val cycle = setupCycleMs(ms).takeIf { it > 0 } ?: 20_000
-    val loop = rememberInfiniteTransition(label = "Setup field")
-    val spin by loop.animateFloat(
-        0f, 1f,
-        infiniteRepeatable(tween(cycle, easing = LinearEasing)),
-        label = "Setup turn"
-    )
-    Canvas(Modifier.fillMaxSize()) {
-        val turn = if (still) 0f else spin
+    val cycle = setupCycleMs(LocalStyle.current.transitionMs)
+    val spin = if (cycle > 0) {
+        rememberInfiniteTransition(label = "Setup field").animateFloat(
+            0f, 1f, infiniteRepeatable(tween(cycle, easing = LinearEasing)), label = "Setup turn"
+        )
+    } else null
+    Canvas(modifier) {
+        val turn = spin?.value ?: 0f
+        val phase = turn * (2f * PI.toFloat())
         val settled = pager.currentPage + pager.currentPageOffsetFraction
         val welcome = (1f - settled.coerceIn(0f, 1f)).coerceIn(0f, 1f)
-        val breathe = if (still) 1f else .5f + .5f * sin(turn * (2.0 * PI).toFloat())
-        val cy = size.height * (.014f + .036f * welcome)
-        val radius = size.minDimension * (.34f - .08f * welcome) * (.97f + .03f * breathe)
-        val origin = Offset(size.width / 2f, cy)
-        drawRect(
-            Brush.radialGradient(
-                listOf(ink.copy(alpha = .22f * (.45f + .55f * welcome)), Color.Transparent),
-                center = Offset(size.width * (.58f + .03f * sin(turn * 6.2f)), cy),
-                radius = radius * 1.85f
-            )
-        )
-        drawRect(
-            Brush.radialGradient(
-                listOf(colors.secondary.copy(alpha = .12f * (.4f + .6f * welcome)), Color.Transparent),
-                center = Offset(size.width * (.30f - .025f * sin(turn * 4.1f)), cy + radius * .2f),
-                radius = radius * 1.25f
-            )
-        )
-        drawCircle(
-            Brush.radialGradient(
-                listOf(ink.copy(alpha = .34f * (.5f + .5f * welcome)), ink.copy(alpha = .05f), Color.Transparent),
-                center = origin,
-                radius = radius * 1.05f
-            ),
-            radius = radius * 1.05f,
-            center = origin
-        )
-        rays(origin, radius, if (still) -18f else turn * 26f, turn, breathe, ink, .30f + .42f * welcome)
-        val cover = .34f - .26f * welcome
-        drawRect(
-            Brush.verticalGradient(
-                0f to Color.Transparent,
-                (cover - .08f).coerceAtLeast(0f) to colors.surface.copy(alpha = .18f),
-                cover to colors.surface.copy(alpha = .94f),
-                (cover + .08f).coerceAtMost(1f) to colors.surface,
-                1f to colors.surface
-            )
-        )
+        val breathe = .5f + .5f * sin(phase)
+        // The visible rays fit in the measured safe-area band, even in landscape.
+        val radius = size.minDimension * (.49f + .035f * welcome) * (.96f + .04f * breathe)
+        val origin = center
+        drawCircle(Brush.radialGradient(listOf(ink.copy(alpha = .26f), Color.Transparent),
+            origin, radius * 1.65f), radius * 1.65f, origin)
+        drawCircle(Brush.radialGradient(listOf(colors.secondary.copy(alpha = .10f), Color.Transparent),
+            origin, radius * 1.08f), radius * 1.08f, origin)
+        rays(origin, radius, -12f + 14f * sin(phase), turn, breathe, ink, .69f + .15f * welcome)
     }
 }
 
@@ -299,7 +273,7 @@ private fun DrawScope.rays(
         }
     }
     repeat(14) { i ->
-        val angle = (i + .5f) * (PI.toFloat() * 2f / 14f) - turn * 1.6f
+        val angle = (i + .5f) * (PI.toFloat() * 2f / 14f) - .32f * sin(turn * (2f * PI.toFloat()))
         val dist = radius * (.36f + .04f * bloom)
         drawCircle(
             ink.copy(alpha = alpha * .28f),
@@ -318,12 +292,11 @@ private fun WelcomeStep() {
     LaunchedEffect(ms) {
         if (ms == 0) bloom.snapTo(1f) else bloom.animateTo(1f, tween((ms * 3).coerceAtLeast(1)))
     }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize()) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 4.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Spacer(Modifier.height((this@BoxWithConstraints.maxHeight * .04f).coerceIn(8.dp, 22.dp)))
             Text(
                 "Auvia",
                 Modifier.graphicsLayer {
@@ -731,305 +704,56 @@ private fun SetupTabs(pager: PagerState, dock: DockPrefs, select: (Int) -> Unit)
 
 @Composable
 private fun Arrival(
-    played: Float,
-    ink: Color,
-    greeting: String,
-    dock: DockPrefs,
-    onDevice: Boolean,
-    reduced: Boolean,
-    corner: Int,
-    onSkip: () -> Unit
+    progress: State<Float>, target: State<Offset?>, palette: Int, reduced: Boolean, onSkip: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    val p = played
-    val burst = if (reduced) 1f else easeOut((p / .30f).coerceIn(0f, 1f))
-    val titleIn = easeOut((if (reduced) p / .22f else (p - .10f) / .24f).coerceIn(0f, 1f))
-    val lineIn = easeOut((if (reduced) p / .28f else (p - .24f) / .22f).coerceIn(0f, 1f))
-    val hand = easeInOut((if (reduced) (p - .24f) / .34f else (p - .40f) / .32f).coerceIn(0f, 1f))
-    val chrome = easeInOut((if (reduced) (p - .28f) / .30f else (p - .52f) / .26f).coerceIn(0f, 1f))
-    val dockIn = easeInOut((if (reduced) (p - .34f) / .26f else (p - .62f) / .22f).coerceIn(0f, 1f))
-    val veil = easeOut((p / if (reduced) .16f else .10f).coerceIn(0f, 1f))
-    val markScale = if (reduced) 1f else easePop(burst).coerceIn(0f, 1.12f) * blend(1.72f, 1f, hand)
-    val tray = (corner * 1.55f).dp
-    Box(
-        Modifier.fillMaxSize().testTag("setup-arrival")
-            .pointerInput(onSkip) { detectTapGestures { onSkip() } }
-            .semantics { contentDescription = "Welcome. You're ready." }
-    ) {
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = veil }.background(colors.surface))
-        Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = veil * (1f - hand * .85f) }) {
-            val focus = Offset(size.width / 2f, size.height * blend(.38f, .46f, hand))
-            val glow = size.minDimension * blend(.62f, .2f, hand) * blend(.3f, 1f, burst)
-            drawCircle(
-                Brush.radialGradient(
-                    listOf(ink.copy(alpha = .38f * burst), Color.Transparent),
-                    center = focus,
-                    radius = glow
-                ),
-                radius = glow,
-                center = focus
-            )
-            if (!reduced) {
-                repeat(3) { ring ->
-                    val local = ((burst - ring * .1f) / .75f).coerceIn(0f, 1f)
-                    if (local <= 0f) return@repeat
-                    drawCircle(
-                        ink.copy(alpha = (1f - local) * .2f),
-                        radius = size.minDimension * (.1f + local * (.46f + ring * .06f)),
-                        center = focus,
-                        style = Stroke(width = 1.6.dp.toPx())
-                    )
-                }
-            }
+    val ink = setupInk(LocalStyle.current, palette, colors.primary)
+    val skip by rememberUpdatedState(onSkip)
+    Box(Modifier.fillMaxSize().testTag("setup-arrival")
+        .pointerInput(Unit) { detectTapGestures { skip() } }
+        .semantics {
+            contentDescription = "Welcome. You're ready."
+            onClick("Skip welcome") { skip(); true }
         }
-        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-            GhostHeader(Modifier.graphicsLayer { alpha = chrome })
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                Box(
-                    Modifier.matchParentSize().graphicsLayer { alpha = chrome }.clip(
-                        RoundedCornerShape(topStart = tray, topEnd = tray)
-                    ).background(colors.surfaceContainerLow)
-                )
-                Column(Modifier.fillMaxSize()) {
-                    Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = dock.margin.dp), contentAlignment = Alignment.Center) {
-                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                                Canvas(
-                                    Modifier.matchParentSize().graphicsLayer {
-                                        val scale = markScale.coerceAtLeast(.01f)
-                                        scaleX = scale
-                                        scaleY = scale
-                                        alpha = burst.coerceIn(0f, 1f)
-                                    }
-                                ) {
-                                    val grow = if (reduced) 1f else burst
-                                    val spin = if (reduced) 0f else (1f - burst) * -32f * (1f - hand)
-                                    val r = size.minDimension / 2f
-                                    repeat(14) { i ->
-                                        val reach = (.94f - ((i * 11) % 7) * .033f) * blend(.58f, 1f, grow)
-                                        rotate(i * 360f / 14f + spin, center) {
-                                            drawLine(
-                                                ink,
-                                                center,
-                                                center - Offset(0f, reach * r),
-                                                strokeWidth = r * .145f,
-                                                cap = StrokeCap.Round
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            Spacer(Modifier.height(12.dp))
-                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                Column(
-                                    Modifier.fillMaxWidth().padding(horizontal = 18.dp).graphicsLayer {
-                                        alpha = hand
-                                        val settle = blend(.96f, 1f, hand)
-                                        scaleX = settle
-                                        scaleY = settle
-                                    },
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Text(
-                                        greeting,
-                                        fontFamily = FontFamily.SansSerif,
-                                        style = MaterialTheme.typography.headlineSmall,
-                                        textAlign = TextAlign.Center
-                                    )
-                                    Spacer(Modifier.height(28.dp))
-                                    Row(
-                                        Modifier.background(colors.onSurface.copy(alpha = .075f), CircleShape)
-                                            .padding(horizontal = 16.dp, vertical = 9.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(18.dp))
-                                        Spacer(Modifier.width(8.dp))
-                                        Text("Give me ideas", style = MaterialTheme.typography.labelLarge)
-                                    }
-                                }
-                                Column(
-                                    Modifier.widthIn(max = 360.dp).drawWithoutResize().graphicsLayer {
-                                        alpha = titleIn * (1f - hand)
-                                        translationY = (1f - titleIn) * 14.dp.toPx()
-                                    },
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Text(
-                                        "Welcome",
-                                        fontFamily = FontFamily.SansSerif,
-                                        style = MaterialTheme.typography.displaySmall,
-                                        textAlign = TextAlign.Center
-                                    )
-                                    Spacer(Modifier.height(8.dp))
-                                    Text(
-                                        "You're ready.",
-                                        Modifier.graphicsLayer { alpha = lineIn },
-                                        style = MaterialTheme.typography.titleMedium,
-                                        textAlign = TextAlign.Center
-                                    )
-                                    Text(
-                                        "Auvia is yours.",
-                                        Modifier.graphicsLayer { alpha = lineIn },
-                                        color = colors.onSurfaceVariant,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        textAlign = TextAlign.Center
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    GhostComposer(onDevice, Modifier.padding(horizontal = dock.margin.dp).graphicsLayer { alpha = chrome })
-                }
+        .graphicsLayer { alpha = arrivalOpacity(progress.value, reduced) }
+        .background(colors.surface)) {
+        Canvas(Modifier.fillMaxSize()) {
+            val p = progress.value
+            val hand = if (reduced) 0f else easeInOut((p - .44f) / .32f)
+            val start = Offset(center.x, size.height * .40f)
+            val finish = target.value ?: start
+            val focus = start + (finish - start) * hand
+            val burst = if (reduced) 1f else easeOut(p / .29f)
+            val glow = minOf(size.minDimension * .56f, 260.dp.toPx()) * (.35f + .65f * burst)
+            drawCircle(Brush.radialGradient(listOf(ink.copy(alpha = .32f * (1f - hand)), Color.Transparent),
+                focus, glow), glow, focus)
+            if (!reduced) repeat(3) { ring ->
+                val ripple = ((burst - ring * .1f) / .75f).coerceIn(0f, 1f)
+                if (ripple > 0f && ripple < 1f) drawCircle(ink.copy(alpha = (1f - ripple) * .20f),
+                    glow * (.2f + ripple), focus, style = Stroke(width = 1.6.dp.toPx()))
             }
-            if (!dock.fullChat) GhostDock(dock, Modifier.graphicsLayer { alpha = dockIn })
+            val r = 24.dp.toPx() * (if (reduced) 1f else easePop(burst) * (1.58f - .58f * hand))
+            if (r > 0f) drawWelcomeMark(ink, focus, r, burst)
+        }
+        Column(Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 20.dp)
+            .graphicsLayer {
+                alpha = welcomeOpacity(progress.value)
+                translationY = 48.dp.toPx()
+            }, horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("Welcome", color = colors.onSurface, fontFamily = FontFamily.SansSerif,
+                style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center)
+            Text("You're ready.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.titleMedium)
         }
     }
 }
 
-@Composable
-private fun GhostHeader(modifier: Modifier) {
-    val colors = MaterialTheme.colorScheme
-    val fill = colors.surfaceContainerHighest
-    Row(
-        modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(Modifier.size(48.dp).clip(CircleShape).background(fill), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Menu, contentDescription = null)
+internal fun DrawScope.drawWelcomeMark(ink: Color, origin: Offset, radius: Float, t: Float) {
+    repeat(14) { i ->
+        rotate(i * 360f / 14f - 24f * (1f - t), origin) {
+            val reach = .94f - ((i * 11) % 7) * .033f
+            drawLine(ink, origin, origin - Offset(0f, reach * radius * (.63f + .37f * t)),
+                radius * .145f, StrokeCap.Round)
         }
-        Spacer(Modifier.weight(1f))
-        Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(48.dp).clip(CircleShape).background(fill), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Search, contentDescription = null)
-            }
-            Box(Modifier.size(48.dp).clip(CircleShape).background(fill), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Settings, contentDescription = null)
-            }
-            Box(Modifier.size(48.dp).clip(CircleShape).background(fill), contentAlignment = Alignment.Center) {
-                Box(
-                    Modifier.size(32.dp).clip(CircleShape).background(colors.primary.copy(alpha = .16f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.Person, contentDescription = null, Modifier.size(20.dp), tint = colors.primary)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun GhostComposer(onDevice: Boolean, modifier: Modifier) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier.fillMaxWidth(),
-        color = colors.surfaceContainerHigh,
-        shape = RoundedCornerShape(30.dp),
-        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .56f))
-    ) {
-        Row(Modifier.padding(horizontal = 5.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                Box(
-                    Modifier.size(40.dp).background(colors.onSurface.copy(alpha = .075f), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, tint = colors.onSurface.copy(alpha = .9f))
-                }
-            }
-            Text(
-                "Ask Auvia",
-                Modifier.weight(1f).padding(horizontal = 6.dp),
-                color = colors.onSurface.copy(alpha = .66f),
-                maxLines = 1,
-                style = MaterialTheme.typography.bodyLarge
-            )
-            Box(
-                Modifier.size(40.dp).background(colors.onSurface.copy(alpha = .075f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    if (onDevice) Icons.Rounded.Layers else Icons.Rounded.CloudQueue,
-                    contentDescription = null,
-                    tint = colors.onSurface.copy(alpha = .84f)
-                )
-            }
-            Spacer(Modifier.width(4.dp))
-            Box(
-                Modifier.size(40.dp).background(colors.onSurface, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                val ink = colors.surface
-                Canvas(Modifier.size(22.dp)) {
-                    val unit = size.width / 6f
-                    listOf(.09f, .87f, 2.15f, 1.12f, .10f).forEachIndexed { i, h ->
-                        val x = center.x + (i - 2) * unit
-                        drawLine(
-                            ink,
-                            Offset(x, center.y - unit * h),
-                            Offset(x, center.y + unit * h),
-                            strokeWidth = unit * .4f,
-                            cap = StrokeCap.Round
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.width(4.dp))
-        }
-    }
-}
-
-@Composable
-private fun GhostDock(dock: DockPrefs, modifier: Modifier) {
-    val colors = MaterialTheme.colorScheme
-    val style = LocalStyle.current
-    val selectedInk = if (dock.capsule && !style.highContrast) colors.onSurface else colors.primary
-    Box(modifier.fillMaxWidth().background(colors.surfaceContainerLow), contentAlignment = Alignment.Center) {
-        Box(
-            Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
-                .widthIn(max = (dock.tabs.size * 80).dp)
-                .fillMaxWidth()
-                .padding(4.dp)
-        ) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                dock.tabs.forEach { tab ->
-                    val selected = dock.start == tab.place
-                    Column(
-                        Modifier.weight(1f).heightIn(min = 48.dp).then(
-                            if (selected && dock.capsule) Modifier.background(
-                                colors.onSurface.copy(alpha = (if (style.highContrast) .18f else .08f) * style.alpha),
-                                RoundedCornerShape(50)
-                            ) else Modifier
-                        ).padding(vertical = 6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            if (selected) tab.mark.vector else tab.mark.outline,
-                            contentDescription = null,
-                            modifier = Modifier.size(dock.iconSize.dp),
-                            tint = if (selected) selectedInk else colors.onSurface.copy(alpha = .59f)
-                        )
-                        if (dock.labels) {
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                tab.place.title,
-                                color = if (selected) selectedInk else colors.onSurface.copy(alpha = .59f),
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-private fun Modifier.drawWithoutResize(): Modifier = layout { measurable, constraints ->
-    val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
-    layout(0, 0) {
-        placeable.placeRelative(-placeable.width / 2, -placeable.height / 2)
     }
 }
 
@@ -1053,7 +777,3 @@ private fun easePop(t: Float): Float {
     val c3 = c1 + 1f
     return 1f + c3 * (x - 1f) * (x - 1f) * (x - 1f) + c1 * (x - 1f) * (x - 1f)
 }
-
-private fun blend(start: Float, stop: Float, fraction: Float): Float =
-    start + (stop - start) * fraction.coerceIn(0f, 1f)
-

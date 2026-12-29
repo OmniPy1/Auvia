@@ -15,6 +15,15 @@ class NeuralTextTest {
         assertEquals(400, sections.sumOf { s -> s.count { it == 'A' } })
     }
 
+    @Test fun previewIsOneCompleteUtteranceAndLongAnswersStayBounded() {
+        val preview = "Hello, this is Auvia. How can I help today?"
+        assertEquals(listOf(preview), voiceUtterances(preview))
+        val response = List(20) { preview }.joinToString(" ")
+        val chunks = voiceUtterances(response)
+        assertTrue(chunks.all { it.length <= 125 })
+        assertEquals(response, chunks.joinToString(" "))
+    }
+
     @Test fun styleDimensionsCheckedBeforeInference() {
         val json = JSONObject("""{"dims":[1,2,2],"data":[[[1,2],[3,4]]]}""")
         assertEquals(listOf(1f, 2f, 3f, 4f), voiceTensor(json).data.toList())

@@ -115,7 +115,7 @@ internal fun Workspace.withImportedLook(raw: String): Workspace {
         require(weight.isEmpty() || weight.matches(modelId))
         copy(
             appearance = Appearance.decode(json.getJSONObject("appearance")),
-            voice = VoicePrefs.decode(json.getJSONObject("voice")),
+            voice = VoicePrefs.decode(json.getJSONObject("voice")).copy(chatWake = false),
             dock = DockPrefs.decode(json.optJSONObject("dock")),
             palette = json.optInt("palette", Finish.MIDNIGHT.tint).also { require(it in 0..5) },
             black = json.optBoolean("black"),

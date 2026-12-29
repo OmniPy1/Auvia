@@ -7,6 +7,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ReplyFlowTest {
+    @Test fun completeLocalAnswerArrivesInBoundedPhrases() = runBlocking {
+        val frames = mutableListOf<String>()
+        val text = "There were many different kinds of dinosaurs. ".repeat(20)
+        assertEquals(text, pacedReply(false, { frames.add(it) }) { text })
+        assertTrue(frames.size in 10..26)
+        assertTrue(frames.zipWithNext().all { (old, next) -> next.startsWith(old) && next.length > old.length })
+        assertEquals(text, frames.last())
+        frames.clear()
+        assertEquals(text, pacedReply(true, { frames.add(it) }) { text })
+        assertTrue(frames.isEmpty())
+    }
+
     @Test fun stepsKeepWordsAndEmojiTogether() {
         val sentence = "The weather is calm today. It is 47 degrees."
         assertEquals("The weather is calm ", sentence.take(nextPhrase(sentence,0,false)))

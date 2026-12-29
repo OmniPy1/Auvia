@@ -1,6 +1,6 @@
 package dev.auvia
 
-internal enum class TurnPath { CLOCK, PHONE, REMINDER, IMAGE, MEMORY, WEATHER, WIKI, NEWS, HOURS, SCORE, WEB, MODEL }
+internal enum class TurnPath { CLOCK, PHONE, REMINDER, IMAGE, MEMORY, WEATHER, NEARBY, WIKI, NEWS, HOURS, SCORE, WEB, MODEL }
 
 internal data class PathPreview(val path: TurnPath, val title: String, val detail: String)
 
@@ -25,6 +25,10 @@ internal fun previewPath(question: String, localOnly: Boolean, provider: Route):
     if (question.isNotBlank() && question.length <= 512 && (weatherQuery(question) ?: weatherQuery(asked)) != null) {
         return PathPreview(TurnPath.WEATHER, "Open-Meteo",
             "Only a forecast request is sent, after you confirm the place. Chat and keys stay here.")
+    }
+    if (nearbyKind(question) != null) {
+        return PathPreview(TurnPath.NEARBY, "OpenStreetMap",
+            "Confirm to send the category and approximate location to Overpass. No chat or keys.")
     }
     if (question.isNotBlank() && question.length <= 512 && (wikiTopic(question) ?: wikiTopic(asked)) != null) {
         return PathPreview(TurnPath.WIKI, "Wikipedia",
