@@ -30,7 +30,7 @@ class VoiceLibraryUiTest {
         }
         ui.onNodeWithText("All ▾").performScrollTo().performClick()
         ui.onNodeWithText("Favorites").performClick()
-        ui.onNodeWithText("Supertonic 3 M5").assertExists()
+        ui.onNode(hasText("Supertonic 3 M5") and !hasSetTextAction()).assertExists()
         ui.onNodeWithContentDescription("Remove favorite Supertonic 3 M5").performScrollTo().performClick()
         ui.onNodeWithText("No voices match. Try another filter.").assertExists()
         ui.onNodeWithText("Done").performClick()
