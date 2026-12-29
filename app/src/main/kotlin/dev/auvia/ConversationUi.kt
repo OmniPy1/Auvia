@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.lazy.*
@@ -35,6 +36,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -120,14 +122,15 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
             "files" -> anyFile()
         }
     }
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    var details by rememberSaveable { mutableStateOf(false) }
+    var expanded by rememberSaveable(vm.chat.id) { mutableStateOf(false) }
+    // An old disclosure must not reappear in a new draft or conversation.
+    var details by rememberSaveable(vm.chat.id, vm.draft.isNotBlank()) { mutableStateOf(false) }
     val window = vm.window()
     val canEdit = !vm.busy && !vm.importing && !vm.pictureBusy
     var showHighlights by remember { mutableStateOf(false) }
     var phoneActions by remember(vm.chat.id, vm.draft, vm.foreground, canEdit) { mutableStateOf(false) }
     var showPicture by remember { mutableStateOf(false) }
-    var menu by remember { mutableStateOf(false) }
+    var menu by remember(vm.chat.id) { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val focus = LocalFocusManager.current
     val dock = vm.state.dock
@@ -135,12 +138,25 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
     var typing by remember { mutableStateOf(false) }
     val visibleDraft = if (vm.busy && vm.liveAsk == vm.draft) "" else vm.draft
     val expandedLayout = typing || expanded || visibleDraft.isNotBlank() || vm.attachment != null
+    val followup = if (vm.attachment == null && visibleDraft.isNotBlank())
+        followupWeather(visibleDraft, vm.chat.turns.lastOrNull()) else null
+    val route = if (vm.attachment == null && visibleDraft.isNotBlank() && visibleDraft.length <= 512) {
+        if (vm.useHistory && followup != null) {
+            previewPath("What's the weather?", vm.localOnly, vm.state.provider, nativeSearch = false)
+        } else previewPath(visibleDraft, vm.localOnly, vm.state.provider, nativeSearch = vm.nativeSearchReady)
+    } else null
+    val onlineTool = when (route?.path) {
+        null, TurnPath.MODEL, TurnPath.CLOCK, TurnPath.PHONE, TurnPath.REMINDER, TurnPath.MEMORY -> false
+        else -> true
+    }
+    val onlineDestination = onlineTool || (!vm.localOnly && (route == null || route.path == TurnPath.MODEL))
+    val reviewFirst = onlineDestination || route?.path in setOf(TurnPath.PHONE, TurnPath.REMINDER, TurnPath.MEMORY)
     Surface(Modifier.fillMaxWidth().animateContentSize(tween(ms)),
         color = colors.surfaceContainer,
         shape = if (dock.fieldRadius < 0) RoundedCornerShape(if (expandedLayout) 28.dp else 32.dp) else fieldShape(),
         border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = if (typing) .62f else .22f))) {
         Column(Modifier.padding(horizontal = 5.dp, vertical = 6.dp)) {
-            ComposerLayout(typing || expanded || visibleDraft.length > 18 || '\n' in visibleDraft) {
+            ComposerLayout(expandedLayout) {
                 Box(Modifier.size(48.dp).softTap(enabled = canEdit) { focus.clearFocus(); menu = true },
                     contentAlignment = Alignment.Center) {
                     Box(Modifier.size(40.dp).background(colors.onSurface.copy(alpha = .075f), CircleShape),
@@ -151,83 +167,10 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
                             Modifier.graphicsLayer { rotationZ = rotation.value },
                             tint = colors.onSurface.copy(alpha = if (canEdit) .9f else .4f))
                     }
-                    ComposerMenu(menu, { menu = false }) {
-                        var tab by rememberSaveable { mutableIntStateOf(0) }
-                        SheetHeader({ menu = false }, "Close attachments") { Text("Add to chat") }
-                        // DropdownMenu queries intrinsic width. The adaptive SectionTabs
-                        // uses BoxWithConstraints, which cannot answer intrinsic queries.
-                        Row(Modifier.fillMaxWidth().selectableGroup().padding(horizontal = 12.dp)) {
-                            listOf("Files", "Tools").forEachIndexed { index, label ->
-                                val active = tab == index
-                                Box(Modifier.weight(1f).heightIn(min = 48.dp)
-                                    .softChoice(active, androidx.compose.ui.semantics.Role.Tab) { tab = index },
-                                    contentAlignment = Alignment.Center) {
-                                    Text(label, style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (active) colors.primary else colors.onSurfaceVariant)
-                                }
-                            }
-                        }
-                        key(tab) {
-                            Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp).enterPage(tab)) {
-                                if (tab == 0) {
-                                    Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        listOf("Photos" to Icons.Rounded.PhotoLibrary, "Camera" to Icons.Rounded.PhotoCamera,
-                                            "Text file" to Icons.Rounded.Description).forEachIndexed { i, (title, icon) ->
-                                            Surface(modifier = Modifier.weight(1f), shape = MaterialTheme.shapes.large,
-                                                color = colors.surface, onClick = {
-                                                    menu = false
-                                                    when (i) {
-                                                        0 -> scans.photos()
-                                                        1 -> scans.camera()
-                                                        else -> runCatching { picker.launch(arrayOf("text/plain","text/markdown","text/csv")) }
-                                                            .onFailure { vm.notice = "No document picker available." }
-                                                    }
-                                                }) {
-                                                Column(Modifier.padding(horizontal = 4.dp, vertical = 12.dp),
-                                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                    Icon(icon, null, tint = colors.primary)
-                                                    Text(title, textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = MaterialTheme.typography.labelLarge)
-                                                }
-                                            }
-                                        }
-                                    }
-                                    SheetAction("Any file", Icons.Rounded.AttachFile) { menu = false; anyFile() }
-                                    SheetAction("Audio or video", Icons.Rounded.PlayArrow) { menu = false; mediaFile() }
-                                    SheetAction("Scan PDF page", Icons.Rounded.PictureAsPdf) { menu = false; choosePdf() }
-                                    if (vm.canAttach) SheetAction("Upload whole file", Icons.Rounded.CloudUpload) { menu = false; upload() }
-                                    Text("Review text locally before adding it. Photo descriptions and uploads require separate approval.",
-                                        Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                                    Text("Latin text scanning runs here. ML Kit may send usage and diagnostics to Google.",
-                                        Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                                } else {
-                                    SheetAction("Skills", Icons.Rounded.AutoAwesome) { menu = false; go(Place.LABS) }
-                                    SheetAction("Connectors", Icons.Rounded.Extension) { menu = false; go(Place.CONNECTORS) }
-                                    SheetAction("Insert a note", Icons.Rounded.Description) { menu = false; go(Place.NOTES) }
-                                    SheetAction("Create an image", Icons.Rounded.Palette) { menu = false; showPicture = true }
-                                    SheetAction("Phone actions", Icons.Rounded.OpenInNew, !vm.voice.running) {
-                                        menu = false
-                                        phoneActions = true
-                                    }
-                                    SheetAction(if (expanded) "Collapse composer" else "Expand composer", Icons.Rounded.UnfoldMore) {
-                                        menu = false
-                                        expanded = !expanded
-                                    }
-                                    if (!vm.temporary && vm.draft.isNotBlank()) {
-                                        SheetAction("Find key sentences offline", Icons.Rounded.Search) { menu = false; showHighlights = true }
-                                    }
-                                    listOf(Place.TOOLS, Place.MODELS, Place.AGENTS, Place.WORKFLOWS, Place.ACTIVITY).forEach { place ->
-                                        ToolLine(place) { menu = false; go(place) }
-                                    }
-                                }
-                            }
-                        }
-                    }
                 }
                 Box(propagateMinConstraints = true) {
                     BasicTextField(value = visibleDraft, onValueChange = { if (it.length <= 12000) vm.draft = it },
-                        modifier = Modifier.padding(horizontal = 6.dp).heightIn(min = 48.dp)
+                        modifier = Modifier.padding(horizontal = if (expandedLayout) 11.dp else 6.dp).heightIn(min = 48.dp)
                             .onFocusChanged { typing = it.isFocused }.semantics { contentDescription = "Message Auvia" },
                         readOnly = !canEdit, minLines = if (expanded) 4 else 1, maxLines = if (expanded) 12 else 4,
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
@@ -239,16 +182,17 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
                             }
                         })
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    ChatModelMenu(vm, { focus.clearFocus(); go(Place.MODELS) }, Modifier.weight(1f, fill = false), showName = typing || expanded)
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    ChatModelMenu(vm, { focus.clearFocus(); go(Place.MODELS) }, Modifier)
                     TalkButton(vm, sent)
                     if (vm.busy) IconButton(onClick = vm::stop) {
                         Icon(Icons.Rounded.Stop, "Stop generating")
                     } else if (vm.draft.isNotBlank()) {
                         FilledIconButton(onClick = { focus.clearFocus(); sent(); vm.prepare() },
                             enabled = canEdit && !vm.listing) {
-                            Icon(if (vm.localOnly) Icons.Rounded.ArrowUpward else Icons.Rounded.Visibility,
-                                if (vm.localOnly) "Send on device" else "Review remote request")
+                            Icon(Icons.Rounded.ArrowUpward,
+                                if (reviewFirst) "Review request" else "Send on device")
                         }
                     }
                 }
@@ -272,45 +216,142 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
                         }
                     }
                 }
-                if (vm.draft.isNotBlank()) {
-                    Row(Modifier.fillMaxWidth().softTap { details = !details }.padding(8.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Icon(if (vm.localOnly) Icons.Rounded.Lock else Icons.Rounded.CloudQueue, null, Modifier.size(16.dp))
-                        Text(if (vm.attachment == null && vm.draft.length <= 512 && previewPath(vm.draft, vm.localOnly, vm.state.provider).path != TurnPath.MODEL)
-                            previewPath(vm.draft, vm.localOnly, vm.state.provider).title
-                            else if (vm.localOnly) "On device" else vm.state.provider.label,
-                            Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.labelMedium)
-                        Text(if (details) "Hide details" else "Request details", style = MaterialTheme.typography.labelSmall)
+                if (visibleDraft.isNotBlank()) {
+                    val title = if (route == null || route.path == TurnPath.MODEL) {
+                        if (vm.localOnly) vm.localName else vm.state.provider.label
+                    } else route.title
+                    Row(Modifier.fillMaxWidth().testTag("composer-request-details")
+                        .semantics { stateDescription = if (details) "Expanded" else "Collapsed" }
+                        .softTap { details = !details }.heightIn(min = 48.dp).padding(horizontal = 4.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(if (onlineDestination) Icons.Rounded.CloudQueue else Icons.Rounded.Lock,
+                            null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
+                        Text(title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                        Text(if (details) "Hide details" else "Request details",
+                            style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                         Icon(if (details) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                            null, Modifier.size(18.dp))
+                            null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
                     }
                     if (details) {
-                        if (vm.localOnly && !vm.temporary && vm.state.useSummary && vm.draft.isNotBlank()) {
-                            TextButton(onClick = { go(Place.MEMORY) }) { Text("Personal memory on") }
-                        }
-                        if (vm.attachment == null && vm.draft.isNotBlank() && vm.draft.length <= 512) {
-                            val path = previewPath(vm.draft, vm.localOnly, vm.state.provider)
-                            val hint = if (path.path == TurnPath.MODEL && vm.localOnly && vm.state.autoLocalModel)
-                                vm.autoLocalChoice(vm.draft)?.let { it.name + " · " + it.reason + " · on device" }
-                                    ?: "Auto · no ready local model. Check Models."
-                            else if (path.path == TurnPath.MODEL)
-                                routeAdvice(vm.localOnly, vm.state.freeOnly, looksPrivate(vm.draft), vm.localStatus == "Ready")
-                            else path.title + " · " + path.detail
-                            Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                        }
-                        if (vm.chat.turns.isNotEmpty() && vm.draft.isNotBlank()) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(vm.useHistory, { vm.useHistory = it }, enabled = canEdit)
-                                Text("Include recent context" + if (window == null) "" else
-                                    " · " + window.count + " included, " + window.omitted + " omitted",
-                                    style = MaterialTheme.typography.bodySmall)
+                        HorizontalDivider(color = colors.outlineVariant.copy(alpha = .4f))
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (route != null) {
+                                val hint = if (route.path == TurnPath.MODEL && vm.localOnly && vm.state.autoLocalModel)
+                                    vm.autoLocalChoice(vm.draft)?.let { it.name + " · " + it.reason + " · on device" }
+                                        ?: "Auto · no ready local model. Check Models."
+                                else if (route.path == TurnPath.MODEL)
+                                    routeAdvice(vm.localOnly, vm.state.freeOnly, looksPrivate(vm.draft), vm.localStatus == "Ready")
+                                else route.detail
+                                Text(hint, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                            } else Text(routeAdvice(vm.localOnly, vm.state.freeOnly, looksPrivate(vm.draft), vm.localStatus == "Ready"),
+                                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                            // Memory and history are relevant to model inference, not one-off tools.
+                            if (route == null || route.path == TurnPath.MODEL) {
+                                if (vm.localOnly && !vm.temporary && vm.state.useSummary) {
+                                    Row(Modifier.fillMaxWidth().softTap { go(Place.MEMORY) }.heightIn(min = 48.dp),
+                                        verticalAlignment = Alignment.CenterVertically) {
+                                        Text("Personal memory on", Modifier.weight(1f),
+                                            style = MaterialTheme.typography.labelMedium)
+                                        Icon(Icons.Rounded.ChevronRight, null, Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                            if (vm.chat.turns.isNotEmpty() && (route == null || route.path == TurnPath.MODEL || followup != null)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Checkbox(vm.useHistory, { vm.useHistory = it }, enabled = canEdit)
+                                    Text(if (followup != null) "Use previous weather context" else
+                                        "Include recent context" + if (window == null) "" else
+                                            " · " + window.count + " included, " + window.omitted + " omitted",
+                                        style = MaterialTheme.typography.bodySmall)
+                                }
                             }
                         }
                     }
                 }
-                if (vm.draft.isNotBlank() && window == null) Text("Shorten your draft or assistant style to fit.")
+                if (vm.draft.isNotBlank() && window == null && (route == null || route.path == TurnPath.MODEL))
+                    Text("Shorten your draft or assistant style to fit.",
+                        Modifier.padding(4.dp), style = MaterialTheme.typography.bodySmall,
+                        color = colors.error)
             }
             if (vm.importing) LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+    }
+    if (menu) AuviaSheet({ menu = false }) {
+        var tab by rememberSaveable { mutableIntStateOf(0) }
+        SheetHeader({ menu = false }, "Close attachments") { Text("Add to chat") }
+        Row(Modifier.fillMaxWidth().selectableGroup()) {
+            listOf("Files", "Tools").forEachIndexed { index, label ->
+                val active = tab == index
+                Box(Modifier.weight(1f).heightIn(min = 48.dp)
+                    .softChoice(active, androidx.compose.ui.semantics.Role.Tab) { tab = index },
+                    contentAlignment = Alignment.Center) {
+                    Text(label, style = MaterialTheme.typography.titleSmall,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                        color = if (active) colors.primary else colors.onSurfaceVariant)
+                }
+            }
+        }
+        key(tab) {
+            Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState())
+                .testTag("attachment-actions").enterPage(tab)) {
+                if (tab == 0) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("Photos" to Icons.Rounded.PhotoLibrary, "Camera" to Icons.Rounded.PhotoCamera,
+                            "Text file" to Icons.Rounded.Description).forEachIndexed { i, (title, icon) ->
+                            Column(Modifier.weight(1f).heightIn(min = 64.dp).softTap {
+                                    menu = false
+                                    when (i) {
+                                        0 -> scans.photos()
+                                        1 -> scans.camera()
+                                        else -> runCatching { picker.launch(arrayOf("text/plain","text/markdown","text/csv")) }
+                                            .onFailure { vm.notice = "No document picker available." }
+                                    }
+                                }.padding(horizontal = 4.dp, vertical = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) {
+                                Icon(icon, null, tint = colors.primary)
+                                Text(title, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                    style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
+                    HorizontalDivider(Modifier.padding(vertical = 4.dp), color = colors.outlineVariant.copy(alpha = .4f))
+                    SheetAction("Any file", Icons.Rounded.AttachFile) { menu = false; anyFile() }
+                    SheetAction("Audio or video", Icons.Rounded.PlayArrow) { menu = false; mediaFile() }
+                    SheetAction("Scan PDF page", Icons.Rounded.PictureAsPdf) { menu = false; choosePdf() }
+                    if (vm.canAttach) SheetAction("Upload whole file", Icons.Rounded.CloudUpload) { menu = false; upload() }
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp), color = colors.outlineVariant.copy(alpha = .4f))
+                    Text("Review excerpts on device. Photo descriptions and whole-file uploads need separate approval.",
+                        Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    Text("Latin OCR runs locally; ML Kit may send Google diagnostics.",
+                        Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                } else {
+                    SheetAction("Skills", Icons.Rounded.AutoAwesome) { menu = false; go(Place.LABS) }
+                    SheetAction("Connectors", Icons.Rounded.Extension) { menu = false; go(Place.CONNECTORS) }
+                    SheetAction("Insert a note", Icons.Rounded.Description) { menu = false; go(Place.NOTES) }
+                    SheetAction("Create an image", Icons.Rounded.Palette) { menu = false; showPicture = true }
+                    SheetAction("Phone actions", Icons.Rounded.OpenInNew, !vm.voice.running) {
+                        menu = false
+                        phoneActions = true
+                    }
+                    SheetAction(if (expanded) "Collapse composer" else "Expand composer", Icons.Rounded.UnfoldMore) {
+                        menu = false
+                        expanded = !expanded
+                    }
+                    if (!vm.temporary && vm.draft.isNotBlank()) {
+                        SheetAction("Find key sentences offline", Icons.Rounded.Search) { menu = false; showHighlights = true }
+                    }
+                    listOf(Place.TOOLS, Place.MODELS, Place.AGENTS, Place.WORKFLOWS, Place.ACTIVITY).forEach { place ->
+                        ToolLine(place) { menu = false; go(place) }
+                    }
+                }
+            }
         }
     }
     val commanded = vm.pendingPhone

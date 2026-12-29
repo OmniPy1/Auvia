@@ -77,7 +77,7 @@ internal fun weatherQuery(text: String): WeatherQuery? {
     return WeatherQuery(city, day, count)
 }
 
-private fun validCity(city: String) = city.length in 2..70 && city.count { it == ',' } <= 1 &&
+internal fun validCity(city: String) = city.length in 2..70 && city.count { it == ',' } <= 1 &&
     cityShape.matches(city) && !nonCity.containsMatchIn(city.replace(Regex("(?i),? ME$"), "")) && !whenWords.containsMatchIn(city)
 
 // Geocoding accepts "city, state". Speech recognition often omits that comma.

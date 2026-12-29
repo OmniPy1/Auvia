@@ -20,8 +20,12 @@ import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import org.json.JSONArray
@@ -131,6 +135,14 @@ internal class GoogleSession(context: Context, private val scope: CoroutineScope
         private set
     internal var busy by mutableStateOf(false)
         private set
+    internal var readResult by mutableStateOf<GoogleReadResult?>(null)
+        private set
+    internal var reading by mutableStateOf<GoogleReadApproval?>(null)
+        private set
+    internal var readNotice by mutableStateOf("")
+        private set
+    private var readJob: Job? = null
+    private var readSerial = 0L
     private var token = ""
     internal val fresh get() = grantFresh(savedAt, System.currentTimeMillis()) && token.isNotBlank()
 
@@ -146,6 +158,7 @@ internal class GoogleSession(context: Context, private val scope: CoroutineScope
     }
 
     fun begin() {
+        clearRead()
         busy = true
         status = ""
     }
@@ -190,58 +203,98 @@ internal class GoogleSession(context: Context, private val scope: CoroutineScope
 
     fun disconnect() {
         if (busy) return
+        clearRead()
         busy = true
-        scope.launch {
-            runCatching { vault.write("") }
-            token = ""
-            email = ""
-            scopes = emptySet()
-            savedAt = 0L
-            status = "Signed out on this device. Remove Auvia in the Google account’s app permissions if you want the grant revoked there too."
-            busy = false
-        }
-    }
-
-    fun readSample(kind: String) {
-        val needed = when (kind) {
-            "drive" -> DRIVE_SCOPE
-            "gmail" -> GMAIL_SCOPE
-            "calendar" -> CALENDAR_SCOPE
-            else -> return
-        }
-        if (busy || !fresh || needed !in scopes) {
-            status = "Sign in again before reading " + kind + "."
-            return
-        }
-        val current = token
-        busy = true
-        status = ""
         scope.launch {
             try {
-                status = withContext(Dispatchers.IO) { sample(kind, current) }
+                vault.write("")
+                token = ""
+                email = ""
+                scopes = emptySet()
+                savedAt = 0L
+                status = "Signed out on this device. Remove Auvia in the Google account’s app permissions if you want the grant revoked there too."
             } catch (cancel: kotlinx.coroutines.CancellationException) {
                 throw cancel
             } catch (_: Exception) {
-                savedAt = 0L
-                status = "Could not read $kind. Sign in again if the grant expired."
+                status = "Could not remove the saved grant. Revoke Auvia in your Google account permissions and retry."
             } finally {
                 busy = false
             }
         }
     }
 
-    private fun userInfo(token: String): String = fetch("https://www.googleapis.com/oauth2/v2/userinfo", token)
+    internal fun clearRead() {
+        readSerial++
+        if (reading != null) {
+            readJob?.cancel()
+            http.dispatcher.cancelAll()
+            busy = false
+        }
+        reading = null
+        readJob = null
+        readResult = null
+        readNotice = ""
+    }
 
-    private fun fetch(url: String, token: String): String {
-        val parsed = url.toHttpUrl()
-        require(parsed.scheme == "https" && (parsed.host == "www.googleapis.com" || parsed.host.endsWith(".googleapis.com")))
-        val request = Request.Builder().url(parsed)
+    fun search(approval: GoogleReadApproval) {
+        if (busy || !approval.matches(email, savedAt, scopes, fresh)) return
+        clearRead()
+        if (networkPolicy.offline) {
+            readNotice = OFFLINE_NOTICE
+            return
+        }
+        val current = token
+        val serial = readSerial
+        busy = true
+        reading = approval
+        readJob = scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val context = coroutineContext
+                    googleRead(approval, java.time.Instant.now()) { url ->
+                        context.ensureActive()
+                        fetch(url, current)
+                    }
+                }
+                if (serial == readSerial && !networkPolicy.offline &&
+                    approval.matches(email, savedAt, scopes, fresh)) {
+                    readResult = result
+                }
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (expired: ExpiredGoogleGrant) {
+                if (serial == readSerial) {
+                    savedAt = 0L
+                    readNotice = "The sign-in expired. Sign in again."
+                    status = readNotice
+                }
+            } catch (_: Exception) {
+                if (serial == readSerial) readNotice = if (networkPolicy.offline) OFFLINE_NOTICE
+                    else "Could not read the service. Check connectivity, query syntax and account permissions."
+            } finally {
+                if (serial == readSerial) {
+                    busy = false
+                    reading = null
+                    readJob = null
+                }
+            }
+        }
+    }
+
+    private fun userInfo(token: String): String = fetch("https://www.googleapis.com/oauth2/v2/userinfo".toHttpUrl(), token)
+
+    private class ExpiredGoogleGrant : java.io.IOException()
+
+    private fun fetch(url: HttpUrl, token: String): String {
+        require(url.scheme == "https" && url.host in setOf("www.googleapis.com", "gmail.googleapis.com") &&
+            url.port == 443 && url.username.isEmpty() && url.password.isEmpty())
+        val request = Request.Builder().url(url)
             .header("Authorization", "Bearer $token")
             .header("Accept", "application/json")
             .header("User-Agent", "Auvia/" + BuildConfig.VERSION_NAME + " (private Android)")
             .build()
         return http.newCall(request).execute().use { response ->
-            if (response.code == 401) throw java.io.IOException("expired")
+            if (response.code == 401) throw ExpiredGoogleGrant()
             check(response.isSuccessful)
             val bytes = response.peekBody(256L * 1024 + 1).bytes()
             check(bytes.size <= 256 * 1024)
@@ -249,24 +302,7 @@ internal class GoogleSession(context: Context, private val scope: CoroutineScope
         }
     }
 
-    private fun sample(kind: String, token: String): String = when (kind) {
-        "drive" -> {
-            val names = driveNames(fetch("https://www.googleapis.com/drive/v3/files?pageSize=5&fields=files(name)&q=trashed%3Dfalse", token))
-            if (names.isEmpty()) "Drive returned no files." else "Drive\n" + names.joinToString("\n")
-        }
-        "gmail" -> {
-            val ids = gmailIds(fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=3", token))
-            if (ids.isEmpty()) "Gmail returned no messages."
-            else "Gmail\n" + ids.joinToString("\n") { id ->
-                gmailSubject(fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/$id?format=metadata&metadataHeaders=Subject", token))
-            }
-        }
-        else -> {
-            val start = java.time.Instant.now().toString()
-            val lines = calendarLines(fetch("https://www.googleapis.com/calendar/v3/calendars/primary/events?maxResults=5&singleEvents=true&orderBy=startTime&timeMin=" + java.net.URLEncoder.encode(start, Charsets.UTF_8.name()), token))
-            if (lines.isEmpty()) "Calendar returned no upcoming events." else "Calendar\n" + lines.joinToString("\n")
-        }
-    }
+
 }
 
 @Composable

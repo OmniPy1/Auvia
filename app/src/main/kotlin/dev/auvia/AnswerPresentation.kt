@@ -7,7 +7,11 @@ import java.util.Locale
  * including its full location, measurements, provenance, and model timestamp.
  */
 internal data class WeatherPresentation(val title: String, val body: String, val detail: String,
-    val speech: String, val place: String, val dateLabel: String = "")
+    val speech: String, val place: String, val dateLabel: String = "",
+    val forecast: List<ForecastSummary> = emptyList(), val current: CurrentConditions? = null)
+internal data class ForecastSummary(val date: String, val condition: String, val high: String,
+    val low: String, val precipitation: Int?)
+internal data class CurrentConditions(val temperature: String, val condition: String, val wind: String)
 
 private val modelTime = Regex("""Open-Meteo · Model time (.{1,100})""")
 private val dayHeading = Regex("""(.{1,180}) · (Today|Tomorrow) \(([^\n]{1,40})\)""")
@@ -80,13 +84,15 @@ internal fun weatherPresentation(raw: String): WeatherPresentation? {
             val currentText = conditionSentence(current)
             val body = "$currentText Winds are around $wind mph. $highLow$dailyExtra $chanceText"
             val speech = "It's $temp°F in $name. $body"
-            return WeatherPresentation("$name · $temp°F", body, detail, speech, place, date)
+            return WeatherPresentation("$name · $temp°F", body, detail, speech, place, date,
+                listOf(ForecastSummary(date, forecast, high, low, chance)), CurrentConditions(temp, current, wind))
         }
         val wind = tomorrowWind.matchEntire(lines[2])?.groupValues?.get(1) ?: return null
         val forecastText = if (forecast == "Conditions unavailable") "Tomorrow's conditions are unavailable."
             else "Expect ${forecast.lowercase(Locale.ROOT)} tomorrow."
         val body = "$forecastText $highLow Winds may reach $wind mph. $chanceText"
-        return WeatherPresentation("$name · Tomorrow", body, detail, "For $name, $body", place, date)
+        return WeatherPresentation("$name · Tomorrow", body, detail, "For $name, $body", place, date,
+            listOf(ForecastSummary(date, forecast, high, low, chance)))
     }
 
     val range = rangeHeading.matchEntire(lines.first()) ?: return null
@@ -94,16 +100,20 @@ internal fun weatherPresentation(raw: String): WeatherPresentation? {
     val count = countText.toIntOrNull()?.takeIf { it in 2..16 } ?: return null
     if (lines.size != count + 2) return null
     val title = "${concisePlace(place)} · $count-day forecast"
-    val rows = lines.subList(1, lines.lastIndex).map { line ->
+    val forecast = lines.subList(1, lines.lastIndex).map { line ->
         val row = rangeLine.matchEntire(line) ?: return null
         val (date, state, high, low, chance) = row.destructured
         if (chance.isNotEmpty() && (chance.toIntOrNull() ?: -1) !in 0..100) return null
-        val precipitation = if (chance.isEmpty()) "Precipitation chance unavailable."
-            else "Chance of precipitation reaches $chance%."
-        "$date: $state, high $high°F and low $low°F. $precipitation"
+        ForecastSummary(date, state, high, low, chance.toIntOrNull())
+    }
+    val rows = forecast.map { row ->
+        val precipitation = row.precipitation?.let { "Chance of precipitation reaches $it%." }
+            ?: "Precipitation chance unavailable."
+        "${row.date}: ${row.condition}, high ${row.high}°F and low ${row.low}°F. $precipitation"
     }
     return WeatherPresentation(title, rows.joinToString("\n\n"), "$place\nModel time $time",
-        "Here's the $count-day forecast for ${concisePlace(place)}. " + rows.joinToString(" "), place)
+        "Here's the $count-day forecast for ${concisePlace(place)}. " + rows.joinToString(" "), place,
+        forecast = forecast)
 }
 
 /** Conservative deduplication of exact adjacent substantial prose paragraphs only.

@@ -101,11 +101,23 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
         vm.pendingReminder == null && vm.pendingFacts.isEmpty() && !vm.requestPicture && !vm.pictureBusy
     fun localReady() = vm.localOnly && vm.localStatus == "Ready" && !vm.temporary &&
         vm.attachment == null && !vm.keyBusy
-    val direct = localReady() && vm.draft.isBlank()
+    fun destination() = if (vm.localOnly)
+        VoiceDestination(Route.DEVICE, vm.state.weightId, autoLocal = vm.state.autoLocalModel)
+        else VoiceDestination(vm.state.provider, vm.model.trim(), vm.serverHost)
+    fun authorized() = !vm.temporary && vm.attachment == null && !vm.keyBusy &&
+        destination().authorized(localReady(),
+            !vm.state.freeOnly && vm.state.provider.accepts(vm.serverHost) &&
+                vm.model.trim().matches(Regex("[a-zA-Z0-9._:/~-]{1,128}")) && when {
+                vm.state.provider.direct -> vm.hasKey
+                vm.state.provider == Route.WEBUI -> vm.webReady
+                else -> validOrigin(vm.serverHost)
+            }, vm.state.voice.voiceAutoSend, networkPolicy.offline)
+    val direct = authorized() && vm.draft.isBlank()
 
     fun closeSheet() {
         muted = false
         handsFree = false
+        voice.setHandsFreeInterrupt(false)
         reply = null
         original = ""
         voice.sessionVisible = false
@@ -120,14 +132,10 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
         if (!available() || voice.capturing) return
         muted = false
         val before = vm.draft
-        val route = vm.state.provider
+        val selected = destination()
         val offline = vm.localOnly
-        val model = if (offline) vm.state.weightId else vm.model
-        val host = vm.serverHost
         val clean = vm.attachment == null && !vm.temporary
-        val autoLocal = vm.state.autoLocalModel
-        fun sameModel() = offline == vm.localOnly && if (offline) model == vm.state.weightId && autoLocal == vm.state.autoLocalModel
-            else route == vm.state.provider && model == vm.model && host == vm.serverHost
+        fun sameModel() = selected == destination()
         original = before
         reply = null
         voice.sessionVisible = true
@@ -153,7 +161,10 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
                 vm.notice = "Speech added to your draft. Review and tap send."
                 return@dictate
             }
-            if (offline) reply = SpokenReply(thread, model, next, vm.chat.turns.size, voice.completedPlaybacks)
+            // Ordinary online questions can stay in the conversation only under the existing
+            // auto-send policy. Any resulting approval UI still takes precedence below.
+            if (offline || (authorized() && canAutoSendVoice(vm.state.voice.voiceAutoSend, next)))
+                reply = SpokenReply(thread, selected, next, vm.chat.turns.size, voice.completedPlaybacks)
             else closeSheet()
             sent()
             // Only the final transcript of this unchanged, foreground capture can use voice auto-send.
@@ -173,7 +184,10 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
     LaunchedEffect(voice.cutIn) {
         if (voice.cutIn) {
             voice.consumeCut()
-            if (voice.sessionVisible && handsFree) listen()
+            val interruptedTurn = reply
+            if (voice.sessionVisible && handsFree && available() && authorized() &&
+                interruptedTurn != null && interruptedTurn.current(vm.chat, destination())) listen()
+            else if (voice.sessionVisible) closeSheet()
         }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
@@ -198,20 +212,21 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
 
     val turn = reply
     LaunchedEffect(turn, voice.sessionVisible, vm.foreground, vm.busy, voice.running,
-        voice.completedPlaybacks, handsFree, direct, muted) {
+        voice.completedPlaybacks, handsFree, direct, muted, destination(), vm.state.voice.voiceAutoSend) {
         if (!voice.sessionVisible) return@LaunchedEffect
         if (!vm.foreground) {
             endSession()
             return@LaunchedEffect
         }
-        if (muted || vm.busy || voice.running) return@LaunchedEffect
+        if (muted || vm.busy || voice.running || voice.cutIn) return@LaunchedEffect
         if (voice.status.isNotBlank()) {
             handsFree = false
+            voice.setHandsFreeInterrupt(false)
             return@LaunchedEffect
         }
         fun canResume() = turn != null && turn === reply && voice.sessionVisible &&
-            !voice.running && available() && turn.canListenAgain(vm.chat, vm.state.weightId,
-                handsFree, vm.foreground, localReady(), voice.playbackCompleted, voice.completedPlaybacks)
+            !voice.running && available() && turn.canListenAgain(vm.chat, destination(),
+                handsFree, vm.foreground, authorized(), voice.playbackCompleted, voice.completedPlaybacks)
         if (canResume()) {
             kotlinx.coroutines.delay(450)
             if (canResume()) {
@@ -221,6 +236,9 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
         }
         closeSheet()
     }
+    val interruptionAuthorized = handsFree && !muted && available() && authorized() && voice.sessionVisible &&
+        turn != null && turn.current(vm.chat, destination())
+    LaunchedEffect(interruptionAuthorized) { voice.setHandsFreeInterrupt(interruptionAuthorized) }
 
     if (!vm.busy) FilledIconButton(enabled = available(), colors = IconButtonDefaults.filledIconButtonColors(
         containerColor = MaterialTheme.colorScheme.onSurface,
@@ -314,7 +332,7 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
                         canRecover -> Text("These words may be incomplete. You can keep them in your draft for review. Nothing was sent.")
                         interrupted -> Unit
                         muted -> Text("Tap the microphone to start a new phrase.")
-                        voice.capturing && direct -> Text(if (vm.state.voice.voiceAutoSend)
+                        voice.capturing && direct && vm.localOnly -> Text(if (vm.state.voice.voiceAutoSend)
                             "Local replies stay here. Live searches go online when you finish speaking."
                             else "Auvia will answer aloud. Live lookups need approval.")
                         voice.capturing -> Text(when {
@@ -327,11 +345,15 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
                             vm.state.voice.voiceAutoSend -> "Asking " + vm.state.provider.label + " directly. Online voice and search may incur charges."
                             else -> "Review the message before it goes online."
                         })
-                        else -> Text("Microphone off", style = MaterialTheme.typography.labelMedium)
+                        else -> Text(if (voice.monitoringInterrupt) "Listening for interruption on headset" else "Microphone off",
+                            style = MaterialTheme.typography.labelMedium)
                     }
                     if (!interrupted && ((voice.capturing && direct) || turn != null)) {
-                        VoiceOption("Hands-free", "Listen again after each spoken local reply until you stop.", handsFree) {
+                        VoiceOption("Hands-free", if (vm.localOnly)
+                            "Listen again after replies. On a headset, sustained sound can interrupt playback."
+                            else "Listen again and auto-send to this model. Charges may apply. On a headset, sustained sound can interrupt playback.", handsFree) {
                             handsFree = it
+                            if (!it) voice.setHandsFreeInterrupt(false)
                         }
                     }
                 }
@@ -343,6 +365,7 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
                             if (muted) listen() else {
                                 muted = true
                                 handsFree = false
+                                voice.setHandsFreeInterrupt(false)
                                 voice.stop()
                             }
                         }, enabled = !voice.ending) {
@@ -371,7 +394,7 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
                             interrupted && turn == null -> Button(onClick = { handsFree = false; listen() }) { Text("Try again") }
                             playing && direct -> Button(onClick = {
                                 if (voice.sessionVisible && voice.running && !voice.capturing && reply === turn &&
-                                    localReady() && vm.draft.isBlank() && available()) listen()
+                                    authorized() && turn.current(vm.chat, destination()) && available()) listen()
                             }) { Text("Interrupt and talk") }
                         }
                     }

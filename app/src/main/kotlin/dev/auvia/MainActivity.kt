@@ -434,7 +434,7 @@ private fun Chat(vm: AuviaModel, list: LazyListState, search: Boolean, setSearch
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (turns.isEmpty() && !vm.busy && vm.partial.isBlank()) {
-                    Welcome(vm, go)
+                    Welcome(vm)
                 } else {
                     ConversationFeed(vm, list, search, setSearch) { top() }
                 }

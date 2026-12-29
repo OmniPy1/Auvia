@@ -42,6 +42,66 @@ class ChatHomeTest {
         ui.onNodeWithText("Photos").assertExists()
         ui.onNodeWithText("Camera").assertExists()
         ui.onNodeWithText("Any file").assertExists()
-        ui.onNodeWithText("Scan PDF page").assertExists()
+        ui.onNodeWithText("Scan PDF page").performScrollTo().assertIsDisplayed()
     }
+
+    @Test fun weatherDraftHasFullWidthFieldAndOnlyRelevantDetails() {
+        val vm = ui.runOnIdle { androidx.lifecycle.ViewModelProvider(ui.activity)[AuviaModel::class.java] }
+        ui.waitUntil(15000) { vm.loaded }
+        val original = ui.runOnIdle { vm.state }
+        try {
+            ui.runOnIdle {
+                vm.finishIntro()
+                vm.open()
+                vm.useDevice("")
+                vm.update(vm.state.copy(useSummary = true))
+                vm.draft = "What's the weather?"
+            }
+            val field = ui.onNodeWithContentDescription("Message Auvia").fetchSemanticsNode().boundsInRoot
+            val add = ui.onNodeWithContentDescription("Add or use a tool").fetchSemanticsNode().boundsInRoot
+            val send = ui.onNodeWithContentDescription("Review request").fetchSemanticsNode().boundsInRoot
+            val details = ui.onNodeWithTag("composer-request-details").fetchSemanticsNode().boundsInRoot
+            check(field.bottom <= minOf(add.top, send.top))
+            check(field.width >= details.width * .9f)
+            check(add.right <= send.left && send.bottom <= details.top)
+            ui.onNodeWithText("Try this draft with agents").assertDoesNotExist()
+            ui.onNodeWithText("Open-Meteo").assertExists()
+            ui.onNodeWithTag("composer-request-details").performClick()
+            ui.onNodeWithText("Only a forecast request is sent, after you confirm the place. Chat and keys stay here.").assertExists()
+            ui.onNodeWithText("Personal memory on").assertDoesNotExist()
+            ui.onNodeWithTag("composer-request-details").performClick()
+            ui.onNodeWithContentDescription("Review request").performClick()
+            ui.onNodeWithText("Use approximate location").assertExists()
+            ui.onNodeWithText("Cancel").performClick()
+            ui.runOnIdle { check(vm.draft == "What's the weather?") }
+        } finally {
+            ui.runOnIdle { vm.open(); vm.update(original) }
+        }
+    }
+
+    @Test fun attachmentSheetActionsAreSeparatedAndPreserveDraft() {
+        val vm = ui.runOnIdle { androidx.lifecycle.ViewModelProvider(ui.activity)[AuviaModel::class.java] }
+        ui.waitUntil(15000) { vm.loaded }
+        ui.runOnIdle { vm.finishIntro(); vm.open(privateChat = true); vm.draft = "Keep my draft" }
+        ui.onNodeWithContentDescription("Add or use a tool").performClick()
+        val tabs = ui.onNodeWithText("Files").assertIsSelected().fetchSemanticsNode().boundsInRoot
+        val photos = ui.onNodeWithText("Photos").assertHasClickAction().assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val camera = ui.onNodeWithText("Camera").assertHasClickAction().assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val text = ui.onNodeWithText("Text file").assertHasClickAction().assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        check(photos.right < camera.left && camera.right < text.left && photos.top >= tabs.bottom)
+        ui.onNodeWithText("Audio or video").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Scan PDF page").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Tools").assertIsDisplayed().performClick()
+        ui.onNodeWithText("Files").assertIsNotSelected()
+        ui.onNodeWithText("Photos").assertDoesNotExist()
+        ui.onNodeWithText("Tools").assertIsSelected()
+        ui.onNodeWithText("Connectors").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithContentDescription("Close attachments").assertIsDisplayed().performClick()
+        ui.waitUntil(5000) { ui.onAllNodesWithText("Add to chat").fetchSemanticsNodes().isEmpty() }
+        ui.runOnIdle {
+            check(vm.draft == "Keep my draft" && vm.pending == null && !vm.busy)
+            vm.open()
+        }
+    }
+
 }

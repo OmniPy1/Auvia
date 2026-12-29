@@ -11,7 +11,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.Icons
@@ -26,30 +25,17 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modifier, showName: Boolean = false) {
-    var open by remember { mutableStateOf(false) }
+internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modifier) {
+    var open by remember(vm.chat.id) { mutableStateOf(false) }
     val ready = !vm.busy && vm.loaded && !vm.listing && !vm.importing && !vm.pictureBusy
     val current = if (vm.localOnly) vm.localName else vm.model.ifBlank { vm.state.provider.label }
-    val displayName = showName || (if (vm.localOnly) vm.state.autoLocalModel || vm.state.weightId.isNotBlank() else vm.model.isNotBlank())
     val fill = MaterialTheme.colorScheme.onSurface.copy(alpha = .075f)
     Box(modifier) {
-        if (displayName) {
-            Row(Modifier.widthIn(min = 48.dp, max = 152.dp).heightIn(min = 48.dp)
-                .semantics { stateDescription = current; contentDescription = "Choose model" }
-                .softTap(enabled = ready) { open = true }, verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.background(fill, CircleShape).padding(horizontal = 10.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(current, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.labelMedium)
-                    Icon(Icons.Rounded.UnfoldMore, null, Modifier.size(16.dp))
-                }
-            }
-        } else Box(Modifier.size(48.dp).semantics { stateDescription = current }
+        Box(Modifier.size(48.dp).semantics { stateDescription = current }
             .softTap(enabled = ready) { open = true }, contentAlignment = Alignment.Center) {
             Box(Modifier.size(40.dp).background(fill, CircleShape), contentAlignment = Alignment.Center) {
                 Icon(if (vm.localOnly) Icons.Rounded.Layers else Icons.Rounded.CloudQueue,
@@ -60,7 +46,7 @@ internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modi
             SheetHeader({ open = false }, "Close model picker") {
                 Text("Choose a model")
             }
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState())) {
                 Text("On this phone", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 ModelChoice("Download or import", "Free offline models · No account or key", false, ready) {
                     open = false
@@ -105,14 +91,7 @@ internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modi
 
 @Composable
 internal fun ComposerMenu(expanded: Boolean, dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    val screen = androidx.compose.ui.platform.LocalConfiguration.current
-    val w = minOf(328.dp, (screen.screenWidthDp - 32).coerceAtLeast(1).dp)
-    DropdownMenu(expanded = expanded, onDismissRequest = dismiss,
-        modifier = Modifier.width(w).heightIn(max = (screen.screenHeightDp * .58f).dp),
-        shape = RoundedCornerShape(26.dp), containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        offset = androidx.compose.ui.unit.DpOffset(0.dp, 8.dp)) {
-        Column(Modifier.width(w), content = content)
-    }
+    if (expanded) AuviaSheet(dismiss, content = content)
 }
 
 @Composable
@@ -142,7 +121,7 @@ internal fun openingLine(greeting: String?, name: String): String =
         ?: "What’s on your mind?"
 
 @Composable
-internal fun Welcome(vm: AuviaModel, go: (Place) -> Unit) {
+internal fun Welcome(vm: AuviaModel) {
     val colors = MaterialTheme.colorScheme
     val greeting = openingLine(vm.state.persona?.greeting, vm.profile.name)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 14.dp),
@@ -175,8 +154,8 @@ internal fun Welcome(vm: AuviaModel, go: (Place) -> Unit) {
             translationY = (1f - t) * 8.dp.toPx()
         }, fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif,
             style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(28.dp))
         if (vm.draft.isBlank()) {
+            Spacer(Modifier.height(28.dp))
             var ideas by rememberSaveable(vm.chat.id) { mutableStateOf(false) }
             BackHandler(ideas) { ideas = false }
             Row(Modifier.heightIn(min = 48.dp)
@@ -212,8 +191,6 @@ internal fun Welcome(vm: AuviaModel, go: (Place) -> Unit) {
                     }
                 }
             }
-        } else if (!vm.temporary) {
-            TextButton(onClick = { go(Place.AGENTS) }) { Text("Try this draft with agents") }
         }
     }
 }

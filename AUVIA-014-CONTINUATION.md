@@ -23,7 +23,7 @@ lock, screenshot protection and Quick Settings tile.
 - Private CI adds source archive (tracked source only) alongside candidate APK.
 - Production signing unchanged; no migration of candidate data to production.
 
-## 0.14.1 tranche (verification pending)
+## 0.14.1 tranche (264 tests passed, run 52573572852)
 - Strict offline policy applies to app-owned HTTP clients, cancels in-flight HTTP,
   blocks network handoffs and model downloads. Android and third-party services
   are not fully controlled.
@@ -34,6 +34,24 @@ lock, screenshot protection and Quick Settings tile.
 - Pronunciation dictionary, additional four voice visual modes and opt-in saved-city
   scheduled weather refresh.
 - Candidate dev.auvia.candidate141 stays separate; release version code 38.
+
+## 0.14.2 tranche (verification pending)
+- Owner screenshots: composer and Add to chat layout; remove individual black tile
+  backgrounds and provide a usable draft width.
+- Native selected-provider search for recognized live questions, explicit city
+  review when needed, and source-required answers. OpenAI, xAI, Anthropic and
+  Perplexity existing search protocols; no silent provider fallback. No fresh
+  general data when offline. Direct lookup fallback retained.
+- Opt-in continuous online voice for same model/destination, headset sound
+  interruption with hardware-dependent capture and AEC.
+- Scoped Google read-only metadata search for Drive, Gmail and Calendar; remote
+  MCP discoverable in connector catalog. OAuth account registration required.
+- Structured locally rendered extended forecast, with a show-all control; original
+  facts, source details and speech retained.
+- Private candidate dev.auvia.candidate142 (version code 39). Production key is
+  still unavailable; original certificate SHA-256
+  e212ef41651155964653dbf5dcdc3b816a821a23e6dd03eec1de20958f951eaf.
+  Existing app must not be uninstalled or resigned.
 
 ## Verification
 Run Android CI with lint, JVM and emulator tests, native build, signature and

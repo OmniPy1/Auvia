@@ -5,7 +5,7 @@ internal enum class TurnPath { CLOCK, PHONE, REMINDER, IMAGE, MEMORY, WEATHER, N
 internal data class PathPreview(val path: TurnPath, val title: String, val detail: String)
 
 /** Matches the send path in AuviaModel.prepare. It does not score models or invent a price. */
-internal fun previewPath(question: String, localOnly: Boolean, provider: Route): PathPreview {
+internal fun previewPath(question: String, localOnly: Boolean, provider: Route, nativeSearch: Boolean = false): PathPreview {
     if (question.isNotBlank() && question.length <= 512 && clockAnswer(question) != null) {
         return PathPreview(TurnPath.CLOCK, "Device clock", "Stays on this phone. No model and no network.")
     }
@@ -22,7 +22,21 @@ internal fun previewPath(question: String, localOnly: Boolean, provider: Route):
         return PathPreview(TurnPath.MEMORY, "Memory", "Nothing is saved until you confirm. It stays on this phone.")
     }
     val asked = if (question.length <= 512) toolInput(question) else question
+    if (!localOnly && nativeSearch && provider.canSearch && question.length in 1..512 &&
+        (weatherQuery(question) ?: weatherQuery(asked))?.city?.isBlank() != true &&
+        nativeSearchQuestion(question, weatherQuery(question) ?: weatherQuery(asked),
+            nearbyKind(question), scoreQuery(question) ?: scoreQuery(asked)) &&
+        ((weatherQuery(question) ?: weatherQuery(asked)) != null || wikiTopic(question) != null ||
+            wikiTopic(asked) != null || newsBrief(question) || newsBrief(asked) ||
+            hoursPlace(question) != null || hoursPlace(asked) != null ||
+            scoreQuery(question) != null || scoreQuery(asked) != null || isWebLookup(question))) {
+        return PathPreview(TurnPath.WEB, "AI web search",
+            "Uses ${provider.label} search after your approval. Only this question is sent; charges may apply.")
+    }
     if (question.isNotBlank() && question.length <= 512 && (weatherQuery(question) ?: weatherQuery(asked)) != null) {
+        if (!localOnly && nativeSearch && provider.canSearch)
+            return PathPreview(TurnPath.WEATHER, "Live weather",
+                "Choose AI search with a city, or a direct forecast. Review the destination before sending.")
         return PathPreview(TurnPath.WEATHER, "Open-Meteo",
             "Only a forecast request is sent, after you confirm the place. Chat and keys stay here.")
     }

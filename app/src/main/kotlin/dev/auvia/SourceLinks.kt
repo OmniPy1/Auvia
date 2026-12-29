@@ -44,7 +44,7 @@ internal fun AnswerWithSources(turn: Turn?, partial: String = "") {
                 Text(weather.title, style = MaterialTheme.typography.titleLarge)
                 if (weather.dateLabel.isNotEmpty()) Text(weather.dateLabel,
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                ResponseText(weather.body)
+                ForecastContent(weather)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { show = true }) { Text("Forecast details") }
                 }

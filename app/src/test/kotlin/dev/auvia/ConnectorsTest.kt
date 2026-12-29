@@ -7,6 +7,7 @@ class ConnectorsTest {
     @Test fun searchAndCategoryNarrowTheDirectory() {
         val rows = connectorCatalog()
         assertEquals(listOf("github"), filterConnectors(rows, "git", "Development").map { it.id })
+        assertEquals(listOf("mcp"), filterConnectors(rows, "MCP", "Tools").map { it.id })
         assertTrue(filterConnectors(rows, "gmail", "Live").isEmpty())
         assertEquals(listOf("weather", "wikipedia", "news", "hours", "clock"), filterConnectors(rows, "", "Live").map { it.id })
     }
@@ -17,6 +18,7 @@ class ConnectorsTest {
         assertEquals("Not connected", connectorStatus(rows.first { it.id == "github" }, " "))
         assertEquals("Not connected", connectorStatus(rows.first { it.id == "gmail" }, "octo"))
         assertEquals("Available", connectorStatus(rows.first { it.id == "weather" }, null))
+        assertEquals("Managed in Providers", connectorStatus(rows.first { it.id == "mcp" }, "octo"))
         assertEquals("Not connected", connectorStatus(rows.first { it.id == "drive" }, null, "a@b.co", emptySet()))
         assertEquals("Signed in as a@b.co", connectorStatus(rows.first { it.id == "drive" }, null, "a@b.co", setOf(DRIVE_SCOPE)))
         assertEquals("Not connected", connectorStatus(rows.first { it.id == "gmail" }, "octo", "a@b.co", setOf(DRIVE_SCOPE)))

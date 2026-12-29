@@ -66,6 +66,9 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         if (state.provider == Route.CUSTOM) it.removeSuffix("/v1") else it
     }
     internal val webReady get() = state.provider == Route.WEBUI && sessionKey.isNotBlank() && keyHost == serverHost
+    internal val nativeSearchReady get() = !localOnly && !networkPolicy.offline && state.provider.canSearch &&
+        hasKey && !keyBusy && !state.freeOnly && model.isNotBlank() &&
+        Request(state.provider, serverHost, model.trim(), "Search").let { it.authorized(false, it) }
     internal val canAttach get() = !localOnly && webReady && !temporary
     internal fun bindWebKey(key: String) {
         if (busy || listing || state.provider != Route.WEBUI) return
@@ -622,6 +625,66 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         prepare(item.spoken, skipLookup = true)
     }
 
+    internal fun searchWithModel(item: Lookup, city: String = "") {
+        val req = item.nativeApproval ?: return
+        if (!currentLookup(item) || !nativeSearchReady || req != Request(state.provider, serverHost, model.trim(), draft)) {
+            notice = "Search destination changed. Review the question again."
+            return
+        }
+        val query = item.weather
+        val prompt = if (query != null && query.city.isBlank()) {
+            if (!validCity(city.trim())) { notice = "Enter a city or ZIP code first."; return }
+            val span = if (query.days > 1) "for the next ${query.days} days" else if (query.day == 1) "tomorrow" else "today"
+            "What's the weather in ${city.trim()} $span?"
+        } else req.prompt
+        dismiss()
+        stopVoice()
+        runNativeSearch(req, item.spoken, automatic = false, searchPrompt = prompt)
+    }
+
+    private fun runNativeSearch(req: Request, spoken: Boolean, automatic: Boolean, searchPrompt: String = req.prompt) {
+        fun authorized() = nativeSearchReady && foreground && attachment == null &&
+            req == Request(state.provider, serverHost, model.trim(), draft) &&
+            (!automatic || (!temporary && canAutoSendVoice(state.voice.voiceAutoSend, draft)))
+        if (busy || !authorized()) return
+        val starting = chat
+        val id = ++epoch
+        busy = true
+        partial = ""
+        notice = ""
+        liveAsk = draft
+        liveLabel = req.route.label
+        work = viewModelScope.launch {
+            try {
+                val token = requireNotNull(providerKeys.read(req.route, req.origin))
+                ensureActive()
+                check(authorized() && id == epoch && starting.id == chat.id)
+                val count = (approvedSends + 1).coerceAtMost(1_000_000)
+                approvedSends = count
+                runCatching { ledger.writeSends(count) }
+                ensureActive()
+                check(authorized() && id == epoch && starting.id == chat.id)
+                val result = engines.voiceSearch(req.copy(prompt = searchPrompt), token)
+                ensureActive()
+                if (id != epoch || chat.id != starting.id || draft != starting.draft) return@launch
+                pacedReply(state.appearance.reduceMotion, { if (epoch == id) partial = it }) {
+                    sourceFreeAnswer(result.text)
+                }
+                ensureActive()
+                if (id == epoch && chat.id == starting.id && draft == starting.draft) {
+                    replace(starting.copy(turns = starting.turns + Turn(starting.draft, result.text, result.source), draft = ""))
+                    record("Selected AI web search")
+                    if (foreground && !temporary && (spoken || state.voice.readReplies) && !voice.running) read(result.text)
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                if (id == epoch) notice = "This model could not return a sourced web answer. Try another search-capable model or use the other lookup options. Your draft is kept."
+            } finally {
+                if (id == epoch) { busy = false; liveAsk = ""; partial = "" }
+            }
+        }
+    }
+
     internal fun getForecast(item: Lookup, place: WeatherPlace) {
         if (!currentLookup(item)) return
         val query = item.weather ?: return
@@ -791,6 +854,10 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         val route = state.provider
         val host = serverHost
         val chosen = model.trim()
+        if (query.general && !nativeSearchQuestion(query.text, null, null, null) && !localOnly && route.canSearch) {
+            lookup = Lookup(chat.id, draft, spoken, null)
+            return
+        }
         if (query.general && !localOnly && route.canSearch && (!hasKey || keyBusy || chosen.isEmpty() || state.freeOnly)) {
             notice = if (state.freeOnly) "Paid search is blocked in Online models. Your question is still here."
                 else "Choose a model and save its API key in Online models before searching."
@@ -968,6 +1035,19 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                 if (networkPolicy.offline) { notice = OFFLINE_NOTICE; return }
                 dismiss()
                 stopVoice()
+                val directQuestion = nativeSearchQuestion(draft, weather, area, score) &&
+                    (weather == null || weatherQuery(draft) != null || weatherQuery(asked) != null)
+                val needsCity = weather?.city?.isBlank() == true && area == null
+                val native = if (nativeSearchReady && (directQuestion || needsCity))
+                    Request(state.provider, serverHost, model.trim(), draft) else null
+                if (automatic && native != null && directQuestion) {
+                    runNativeSearch(native, true, automatic = true)
+                    return
+                }
+                if (automatic && native != null && needsCity) {
+                    lookup = Lookup(chat.id, draft, true, weather, score, area, native)
+                    return
+                }
                 if (automatic) {
                     val voiceQuery = VoiceQuery(draft, weather, score, wiki, news, hours, area)
                     if (voiceQuery.needsDetail(voiceQuery.localPosition && hasNearbyPermission(getApplication()))) {
@@ -977,7 +1057,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                     } else startLookup(voiceQuery)
                     return
                 }
-                lookup = Lookup(chat.id, draft, spokenTurn, weather, score, area)
+                lookup = Lookup(chat.id, draft, spokenTurn, weather, score, area, native)
                 return
             }
         }

@@ -5,6 +5,7 @@ import android.app.Application
 import android.content.*
 import android.content.pm.PackageManager
 import android.media.*
+import android.media.audiofx.AcousticEchoCanceler
 import android.os.*
 import android.speech.*
 import android.speech.tts.TextToSpeech
@@ -106,6 +107,19 @@ class VoiceController(private val app: Application) {
     internal var cutIn by mutableStateOf(false)
         private set
     private var barge: Job? = null
+    private var bargeToken = 0L
+    private val retiringBarge = mutableSetOf<Job>()
+    private var allowBarge = false
+    internal var monitoringInterrupt by mutableStateOf(false)
+        private set
+
+    /** Only an explicitly selected foreground hands-free session may monitor playback. */
+    internal fun setHandsFreeInterrupt(enabled: Boolean) {
+        if (enabled == allowBarge) return
+        allowBarge = enabled
+        if (!enabled) stopBarge()
+        else if (sessionVisible && speaking && !paused) player?.let { armBarge(generation, it) }
+    }
     private var routed = false
     internal var level by mutableFloatStateOf(0f)
         private set
@@ -137,6 +151,8 @@ class VoiceController(private val app: Application) {
 
     fun stop() {
         generation++
+        cutIn = false
+        allowBarge = false
         previewing = false
         playbackCompleted = false
         caption = ""
@@ -240,6 +256,7 @@ class VoiceController(private val app: Application) {
             paused = !paused
             speaking = !paused
             status = if (paused) "Paused" else "Speaking"
+            if (paused) stopBarge() else if (sessionVisible && allowBarge) armBarge(generation, track)
             timeout(if (paused) 300000 else 120000)
         } catch (_: Exception) {
             fail("Playback interrupted.")
@@ -503,65 +520,105 @@ class VoiceController(private val app: Application) {
                 available != null && audio.setCommunicationDevice(available)
             }.getOrDefault(false)
         }
-        if (sessionVisible) armBarge(session)
+        if (sessionVisible && allowBarge) armBarge(session, track)
         val active = runCatching { track.routedDevice }.getOrNull()
         return if (device != null && active?.id == device.id) "Speaking on headset" else "Speaking"
     }
 
-    private fun clearRoute() {
-        barge?.cancel()
+    private fun stopBarge() {
+        bargeToken++
+        barge?.let {
+            it.cancel()
+            retiringBarge.add(it)
+        }
         barge = null
+        retiringBarge.removeAll { it.isCompleted }
+        monitoringInterrupt = false
+    }
+
+    private fun clearRoute() {
+        stopBarge()
         if (routed && Build.VERSION.SDK_INT >= 31) runCatching { audio.clearCommunicationDevice() }
         routed = false
     }
 
-    // A loud, sustained voice cuts playback. The threshold stays high so speaker echo does not.
-    private fun armBarge(session: Long) {
-        barge?.cancel()
-        if (app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
-        barge = scope.launch(Dispatchers.IO) {
-            delay(600)
-            val rate = 16000
-            if (app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return@launch
-            val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-            if (min <= 0) return@launch
-            val recorder = try {
-                AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, rate, AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT, maxOf(min * 2, 3200))
-            } catch (_: Exception) { return@launch }
-            if (recorder.state != AudioRecord.STATE_INITIALIZED) {
-                recorder.release()
-                return@launch
-            }
-            val buffer = ShortArray(1600)
-            try {
-                recorder.startRecording()
-                var hot = 0
-                while (isActive && session == generation) {
-                    val count = recorder.read(buffer, 0, buffer.size)
-                    if (count <= 0 || paused || !speaking) { hot = 0; delay(40); continue }
-                    var sum = 0.0
-                    for (index in 0 until count) {
-                        val sample = buffer[index] / 32768.0
-                        sum += sample * sample
-                    }
-                    val rms = kotlin.math.sqrt(sum / count)
-                    hot = if (rms > 0.35) hot + 1 else 0
-                    if (hot >= 5) {
-                        scope.launch(Dispatchers.Main.immediate) {
-                            if (session == generation && speaking) {
-                                cutIn = true
-                                stop()
+    private fun headsetRoute(track: AudioTrack): Boolean = runCatching {
+        val type = track.routedDevice?.type ?: return@runCatching false
+        type == AudioDeviceInfo.TYPE_WIRED_HEADSET || type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+            type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+            type == AudioDeviceInfo.TYPE_USB_HEADSET || (Build.VERSION.SDK_INT >= 31 && type == AudioDeviceInfo.TYPE_BLE_HEADSET)
+    }.getOrDefault(false)
+
+    // Avoid speaker echo causing an unintended question. Only monitor when output is
+    // actually routed to a headset, never merely because one is connected.
+    private fun armBarge(session: Long, track: AudioTrack) {
+        stopBarge()
+        if (!allowBarge || !sessionVisible || app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
+        val token = bargeToken
+        fun active() = token == bargeToken && session == generation && sessionVisible &&
+            allowBarge && speaking && !paused && player === track
+        val prior = retiringBarge.toList()
+        barge = scope.launch {
+            prior.joinAll()
+            delay(650)
+            if (!active() || !headsetRoute(track)) return@launch
+            monitoringInterrupt = true
+            val triggered = try {
+                withContext(Dispatchers.IO) {
+                    withTimeoutOrNull(120_000L) {
+                        if (app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return@withTimeoutOrNull false
+                        val rate = 16000
+                        val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+                        if (min <= 0) return@withTimeoutOrNull false
+                        val recorder = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, rate, AudioFormat.CHANNEL_IN_MONO,
+                            AudioFormat.ENCODING_PCM_16BIT, maxOf(min * 2, 3200))
+                        var echo: AcousticEchoCanceler? = null
+                        try {
+                            if (recorder.state != AudioRecord.STATE_INITIALIZED) return@withTimeoutOrNull false
+                            echo = runCatching {
+                                if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(recorder.audioSessionId)
+                                else null
+                            }.getOrNull()
+                            runCatching { echo?.setEnabled(true) }
+                            recorder.startRecording()
+                            val buffer = ShortArray(1600)
+                            val detector = BargeDetector()
+                            var count = 0
+                            while (isActive && headsetRoute(track)) {
+                                val read = recorder.read(buffer, count, buffer.size - count, AudioRecord.READ_NON_BLOCKING)
+                                if (read < 0) break
+                                count += read
+                                if (count == buffer.size) {
+                                    var sum = 0.0
+                                    for (sample in buffer) {
+                                        val fraction = sample / 32768.0
+                                        sum += fraction * fraction
+                                    }
+                                    if (detector.accept(kotlin.math.sqrt(sum / count))) return@withTimeoutOrNull true
+                                    count = 0
+                                }
+                                delay(20)
                             }
+                            false
+                        } finally {
+                            runCatching { recorder.stop() }
+                            runCatching { echo?.release() }
+                            recorder.release()
                         }
-                        return@launch
-                    }
+                    } == true
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Exception) {
-                return@launch
+                false // Manual interruption remains available.
             } finally {
-                runCatching { recorder.stop() }
-                recorder.release()
+                if (token == bargeToken) monitoringInterrupt = false
+            }
+            // Release the recorder before starting SpeechRecognizer to avoid a mic race.
+            if (triggered && active()) {
+                barge = null
+                stop()
+                cutIn = true
             }
         }
     }
@@ -657,6 +714,18 @@ class VoiceController(private val app: Application) {
         running = true
         status = "Opening microphone…"
         timeout(if (wakeOnly) 12000L else 45000L)
+        val prior = retiringBarge.toList()
+        if (prior.isNotEmpty()) {
+            // Manual interruption may cancel the monitor while it is still releasing AudioRecord.
+            // Wait for its finally block before giving Android's recognizer the microphone.
+            scope.launch {
+                prior.joinAll()
+                if (session == generation) startRecognition(session, prefs, wakeOnly, result)
+            }
+        } else startRecognition(session, prefs, wakeOnly, result)
+    }
+
+    private fun startRecognition(session: Long, prefs: VoicePrefs, wakeOnly: Boolean, result: (String) -> Unit) {
         try {
             // A brief wake check must not interrupt media as soon as chat opens.
             if (!wakeOnly) requestFocus(session)

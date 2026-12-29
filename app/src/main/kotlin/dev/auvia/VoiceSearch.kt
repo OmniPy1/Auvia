@@ -11,25 +11,34 @@ internal data class VoiceQuery(val text: String, val weather: WeatherQuery?, val
         (localPosition && !locationGranted) || (score != null && cleanScoreTeam(score.team) == null)
 }
 
+/** Native search must use the selected provider, never a substitute or implicit location. */
+internal fun nativeSearchQuestion(question: String, weather: WeatherQuery?, nearby: NearbyKind?, score: ScoreQuery?): Boolean =
+    question.length in 1..512 && nearby == null && weather?.city?.isBlank() != true &&
+        (score == null || cleanScoreTeam(score.team) != null) &&
+        !Regex("""(?i)\b(?:near me|around me|here|my location|my area|where i am|outside)\b""").containsMatchIn(question)
+
 internal data class VoiceResult(val text: String, val source: String)
 internal val Route.canSearch get() = this == Route.OPENAI || this == Route.XAI || this == Route.ANTHROPIC || this == Route.PERPLEXITY
+
+private const val conciseSearchInstruction = "Search the live web before answering. Answer naturally and concisely, put the direct answer first, retain essential facts and units, cite sources using the search tool, and do not guess unknown current information. Ask for a city if needed. Do not print raw metadata or duplicate sources in prose."
 
 internal fun webQueryBody(req: Request): String {
     require(req.route.canSearch && req.route.accepts(req.origin) && req.prompt.length in 1..512)
     val body = JSONObject().put("model",req.model)
     val search = JSONObject()
     if (req.route == Route.ANTHROPIC) {
-        body.put("max_tokens",1200).put("messages",JSONArray().put(
+        body.put("max_tokens",1200).put("system", conciseSearchInstruction).put("messages",JSONArray().put(
             JSONObject().put("role","user").put("content",req.prompt)))
         search.put("type","web_search_20250305").put("name","web_search").put("max_uses",1)
     } else if (req.route == Route.PERPLEXITY) {
         require(req.model.startsWith("perplexity/"))
         body.put("store", false).put("input", req.prompt)
             .put("max_output_tokens", 1200).put("max_steps", 3)
-            .put("instructions", "Search the web before answering. Use the sources returned by the tool.")
+            .put("instructions", conciseSearchInstruction)
         search.put("type", "web_search")
     } else {
         body.put("store",false).put("input",req.prompt).put("tool_choice","required")
+            .put("instructions", conciseSearchInstruction).put("max_output_tokens", 1200)
         search.put("type","web_search")
     }
     return body.put("tools", JSONArray().put(search)).toString()

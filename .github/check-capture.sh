@@ -3,9 +3,9 @@
 set -eu
 adb install -r Auvia-candidate.apk
 adb shell settings put global animator_duration_scale 1
-adb shell am start -W -n dev.auvia.candidate141/dev.auvia.MainActivity
+adb shell am start -W -n dev.auvia.candidate142/dev.auvia.MainActivity
 sleep 4
-adb shell dumpsys activity activities | grep -E '(ResumedActivity|topResumedActivity).*dev.auvia.candidate141'
+adb shell dumpsys activity activities | grep -E '(ResumedActivity|topResumedActivity).*dev.auvia.candidate142'
 mkdir -p capture-check
 # Exercise the 0.13 first-run flow and the two paths from the owner's recording.
 python3 - <<'PY'
@@ -51,6 +51,13 @@ shot("ideas")
 back()
 tap("Add or use a tool")
 shot("files")
+back()
+tap("Message Auvia")
+subprocess.run(["adb","shell","input","text","whats%sthe%sweather"],check=True)
+back()
+shot("draft")
+tap("Add or use a tool")
+shot("files-with-draft")
 back()
 tap("Choose model")
 shot("model-menu")

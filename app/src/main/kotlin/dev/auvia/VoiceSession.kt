@@ -10,20 +10,57 @@ internal data class VoiceTranscript private constructor(val finalText: String?, 
     }
 }
 
-/** Only the just-completed local turn can reopen an opted-in microphone. */
+/** Bind repeat listening to exactly the route and model that started the conversation. */
+internal data class VoiceDestination(
+    val route: Route,
+    val model: String,
+    val origin: String = "",
+    val autoLocal: Boolean = false
+) {
+    val isLocal get() = route == Route.DEVICE
+    fun authorized(localReady: Boolean, onlineReady: Boolean, autoSend: Boolean, offline: Boolean): Boolean =
+        if (isLocal) localReady else onlineReady && autoSend && !offline
+}
+
+/** Only the just-completed turn can reopen an opted-in microphone. */
 internal data class SpokenReply(
     val thread: String,
-    val weightId: String,
+    val destination: VoiceDestination,
     val question: String,
     val previousTurns: Int,
     val previousPlays: Int
 ) {
+    fun current(chat: Conversation, selected: VoiceDestination): Boolean =
+        chat.id == thread && chat.draft.isBlank() && destination == selected &&
+            chat.turns.size == previousTurns + 1 && chat.turns.lastOrNull()?.question == question
+
     fun canListenAgain(
-        chat: Conversation, selected: String, handsFree: Boolean, foreground: Boolean,
+        chat: Conversation, selected: VoiceDestination, handsFree: Boolean, foreground: Boolean,
         ready: Boolean, completed: Boolean, plays: Int
     ): Boolean = handsFree && foreground && ready && completed && plays == previousPlays + 1 &&
-        chat.id == thread && chat.draft.isBlank() && weightId == selected &&
-        chat.turns.size == previousTurns + 1 && chat.turns.lastOrNull()?.question == question
+        current(chat, selected)
+}
+
+/** Best-effort sound interruption for a confirmed headset output, not speech recognition.
+ * Initial room noise sets a conservative threshold. Isolated taps never trigger it. */
+internal class BargeDetector {
+    private var frames = 0
+    private var baseline = 0.0
+    private var hot = 0
+    fun accept(rms: Double): Boolean {
+        if (!rms.isFinite() || rms !in 0.0..1.0) { hot = 0; return false }
+        if (frames < 8) {
+            baseline += rms / 8
+            frames++
+            return false
+        }
+        val threshold = maxOf(0.10, baseline * 3.0 + 0.045)
+        if (rms < threshold) {
+            baseline = baseline * .97 + rms * .03
+            hot = 0
+        } else hot++
+        return hot >= 5
+    }
 }
 
 // Model readiness is irrelevant to phone-clock answers and the separate lookup review.

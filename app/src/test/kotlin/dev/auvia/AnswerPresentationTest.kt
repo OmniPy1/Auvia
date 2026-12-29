@@ -12,6 +12,8 @@ Open-Meteo · Model time Dec 28, 7:30 PM GMT-6"""
     @Test fun screenshotWeatherKeepsFactsButHidesTechnicalMetadata() {
         val record = requireNotNull(weatherPresentation(sample))
         assertEquals("Iowa City, Iowa · 31°F", record.title)
+        assertEquals(CurrentConditions("31", "Overcast", "6"), record.current)
+        assertEquals(ForecastSummary("Mon, Dec 28", "Overcast", "44", "25", 1), record.forecast.single())
         assertEquals(1, Regex("overcast", RegexOption.IGNORE_CASE).findAll(record.body).count())
         for (value in listOf("6 mph", "44°F", "25°F", "1%")) assertTrue(value, record.body.contains(value))
         assertFalse(record.body.contains("Model time"))
@@ -48,6 +50,9 @@ Mon, Dec 28 · Overcast · High 44°F, low 25°F · 1% precipitation
 Tue, Dec 29 · Clear · High 36°F, low 18°F
 Open-Meteo · Model time Dec 28, 7:30 PM GMT-6"""
         val presentation = requireNotNull(weatherPresentation(range))
+        assertEquals(2, presentation.forecast.size)
+        assertEquals(1, presentation.forecast[0].precipitation)
+        assertNull(presentation.forecast[1].precipitation)
         assertTrue(presentation.body.contains("Mon, Dec 28"))
         assertTrue(presentation.body.contains("18°F"))
         assertTrue(presentation.body.contains("unavailable"))

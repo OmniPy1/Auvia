@@ -26,7 +26,8 @@ internal data class Lookup(
     val spoken: Boolean,
     val weather: WeatherQuery?,
     val score: ScoreQuery? = null,
-    val nearby: NearbyKind? = null
+    val nearby: NearbyKind? = null,
+    val nativeApproval: Request? = null
 )
 
 private val webPattern = Regex("""(?i)^(?:(?:please |can you |could you )?(?:search (?:the web |online |for )?|look up |google |find (?:me )?(?:the )?latest )|.*\b(?:latest news|breaking news|today['’]?s (?:headlines|news|scores)|current score|live scores?|open now|near me|stock price|current news|game score|what time does .* close|where can i watch|who won .* (?:today|yesterday|last night))\b)""")
@@ -95,6 +96,7 @@ internal fun LookupSheet(vm: AuviaModel, item: Lookup) {
     var team by remember(item) { mutableStateOf(score?.team.orEmpty()) }
     var candidates by remember(item) { mutableStateOf(emptyList<WeatherPlace>()) }
     var error by remember(item) { mutableStateOf("") }
+    var alternate by remember(item) { mutableStateOf(item.nativeApproval == null) }
     var finding by remember(item) { mutableStateOf(false) }
     var locate by remember(item) { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -144,6 +146,19 @@ internal fun LookupSheet(vm: AuviaModel, item: Lookup) {
         },
         text = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (item.nativeApproval != null && vm.nativeSearchReady) {
+                    Text("Use ${item.nativeApproval.route.label} to search the web and answer directly in chat. This question and your API key go to the selected provider; no chat history or files are sent. Charges may apply.")
+                    Text(item.question)
+                    if (weather?.city?.isBlank() == true) {
+                        OutlinedTextField(city, { city = it.take(70); candidates = emptyList(); error = "" },
+                            Modifier.fillMaxWidth(), singleLine = true, enabled = !finding,
+                            shape = fieldShape(), label = { Text("City for AI search") })
+                    }
+                    Button(enabled = !finding && (weather?.city?.isBlank() != true || validCity(city.trim())),
+                        onClick = { vm.searchWithModel(item, city) }) { Text("Search with selected AI") }
+                    TextButton(onClick = { alternate = !alternate }) { Text(if (alternate) "Hide other lookup options" else "Other lookup options") }
+                }
+                if (item.nativeApproval == null || !vm.nativeSearchReady || alternate) {
                 if (kind != null) {
                     Text("Search for ${kind.label} near you. Overpass receives the category and approximate coordinates once to look up OpenStreetMap data. No chat or key is sent.")
                     Button(enabled = !finding, onClick = {
@@ -224,6 +239,7 @@ internal fun LookupSheet(vm: AuviaModel, item: Lookup) {
                     candidates.forEach { place ->
                         TextButton(enabled = !finding, onClick = { vm.getForecast(item, place) }) { Text(place.label) }
                     }
+                }
                 }
                 if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
             }
