@@ -215,13 +215,7 @@ internal fun coloredCode(source: String, primary: Color, secondary: Color): Anno
     }
 
 @Composable
-internal fun StreamingReply(text: String) {
-    val visible = remember(text) { streamingDisplay(text) }
-    if (visible.isBlank()) Text("…", style = readingStyle()) else ResponseText(visible)
-}
-
-@Composable
-fun ResponseText(text: String) {
+fun ResponseText(text: String, settled: Boolean = true) {
     val blocks = remember(text) { responseBlocks(text) }
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
@@ -229,7 +223,7 @@ fun ResponseText(text: String) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             for (block in blocks) {
                 when (block) {
-                    is ReplyBlock.Media -> ReplyMedia(block)
+                    is ReplyBlock.Media -> ReplyMedia(block, settled)
                     is ReplyBlock.Literal -> Text(block.source, style = readingStyle())
                     is ReplyBlock.Prose -> Text(
                         remember(block, colors.primary) { inlineText(cleanProse(block.text), colors.primary) },

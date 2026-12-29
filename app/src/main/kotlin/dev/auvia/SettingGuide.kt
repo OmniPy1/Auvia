@@ -12,27 +12,27 @@ internal data class SettingGuide(
 internal val settingCatalog = listOf(
     SettingGuide(
         "Weather forecast",
-        "Ask in chat. Confirm the city before a forecast is requested.",
+        "Include the city and state. Voice can search immediately when Ask by voice is on.",
         Place.CHAT, Section.WORK, "weather temperature rain widget open-meteo"
     ),
     SettingGuide(
         "Sports score",
-        "Ask for a current score. Confirm before the lookup leaves the phone.",
+        "Ask for a team’s latest score. Typed searches show a review first.",
         Place.CHAT, Section.WORK, "score game team sports"
     ),
     SettingGuide(
         "News headlines",
-        "A news question can read public headlines after you confirm.",
+        "Ask for today’s headlines. Spoken requests follow Ask by voice.",
         Place.CHAT, Section.WORK, "news headlines wikipedia"
     ),
     SettingGuide(
         "Opening hours",
-        "Ask about a place. Published hours are shown only after confirmation.",
+        "Name a place and city. Spoken requests follow Ask by voice.",
         Place.CHAT, Section.WORK, "hours open closed restaurant store"
     ),
     SettingGuide(
         "Web search",
-        "An explicit search opens in the browser after you review it.",
+        "Voice can search through supported models or your browser. Typed searches show a review first.",
         Place.CHAT, Section.WORK, "web search google lookup"
     ),
     SettingGuide(

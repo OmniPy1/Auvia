@@ -48,30 +48,38 @@ private val mediaClient by lazy {
         }.build()
 }
 
-private fun fetchMedia(item: ReplyBlock.Media, dest: File) {
+private suspend fun fetchMedia(item: ReplyBlock.Media, dest: File) = coroutineScope {
     require(mediaBlock("![](" + item.link + ")")?.video == item.video)
     val max = if (item.video) 40L * 1024 * 1024 else 8L * 1024 * 1024
     val request = okhttp3.Request.Builder().url(item.link).tag(AtomicBoolean::class.java,AtomicBoolean()).build()
-    mediaClient.newCall(request).execute().use { response ->
-        require(response.isSuccessful)
-        val body = requireNotNull(response.body)
-        val type = body.contentType()?.let { it.type + "/" + it.subtype }
-        require(if (item.video) type in listOf("video/mp4","video/webm")
-            else type in listOf("image/jpeg","image/png","image/webp"))
-        require(body.contentLength() <= max)
-        body.byteStream().use { input ->
-            dest.outputStream().use { output ->
-                val buffer = ByteArray(32768)
-                var count = 0L
-                while (true) {
-                    val n = input.read(buffer)
-                    if (n < 0) break
-                    count += n
-                    require(count <= max)
-                    output.write(buffer,0,n)
+    val call = mediaClient.newCall(request)
+    val task = async(Dispatchers.IO) {
+        call.execute().use { response ->
+            require(response.isSuccessful)
+            val body = requireNotNull(response.body)
+            val type = body.contentType()?.let { it.type + "/" + it.subtype }
+            require(if (item.video) type in listOf("video/mp4","video/webm")
+                else type in listOf("image/jpeg","image/png","image/webp"))
+            require(body.contentLength() <= max)
+            body.byteStream().use { input ->
+                dest.outputStream().use { output ->
+                    val buffer = ByteArray(32768)
+                    var count = 0L
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        count += n
+                        require(count <= max)
+                        output.write(buffer,0,n)
+                    }
                 }
             }
         }
+    }
+    try {
+        task.await()
+    } finally {
+        if (!task.isCompleted) call.cancel()
     }
 }
 
@@ -101,7 +109,7 @@ internal fun LocalPicture(file: File) {
 }
 
 @Composable
-internal fun ReplyMedia(item: ReplyBlock.Media): Unit = key(item.link) {
+internal fun ReplyMedia(item: ReplyBlock.Media, settled: Boolean): Unit = key(item.link) {
     val dir = LocalContext.current.cacheDir
     val ms = LocalStyle.current.transitionMs
     var review by remember { mutableStateOf(false) }
@@ -123,7 +131,7 @@ internal fun ReplyMedia(item: ReplyBlock.Media): Unit = key(item.link) {
         if (!active) return@LaunchedEffect
         val file = File(dir, "reply-" + java.util.UUID.randomUUID() + if (item.video) ".video" else ".img")
         try {
-            withContext(Dispatchers.IO) { fetchMedia(item, file) }
+            fetchMedia(item, file)
             if (item.video) {
                 video = file
                 awaitCancellation()
@@ -152,18 +160,33 @@ internal fun ReplyMedia(item: ReplyBlock.Media): Unit = key(item.link) {
                                     player = this
                                     setMediaController(MediaController(context).also { it.setAnchorView(this) })
                                     setOnPreparedListener { it.seekTo(1); prepared = true }
+                                    setOnCompletionListener { prepared = true }
                                     setOnErrorListener { _,_,_ -> failed = true; true }
                                     setVideoPath(requireNotNull(video).absolutePath)
                                 }
                             }, modifier = Modifier.fillMaxSize())
                             if (prepared) Button(onClick = { player?.start(); prepared = false }) { Text("Play video") }
                         }
-                        "loading" -> CircularProgressIndicator()
-                        "error" -> Text("Preview unavailable", Modifier.padding(12.dp))
+                        "loading" -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator()
+                            TextButton(onClick = { active = false }) { Text("Cancel") }
+                        }
+                        "error" -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("Preview unavailable", Modifier.padding(8.dp))
+                            TextButton(onClick = {
+                                player?.stopPlayback()
+                                player = null
+                                video = null
+                                prepared = false
+                                active = false
+                                failed = false
+                                review = true
+                            }) { Text("Review again") }
+                        }
                         else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(item.caption, maxLines = 2, modifier = Modifier.padding(horizontal = 12.dp))
                             Text(URI(item.link).host, style = MaterialTheme.typography.labelMedium)
-                            TextButton(onClick = { review = true }) { Text(if (item.video) "Review video" else "Review image") }
+                            TextButton(enabled = settled, onClick = { review = true }) { Text(if (item.video) "Review video" else "Review image") }
                         }
                     }
                 }

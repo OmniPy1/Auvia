@@ -220,9 +220,15 @@ internal fun restoreAlarms(context: Context, resetMorning: Boolean = false) {
 
 private fun arm(context: Context, at: Long, pending: PendingIntent) {
     val alarm = context.getSystemService(AlarmManager::class.java) ?: return
-    val exact = Build.VERSION.SDK_INT < 31 || alarm.canScheduleExactAlarms()
-    if (exact) alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
-    else alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
+    if (Build.VERSION.SDK_INT < 31 || alarm.canScheduleExactAlarms()) {
+        try {
+            alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
+            return
+        } catch (_: SecurityException) {
+            // The user can revoke exact alarms between checking and scheduling.
+        }
+    }
+    alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
 }
 
 private fun notify(context: Context, id: Int, title: String, text: String): Boolean {

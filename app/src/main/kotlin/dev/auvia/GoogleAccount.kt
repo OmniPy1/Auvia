@@ -104,12 +104,11 @@ internal fun calendarLines(raw: String): List<String> {
 }
 
 internal fun signingSha1(context: Context): String = runCatching {
-    val info = if (Build.VERSION.SDK_INT >= 28) {
-        context.packageManager.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()))
-    } else {
-        @Suppress("DEPRECATION")
-        context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
-    }
+    // The PackageInfoFlags overload only exists on API 33+. Keep the int overload for API 26–32.
+    val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES
+        else @Suppress("DEPRECATION") PackageManager.GET_SIGNATURES
+    @Suppress("DEPRECATION")
+    val info = context.packageManager.getPackageInfo(context.packageName, flags)
     val cert = if (Build.VERSION.SDK_INT >= 28) info.signingInfo?.apkContentsSigners?.firstOrNull()
     else {
         @Suppress("DEPRECATION")

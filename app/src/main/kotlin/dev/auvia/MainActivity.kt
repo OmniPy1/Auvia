@@ -104,6 +104,11 @@ private fun WorkspaceScreen(vm: AuviaModel, requested: Place?, action: String, c
     var page by rememberSaveable { mutableStateOf(Place.CHAT) }
     var initialized by rememberSaveable { mutableStateOf(false) }
     var library by rememberSaveable { mutableStateOf(false) }
+    if (vm.loaded && !vm.introduced) {
+        // Keep Home out of the accessibility tree and defer incoming intents until setup finishes.
+        AuviaTheme(state) { FirstRun(vm) }
+        return
+    }
     LaunchedEffect(vm.loaded, requested, action, chatId, bubbleDraft) {
         if (!vm.loaded) return@LaunchedEffect
         if (requested == null && action.isBlank() && chatId.isBlank()) {
@@ -358,7 +363,6 @@ private fun WorkspaceScreen(vm: AuviaModel, requested: Place?, action: String, c
                     }, confirmButton = { Button(onClick = vm::confirm) { Text(if (request.attachmentId != null) "Upload file only" else "Send once") } },
                     dismissButton = { TextButton(onClick = vm::dismiss) { Text("Cancel") } })
             }
-            if (vm.loaded && !vm.introduced) FirstRun(vm)
         }
     }
 }
@@ -436,21 +440,8 @@ private fun ConversationFeed(vm: AuviaModel, list: LazyListState, search: Boolea
     LazyColumn(state = list, reverseLayout = true, modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(vm.state.dock.gap.dp, Alignment.Bottom),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
-        item(key = "stream") {
-            val landed = !vm.busy && vm.liveAsk.isBlank() && vm.partial.isBlank()
-            val asking = vm.liveAsk.isNotBlank() && !landed
-            if (vm.benchmark.running) Text(vm.benchmark.status)
-            else if (vm.teamBusy) Text(vm.teamStatus)
-            else if (asking || (vm.partial.isNotBlank() && !landed)) Column(
-                Modifier.fillMaxWidth().animateContentSize(replyMotion()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                if (vm.liveAsk.isNotBlank()) UserLine(vm.liveAsk)
-                Text(if (vm.localOnly) vm.localName else vm.state.provider.label,
-                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                if (vm.partial.isBlank()) ReplyDots() else StreamingReply(vm.partial)
-            }
-        }
+        if (vm.benchmark.running) item(key = "benchmark") { Text(vm.benchmark.status) }
+        else if (vm.teamBusy) item(key = "team") { Text(vm.teamStatus) }
         if (turns.isNotEmpty() && (search || vm.finding.isNotEmpty())) item(key = "search") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SearchPill(vm.finding, { vm.finding = it.take(150) }, "Search this chat", Modifier.weight(1f), autoFocus = true)
@@ -460,17 +451,25 @@ private fun ConversationFeed(vm: AuviaModel, list: LazyListState, search: Boolea
                 it.question.contains(vm.finding, true) || it.answer.contains(vm.finding, true)
             }.toString() + " matching turns", style = MaterialTheme.typography.labelMedium)
         }
-        itemsIndexed(turns.asReversed(), key = { index, _ -> chat.id + ":" + (turns.lastIndex - index) }) { position, turn ->
-            val index = turns.lastIndex - position
-            if (turn.question.contains(vm.finding, true) || turn.answer.contains(vm.finding, true)) {
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    UserLine(turn.question)
-                    Text(shortSource(turn.via), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                    AnswerWithSources(turn)
-                    Row {
-                        IconButton(onClick = { vm.read(turn.answer) }) { Icon(Icons.Rounded.VolumeUp, "Read aloud") }
-                        IconButton(onClick = { options = index }) { Icon(Icons.Rounded.MoreHoriz, "Response actions") }
+        // A live answer and its saved version keep one list key and one media composition.
+        val last = if (vm.liveAsk.isNotBlank()) turns.size else turns.lastIndex
+        items(count = last + 1, key = { position -> chat.id + ":" + (last - position) }) { position ->
+            val index = last - position
+            val turn = turns.getOrNull(index)
+            if (turn == null || turn.question.contains(vm.finding, true) || turn.answer.contains(vm.finding, true)) {
+                Column(Modifier.fillMaxWidth().animateContentSize(replyMotion()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    UserLine(turn?.question ?: vm.liveAsk)
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (turn == null) vm.liveLabel else shortSource(turn.via),
+                            modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (turn != null) {
+                            IconButton(onClick = { vm.read(turn.answer) }) { Icon(Icons.Rounded.VolumeUp, "Read aloud") }
+                            IconButton(onClick = { options = index }) { Icon(Icons.Rounded.MoreHoriz, "Response actions") }
+                        }
                     }
+                    AnswerWithSources(turn, if (turn == null) vm.partial else "")
                 }
             }
         }
@@ -493,7 +492,7 @@ private fun ColumnScope.UserLine(text: String) {
 }
 
 @Composable
-private fun ReplyDots() {
+internal fun ReplyDots() {
     val still = LocalStyle.current.reduceMotion
     val shift = rememberInfiniteTransition(label = "reply").animateFloat(
         0f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "dots"

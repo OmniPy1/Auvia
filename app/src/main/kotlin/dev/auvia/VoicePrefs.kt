@@ -45,7 +45,8 @@ data class VoicePrefs(
     val autoStop: Boolean = false,
     val liveTranscript: Boolean = true,
     val soundEffects: Boolean = false,
-    val voiceAutoSend: Boolean = true
+    val voiceAutoSend: Boolean = true,
+    val voiceBrowser: Boolean = true
 ) {
     init {
         require(speed in 50..200 && pitch in 70..130)
@@ -72,6 +73,7 @@ data class VoicePrefs(
 
         .put("longPauses", longPauses).put("autoStop", autoStop)
         .put("liveTranscript", liveTranscript).put("soundEffects", soundEffects).put("voiceAutoSend", voiceAutoSend)
+        .put("voiceBrowser", voiceBrowser)
         .put("byModel", JSONObject().also { map ->
             modelVoices.forEach { (key, v) ->
                 map.put(key, JSONObject().put("voice", v.id).put("speed", v.speed).put("pitch", v.pitch))
@@ -93,7 +95,8 @@ data class VoicePrefs(
             autoStop = json.opt("autoStop") == true,
             liveTranscript = json.optBoolean("liveTranscript", true),
             soundEffects = json.opt("soundEffects") == true,
-            voiceAutoSend = json.optBoolean("voiceAutoSend", true)
+            voiceAutoSend = json.optBoolean("voiceAutoSend", true),
+            voiceBrowser = json.optBoolean("voiceBrowser", true)
         )
     }
 }

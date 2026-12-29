@@ -130,13 +130,14 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
     val dock = vm.state.dock
     val ms = LocalStyle.current.transitionMs
     var typing by remember { mutableStateOf(false) }
-    val expandedLayout = typing || expanded || vm.draft.isNotBlank() || vm.attachment != null
+    val visibleDraft = if (vm.busy && vm.liveAsk == vm.draft) "" else vm.draft
+    val expandedLayout = typing || expanded || visibleDraft.isNotBlank() || vm.attachment != null
     Surface(Modifier.fillMaxWidth().animateContentSize(tween(ms)),
         color = colors.surfaceContainer,
         shape = if (dock.fieldRadius < 0) RoundedCornerShape(if (expandedLayout) 28.dp else 32.dp) else fieldShape(),
         border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = if (typing) .62f else .22f))) {
         Column(Modifier.padding(horizontal = 5.dp, vertical = 6.dp)) {
-            ComposerLayout(typing || expanded || vm.draft.length > 18 || '\n' in vm.draft) {
+            ComposerLayout(typing || expanded || visibleDraft.length > 18 || '\n' in visibleDraft) {
                 Box(Modifier.size(48.dp).softTap(enabled = canEdit) { focus.clearFocus(); menu = true },
                     contentAlignment = Alignment.Center) {
                     Box(Modifier.size(40.dp).background(colors.onSurface.copy(alpha = .075f), CircleShape),
@@ -146,14 +147,14 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
                     }
                 }
                 Box(propagateMinConstraints = true) {
-                    BasicTextField(value = vm.draft, onValueChange = { if (it.length <= 12000) vm.draft = it },
+                    BasicTextField(value = visibleDraft, onValueChange = { if (it.length <= 12000) vm.draft = it },
                         modifier = Modifier.padding(horizontal = 6.dp).heightIn(min = 48.dp)
                             .onFocusChanged { typing = it.isFocused }.semantics { contentDescription = "Message Auvia" },
                         readOnly = !canEdit, minLines = if (expanded) 4 else 1, maxLines = if (expanded) 12 else 4,
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
                         cursorBrush = SolidColor(colors.primary), decorationBox = { inner ->
                             Box(Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
-                                if (vm.draft.isEmpty()) Text("Ask Auvia", color = colors.onSurface.copy(alpha = .66f),
+                                if (visibleDraft.isEmpty()) Text("Ask Auvia", color = colors.onSurface.copy(alpha = .66f),
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 inner()
                             }

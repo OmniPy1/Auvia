@@ -225,6 +225,8 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     var listing by mutableStateOf(false)
         private set
     var partial by mutableStateOf("")
+    internal var liveLabel by mutableStateOf("")
+        private set
     internal var liveAsk by mutableStateOf("")
         private set
     var useHistory by mutableStateOf(true)
@@ -738,7 +740,16 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         val route = state.provider
         val host = serverHost
         val chosen = model.trim()
-        if (query.general && (localOnly || !route.canSearch || !hasKey || chosen.isEmpty() || state.freeOnly)) {
+        if (query.general && !localOnly && route.canSearch && (!hasKey || keyBusy || chosen.isEmpty() || state.freeOnly)) {
+            notice = if (state.freeOnly) "Paid search is blocked in Online models. Your question is still here."
+                else "Choose a model and save its API key in Online models before searching."
+            return
+        }
+        if (query.general && (localOnly || !route.canSearch)) {
+            if (!state.voice.voiceBrowser) {
+                notice = "This model has no built-in web search here. Browser search is off. Your question is still here."
+                return
+            }
             // Use the phone's browser only for an explicit search request. No key or history is shared.
             val url = android.net.Uri.parse("https://www.google.com/search").buildUpon()
                 .appendQueryParameter("q", query.text).build()
@@ -755,6 +766,13 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         partial = ""
         notice = ""
         liveAsk = start.draft
+        liveLabel = when {
+            query.weather != null -> "Open-Meteo"
+            query.topic != null || query.news -> "Wikipedia"
+            query.place != null -> "OpenStreetMap"
+            query.score != null -> "TheSportsDB"
+            else -> "Web search"
+        }
         busy = true
         work = viewModelScope.launch {
             try {
@@ -1009,9 +1027,14 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         busy = true
         notice = ""
         partial = ""
+        liveLabel = shortSource(label)
         liveAsk = starting.draft
         if (chat.id == starting.id && chat.draft == starting.draft) replace(starting.copy(draft = ""))
-        record(if (localOnly) "Device request" else "Approved HTTPS request")
+        record(when {
+            localOnly -> "Device request"
+            voiceOnly -> "Spoken question"
+            else -> "Approved HTTPS request"
+        })
         if (!localOnly) {
             val count = (approvedSends + 1).coerceAtMost(1_000_000)
             approvedSends = count

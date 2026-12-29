@@ -30,7 +30,7 @@ class ChatHomeTest {
         ui.onNodeWithContentDescription("Open profile").performClick()
         ui.onNodeWithText("Voice").performScrollTo().performClick()
         val toggle = ui.onNodeWithText("Live voice visual")
-        val demo = ui.onNodeWithText("Visual preview · silent")
+        val demo = ui.onNodeWithTag("voice-visual-preview")
         demo.assertExists()
         toggle.performScrollTo().performClick()
         demo.assertDoesNotExist()

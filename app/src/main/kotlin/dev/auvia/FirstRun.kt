@@ -127,7 +127,6 @@ internal fun FirstRun(vm: AuviaModel) {
     BackHandler {
         if (arriving) finish() else if (pager.currentPage > 0) go(pager.currentPage - 1)
     }
-    val settled = pager.currentPage + pager.currentPageOffsetFraction
     val ink = setupInk(style, vm.state.palette, colors.primary)
     val played = if (arriving) arrival.value else 0f
     val leave = easeInOut(((played - if (ms == 0) .68f else .86f) / if (ms == 0) .32f else .14f).coerceIn(0f, 1f))
@@ -140,17 +139,17 @@ internal fun FirstRun(vm: AuviaModel) {
         Modifier.fillMaxSize().graphicsLayer { alpha = if (arriving) 1f - leave else 1f }
             .background(colors.surface).testTag("first-run")
     ) {
-        SetupField(settled, ink.copy(alpha = .65f))
+        SetupField(pager, ink)
         Box(
             Modifier.fillMaxSize().safeDrawingPadding().graphicsLayer { alpha = chrome },
             contentAlignment = Alignment.TopCenter
         ) {
             Column(
-                Modifier.widthIn(max = 560.dp).fillMaxHeight().fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp)
+                Modifier.widthIn(max = 560.dp).fillMaxHeight().fillMaxWidth().padding(top = 8.dp)
             ) {
             HorizontalPager(
                 state = pager,
-                modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds(),
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 22.dp).clipToBounds(),
                 beyondViewportPageCount = 1,
                 userScrollEnabled = !arriving,
                 flingBehavior = PagerDefaults.flingBehavior(
@@ -182,7 +181,7 @@ internal fun FirstRun(vm: AuviaModel) {
             Button(
                 onClick = { if (last) arriving = true else go(pager.currentPage + 1) },
                 enabled = !arriving,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("setup-continue"),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp).heightIn(min = 52.dp).testTag("setup-continue"),
                 shape = RoundedCornerShape(style.corner.dp)
             ) {
                 AnimatedContent(
@@ -196,7 +195,6 @@ internal fun FirstRun(vm: AuviaModel) {
             }
             Spacer(Modifier.height(10.dp))
             SetupTabs(pager, vm.state.dock) { go(it) }
-            Spacer(Modifier.height(4.dp))
             }
         }
         if (arriving) {
@@ -215,7 +213,7 @@ internal fun FirstRun(vm: AuviaModel) {
 }
 
 @Composable
-private fun SetupField(settled: Float, ink: Color) {
+private fun SetupField(pager: PagerState, ink: Color) {
     val colors = MaterialTheme.colorScheme
     val style = LocalStyle.current
     val ms = style.transitionMs
@@ -227,8 +225,9 @@ private fun SetupField(settled: Float, ink: Color) {
         infiniteRepeatable(tween(cycle, easing = LinearEasing)),
         label = "Setup turn"
     )
-    val turn = if (still) 0f else spin
     Canvas(Modifier.fillMaxSize()) {
+        val turn = if (still) 0f else spin
+        val settled = pager.currentPage + pager.currentPageOffsetFraction
         val welcome = (1f - settled.coerceIn(0f, 1f)).coerceIn(0f, 1f)
         val breathe = if (still) 1f else .5f + .5f * sin(turn * (2.0 * PI).toFloat())
         val cy = size.height * (.014f + .036f * welcome)
@@ -257,7 +256,7 @@ private fun SetupField(settled: Float, ink: Color) {
             radius = radius * 1.05f,
             center = origin
         )
-        rays(origin, radius, if (still) -18f else turn * 26f, turn, breathe, ink, .55f + .25f * welcome)
+        rays(origin, radius, if (still) -18f else turn * 26f, turn, breathe, ink, .30f + .42f * welcome)
         val cover = .34f - .26f * welcome
         drawRect(
             Brush.verticalGradient(
@@ -538,7 +537,7 @@ private fun VoiceStep(vm: AuviaModel) {
         ToggleCard("Animated visual", "The visual moves while Auvia speaks. Turn this off for a quiet screen.", voice.showVisual) {
             edit(voice.copy(showVisual = it))
         }
-        ToggleCard("Ask by voice", "Send finished voice questions to the selected model or lookup service immediately. Online usage may cost money.", voice.voiceAutoSend) {
+        ToggleCard("Ask by voice", "Send finished questions to your model or a live lookup. Web searches may open Google in your browser. Charges may apply.", voice.voiceAutoSend) {
             edit(voice.copy(voiceAutoSend = it))
         }
         ToggleCard("Read replies aloud", "Regular answers can play through the selected voice.", voice.readReplies) {

@@ -445,11 +445,15 @@ class VoiceController(private val app: Application) {
     private fun armPlayback(track: AudioTrack, session: Long): String {
         val device = runCatching { speechOutput() }.getOrNull()
         val headset = device != null && runCatching { track.setPreferredDevice(device) }.getOrDefault(false)
-        if (headset && Build.VERSION.SDK_INT >= 31) {
-            routed = runCatching { audio.setCommunicationDevice(device) }.getOrDefault(false)
+        if (headset && device != null && sessionVisible && Build.VERSION.SDK_INT >= 31) {
+            routed = runCatching {
+                val available = audio.availableCommunicationDevices.firstOrNull { it.id == device.id }
+                available != null && audio.setCommunicationDevice(available)
+            }.getOrDefault(false)
         }
         if (sessionVisible) armBarge(session)
-        return if (headset) "Speaking on headset" else "Speaking"
+        val active = runCatching { track.routedDevice }.getOrNull()
+        return if (device != null && active?.id == device.id) "Speaking on headset" else "Speaking"
     }
 
     private fun clearRoute() {
@@ -466,6 +470,7 @@ class VoiceController(private val app: Application) {
         barge = scope.launch(Dispatchers.IO) {
             delay(600)
             val rate = 16000
+            if (app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return@launch
             val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
             if (min <= 0) return@launch
             val recorder = try {

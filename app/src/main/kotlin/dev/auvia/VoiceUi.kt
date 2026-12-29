@@ -3,7 +3,6 @@ package dev.auvia
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.Build
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -56,6 +55,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -156,15 +156,6 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
         if (voice.cutIn) {
             voice.consumeCut()
             if (voice.sessionVisible && handsFree) listen()
-        }
-    }
-    val headset = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= 31 &&
-            context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED &&
-            !context.getSharedPreferences("auvia.voice", android.content.Context.MODE_PRIVATE).getBoolean("askedBt", false)) {
-            context.getSharedPreferences("auvia.voice", android.content.Context.MODE_PRIVATE).edit().putBoolean("askedBt", true).apply()
-            headset.launch(Manifest.permission.BLUETOOTH_CONNECT)
         }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
@@ -295,11 +286,15 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
                         canRecover -> Text("These words may be incomplete. You can keep them in your draft for review. Nothing was sent.")
                         interrupted -> Unit
                         muted -> Text("Tap the microphone to start a new phrase.")
-                        voice.capturing && direct -> Text("Auvia will answer aloud. Live lookups need approval.")
+                        voice.capturing && direct -> Text(if (vm.state.voice.voiceAutoSend)
+                            "Local replies stay here. Live searches go online when you finish speaking."
+                            else "Auvia will answer aloud. Live lookups need approval.")
                         voice.capturing -> Text(when {
                             vm.draft.isNotBlank() || vm.temporary || vm.attachment != null ->
                                 "Speech will go into your draft for review."
-                            vm.localOnly -> "Time and lookups work here. Other requests go into your draft until a model is ready."
+                            vm.localOnly -> if (vm.state.voice.voiceAutoSend)
+                                "Live searches go online. Other questions stay in your draft until a model is ready."
+                                else "Time and lookups work here. Other questions stay in your draft until a model is ready."
                             vm.state.voice.voiceAutoSend -> "Asking " + vm.state.provider.label + " directly. Online voice and search may incur charges."
                             else -> "Review the message before it goes online."
                         })
@@ -333,7 +328,8 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
                     Box(Modifier.weight(1f, fill = false)) {
                         when {
                             voice.capturing -> Button(onClick = voice::finishCapture, enabled = voice.listening && !voice.ending) {
-                                Text(if (direct) "Finish and ask" else "Finish")
+                                Text(if (direct || (vm.state.voice.voiceAutoSend && vm.draft.isBlank() &&
+                                    vm.attachment == null && !vm.temporary)) "Finish and ask" else "Finish")
                             }
                             canRecover -> Button(onClick = {
                                 val draft = withTranscript(original, voice.unfinished)
@@ -481,8 +477,11 @@ fun VoiceControls(vm: AuviaModel) {
             if (tab == 0) {
                 Text("Voice mode", style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                VoiceOption("Ask by voice", "Send final speech only, without chat history. Search uses a live tool, a supported provider, or Google in your browser. Charges may apply. Turn off for review.",
+                VoiceOption("Ask by voice", "Send final speech to your model or a live lookup. Online requests omit chat history and may cost money. Turn off for review.",
                     prefs.voiceAutoSend) { apply(prefs.copy(voiceAutoSend = it)) }
+                if (prefs.voiceAutoSend) VoiceOption("Search in browser",
+                    "When your model has no built-in web search, open spoken web searches in Google. Turn off to keep them in your draft.",
+                    prefs.voiceBrowser) { apply(prefs.copy(voiceBrowser = it)) }
                 VoiceOption("Read replies aloud",
                     "Also speak typed replies while the app is open. Others may hear them.",
                     prefs.readReplies) { apply(prefs.copy(readReplies = it)) }
@@ -497,7 +496,7 @@ fun VoiceControls(vm: AuviaModel) {
                     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
                         Column(Modifier.fillMaxWidth().padding(12.dp)) {
                             Text(if (LocalStyle.current.reduceMotion) "Preview · reduced motion" else "Silent preview · keeps moving",
-                                style = MaterialTheme.typography.labelMedium)
+                                modifier = Modifier.testTag("voice-visual-preview"), style = MaterialTheme.typography.labelMedium)
                             VoiceGraphic(vm.effectiveVoice(), VoicePhase.PREVIEW)
                         }
                     }

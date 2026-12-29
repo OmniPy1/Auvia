@@ -15,14 +15,24 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun AnswerWithSources(turn: Turn) {
+internal fun AnswerWithSources(turn: Turn?, partial: String = "") {
     val context = LocalContext.current
-    val links = remember(turn) { turn.sourceLinks() }
+    val links = remember(turn) { turn?.sourceLinks().orEmpty() }
     var show by remember(turn) { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
-    val name = if (turn.via == "On this phone") imageFileName(turn.answer) else null
-    if (name == null) ResponseText(if (links.isEmpty()) turn.answer else turn.answer.substringBeforeLast(SOURCES))
-    else LocalPicture(java.io.File(context.filesDir, "pictures/" + name))
+    val name = if (turn != null && turn.via == "On this phone") imageFileName(turn.answer) else null
+    val display = remember(turn, partial) {
+        when {
+            turn == null -> streamingDisplay(partial)
+            links.isEmpty() -> turn.answer
+            else -> turn.answer.substringBeforeLast(SOURCES)
+        }
+    }
+    when {
+        name != null -> LocalPicture(java.io.File(context.filesDir, "pictures/" + name))
+        turn == null && display.isBlank() -> ReplyDots()
+        else -> ResponseText(display, settled = turn != null)
+    }
     if (links.isEmpty()) return
     Text(links.mapNotNull { runCatching { Uri.parse(it).host }.getOrNull() }.distinct().joinToString(" · "),
         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)

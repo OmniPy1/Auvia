@@ -18,11 +18,14 @@ def tap(label):
             continue
         root = ET.fromstring(dump[dump.index(b"<?xml"):dump.index(b"</hierarchy>")+12])
         for node in root.iter("node"):
-            if label in (node.get("text"),node.get("content-desc")):
+            if any(value == label or value.startswith(label + "\n") or value.startswith(label + ", ")
+                   for value in (node.get("text",""),node.get("content-desc",""))):
                 x,y,r,b=map(int,re.findall(r"\d+",node.get("bounds")))
+                if x >= r or y >= b: continue
                 subprocess.run(["adb","shell","input","tap",str((x+r)//2),str((y+b)//2)], check=True)
                 time.sleep(.8)
                 return
+    shot("unexpected-screen")
     raise RuntimeError("Could not find " + label)
 def shot(name):
     with open("capture-check/"+name+".png","wb") as f:

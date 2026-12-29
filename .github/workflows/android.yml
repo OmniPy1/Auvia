@@ -47,6 +47,12 @@ jobs:
           echo "AUVIA_TEST_STORE=$store" >> "$GITHUB_ENV"
       - name: Check JVM tests and compile instrumentation before building native binaries
         run: gradle --console=plain --continue :core:test :app:testReleaseUnitTest :app:compileReleaseAndroidTestKotlin
+      - name: Lint
+        run: |
+          if ! gradle --console=plain :app:lintRelease; then
+            find app/build/intermediates -name 'lint-results-release.txt' -exec grep -A2 -E ': Error:' {} +
+            exit 1
+          fi
       - name: Verify and assemble private release
         run: gradle --console=plain :app:assembleRelease :app:assembleReleaseAndroidTest :app:releaseInventory
       - name: Check signature, application ID and release flags
@@ -59,8 +65,6 @@ jobs:
           grep -q "package: name='dev.auvia.candidate12'" "$RUNNER_TEMP/manifest.txt"
           if grep -q application-debuggable "$RUNNER_TEMP/manifest.txt"; then exit 1; fi
           sha256sum Auvia-candidate.apk Auvia-candidate.cdx.json > SHA256SUMS
-      - name: Lint
-        run: gradle --no-daemon --console=plain :app:lintRelease
       - name: Allow runner access to its Android emulator
         run: |
           sudo chown "$(id -un)" /dev/kvm
