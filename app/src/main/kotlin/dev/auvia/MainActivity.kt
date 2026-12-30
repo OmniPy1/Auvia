@@ -132,7 +132,8 @@ class MainActivity : ComponentActivity() {
     }
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
-        setIntent(intent)
+        // Consume each incoming shortcut once. Keep the original launch intent so an
+        // external sender cannot replace the activity's identity or replay extras on recreation.
         readPlace(intent)
     }
     internal fun enforceOfflineMode() = vm.enforceOfflineMode()
