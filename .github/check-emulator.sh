@@ -30,9 +30,12 @@ adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.H
 for attempt in $(seq 1 20); do
     focus=$(adb shell dumpsys window | grep -E 'mCurrentFocus=' || true)
     if [[ "$focus" == *com.android.launcher3/* && "$focus" != *"Application Not Responding"* ]]; then
-        if timeout 15 adb shell uiautomator dump /sdcard/auvia-home.xml >/dev/null 2>&1; then
+        # A cold accessibility service can return success without writing a hierarchy.
+        # Never reuse a stale dump or abort the readiness loop on a missing file.
+        timeout 8 adb shell rm -f /sdcard/auvia-home.xml >/dev/null 2>&1 || true
+        if timeout 15 adb shell uiautomator dump /sdcard/auvia-home.xml >/dev/null 2>&1 &&
+           xml=$(timeout 8 adb shell cat /sdcard/auvia-home.xml 2>/dev/null); then
             # A real, accessible home screen must be present, not a system ANR popup.
-            xml=$(adb shell cat /sdcard/auvia-home.xml)
             if [[ "$xml" == *'package="com.android.launcher3"'* && "$xml" != *"isn't responding"* && "$xml" != *"not responding"* ]]; then
                 adb shell rm -f /sdcard/auvia-home.xml
                 echo "Emulator home ready: $focus"
