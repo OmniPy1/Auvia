@@ -14,7 +14,7 @@ class DirectProviderTest {
         val initial = ui.runOnIdle { vm.state }
         val before = vm.approvedSends
         fun ready() = ui.waitUntil(15000) { !vm.keyBusy }
-        check(ui.activity.packageName.endsWith(".candidate145") || ui.activity.packageName.endsWith(".debug"))
+        check(isDisposableTestPackage(ui.activity.packageName))
         try {
             ui.runOnIdle { vm.open(); vm.setLocal(false) }
             ready()

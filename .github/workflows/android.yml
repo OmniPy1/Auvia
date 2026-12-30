@@ -85,7 +85,7 @@ jobs:
           script: |
             mkdir -p capture-check
             bash .github/check-emulator.sh || { adb exec-out screencap -p > capture-check/emulator-not-ready.png; exit 1; }
-            gradle --no-daemon --console=plain :app:connectedReleaseAndroidTest || { adb logcat -d -t 500 | grep -E 'auvia|FATAL|AndroidRuntime|DEBUG|avc: denied|ANR|launcher3|Quickstep' | tail -100; adb shell dumpsys activity lastanr || true; bash .github/check-capture.sh; exit 1; }
+            gradle --no-daemon --console=plain :app:connectedReleaseAndroidTest || { adb logcat -d -t 500 | grep -E 'auvia|FATAL|AndroidRuntime|DEBUG|avc: denied|ANR|launcher3|Quickstep' | tail -100; adb shell dumpsys activity lastanr || true; adb exec-out screencap -p > capture-check/instrumentation-failure.png || true; exit 1; }
             bash .github/check-capture.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always() && hashFiles('capture-check/*.png') != ''

@@ -101,6 +101,7 @@ internal fun welcomeOpacity(p: Float): Float = easeOut((p - .09f) / .16f) *
 internal fun SetupHost(vm: AuviaModel, workspace: @Composable () -> Unit) {
     val view = LocalView.current
     var opening by rememberSaveable { mutableStateOf(false) }
+    var skipRequested by rememberSaveable { mutableStateOf(false) }
     val progress = remember { Animatable(if (opening && vm.introduced) .55f else 0f) }
     val target = remember { mutableStateOf<BackdropAnchor?>(null) }
     val source = remember { mutableStateOf<BackdropAnchor?>(null) }
@@ -111,8 +112,7 @@ internal fun SetupHost(vm: AuviaModel, workspace: @Composable () -> Unit) {
         0f, 1f, infiniteRepeatable(tween(cycle, easing = LinearEasing)), label = "Backdrop turn"
     ) else remember { mutableStateOf(0f) }
     fun skip() {
-        vm.finishIntro()
-        opening = false
+        if (vm.introduced) opening = false else skipRequested = true
     }
     LaunchedEffect(opening, vm.loaded) {
         if (!opening || !vm.loaded) return@LaunchedEffect
@@ -122,7 +122,15 @@ internal fun SetupHost(vm: AuviaModel, workspace: @Composable () -> Unit) {
                     HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.CONTEXT_CLICK)
             }
             progress.animateTo(.20f, tween(arrivalMs(ms) / 5, easing = LinearEasing))
-            vm.finishIntro()
+            if (!vm.finishIntroAndPersist()) {
+                progress.snapTo(0f)
+                opening = false
+                return@LaunchedEffect
+            }
+        }
+        if (skipRequested) {
+            opening = false
+            return@LaunchedEffect
         }
         // Start the reveal only after Home has had a chance to measure its final layout.
         withFrameNanos { }
@@ -139,7 +147,7 @@ internal fun SetupHost(vm: AuviaModel, workspace: @Composable () -> Unit) {
             AuviaTheme(vm.state) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface,
                     contentColor = MaterialTheme.colorScheme.onSurface) {
-                    FirstRun(vm, source) { opening = true }
+                    FirstRun(vm, source) { skipRequested = false; opening = true }
                 }
             }
         }
@@ -147,8 +155,13 @@ internal fun SetupHost(vm: AuviaModel, workspace: @Composable () -> Unit) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
                 val art = brandArtwork()
                 val highContrast = LocalStyle.current.highContrast
-                Canvas(Modifier.fillMaxSize()) {
-                    drawBrandArtwork(art, center, 28.dp.toPx(), size.width, turn.value, highContrast)
+                Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        drawBrandArtwork(art, center, 28.dp.toPx(), size.width, turn.value, highContrast)
+                    }
+                    if (vm.storage != "Opening workspace…") Text(vm.storage,
+                        Modifier.align(Alignment.BottomCenter).padding(24.dp),
+                        style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
                 }
             }
         }
@@ -219,6 +232,8 @@ private fun FirstRun(vm: AuviaModel, source: MutableState<BackdropAnchor?>, onOp
                 }
             }
             Spacer(Modifier.height(10.dp))
+            if (vm.notice.isNotBlank()) Text(vm.notice, Modifier.padding(horizontal = 22.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.bodySmall, color = colors.error)
             val last = pager.currentPage == pager.pageCount - 1
             val label = if (last) "Open Auvia" else "Continue"
             Button(

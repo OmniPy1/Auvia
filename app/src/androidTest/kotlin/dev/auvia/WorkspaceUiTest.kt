@@ -10,8 +10,17 @@ import org.junit.Test
 class WorkspaceUiTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
 
+    @Test fun candidateGuardProtectsOwnerAndFutureVersions() {
+        check(isPrivateCandidatePackage("dev.auvia.candidate147"))
+        check(isPrivateCandidatePackage("dev.auvia.candidate999"))
+        check(!isPrivateCandidatePackage("dev.auvia"))
+        check(!isDisposableTestPackage("dev.auvia"))
+        check(!isDisposableTestPackage("other.dev.auvia.candidate147"))
+        check(isDisposableTestPackage("dev.auvia.debug"))
+    }
+
     @Test fun projectsOpenFromWorkspace() {
-        if (ui.activity.packageName == "dev.auvia.candidate145") {
+        if (isPrivateCandidatePackage(ui.activity.packageName)) {
             assertEquals(0, ui.activity.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE)
         }
         ui.waitUntil(15000) { ui.onAllNodesWithTag("dock-STUDIO").fetchSemanticsNodes().isNotEmpty() }

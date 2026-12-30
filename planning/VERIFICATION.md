@@ -1,8 +1,8 @@
 # Verification record · 2026-12-29
 
-## 0.14.7 private Android candidate · pending
+## 0.14.7 private Android candidate · retest pending
 
-Owner approved Option B. New source includes a shared animated brand backdrop (terracotta `#D97D5D`, sage `#ADD0B7`), transparent adaptive icon background, exact launcher vector in Compose, a measured setup-to-Home handoff, static reduced-motion path, a palette/continuity instrumentation test and two frame-pair capture checks. The source build and tests have not yet been verified at the time of this entry. Existing candidate signing remains isolated; the durable original package signer and OnePlus 15/tablet acceptance remain open.
+Owner approved Option B. New source includes a shared animated brand backdrop (terracotta `#D97D5D`, sage `#ADD0B7`), transparent adaptive icon background, exact launcher vector in Compose, a measured setup-to-Home handoff, static reduced-motion path, a palette/continuity instrumentation test and two frame-pair capture checks. [First run 52675125017](https://github.com/OmniPy1/Auvia/actions/runs/52675125017): 14 core + 261 app JVM cases passed (275 total); lint, assembly, APK signature and package verification succeeded. Instrumentation executed 41 cases; 36 passed and 5 failed. Three expected a pre-onboarded workspace but the test runner only initialized candidate145, while two guards rejected the new candidate ID. The emulator also disconnected during concurrent screen recording at setup completion. The correction uses a strict version-independent disposable-candidate guard, refuses testing the owner package, preserves all test assertions, and captures the actual handoff as successive frames without starting the encoder. Setup completion now awaits durable ledger persistence before Home is shown; storage-opening or setup-save failure is visible rather than silently appearing complete. Full rerun pending; no verified APK was published. Existing candidate signing remains isolated; the durable original package signer and OnePlus 15/tablet acceptance remain open.
 
 ## 0.14.6 · Android verification incomplete
 

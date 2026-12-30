@@ -268,11 +268,26 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     internal var openedFromSetup by mutableStateOf(false)
     var approvedSends by mutableIntStateOf(0)
         private set
-    fun finishIntro() {
-        if (introduced) return
+    // Persist the completion before revealing Home. A killed process must not
+    // reopen setup after the user has already seen the completed destination.
+    internal suspend fun finishIntroAndPersist(): Boolean {
+        if (introduced) return true
+        try {
+            ledger.markIntroduced()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            notice = "Setup could not be saved. Keep Auvia open and try Open Auvia again."
+            return false
+        }
+        notice = ""
         openedFromSetup = true
         introduced = true
-        viewModelScope.launch { runCatching { ledger.markIntroduced() } }
+        return true
+    }
+
+    fun finishIntro() {
+        if (!introduced) viewModelScope.launch { finishIntroAndPersist() }
     }
 
     init {

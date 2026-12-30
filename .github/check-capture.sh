@@ -16,7 +16,7 @@ mkdir -p capture-check
 python3 - <<'PY'
 import os, re, subprocess, time, xml.etree.ElementTree as ET
 package = os.environ["AUVIA_CAPTURE_PACKAGE"]
-def tap(label):
+def tap(label, settle=.8):
     for attempt in range(3):
         subprocess.run(["adb","shell","rm","-f","/sdcard/auvia.xml"], check=True)
         try:
@@ -36,7 +36,7 @@ def tap(label):
                 x,y,r,b=map(int,re.findall(r"\d+",node.get("bounds")))
                 if x >= r or y >= b: continue
                 subprocess.run(["adb","shell","input","tap",str((x+r)//2),str((y+b)//2)], check=True)
-                time.sleep(.8)
+                time.sleep(settle)
                 return
     shot("unexpected-screen")
     raise RuntimeError("Could not find " + label)
@@ -52,15 +52,16 @@ shot("welcome-motion")
 for index in range(5):
     tap("Continue")
     shot(["setup-look", "setup-dock", "setup-voice", "setup-stay", "setup-begin"][index])
-record = subprocess.Popen(["adb","shell","screenrecord","--size","400x800","--time-limit","10","/sdcard/handoff.mp4"])
-time.sleep(1)
-tap("Open Auvia")
-time.sleep(3.5)
+# Sample the real handoff without running a second hardware encoder alongside
+# the animated app. The prior emulator disconnected during concurrent recording.
+tap("Open Auvia", settle=.12)
+for frame in range(4):
+    shot("handoff-"+str(frame))
+    time.sleep(.45)
+time.sleep(2.0)
 shot("arrived")
 time.sleep(1.2)
 shot("arrived-motion")
-if record.wait(timeout=24) == 0:
-    subprocess.run(["adb","pull","/sdcard/handoff.mp4","capture-check/handoff.mp4"])
 subprocess.run(["adb","shell","settings","put","global","animator_duration_scale","0"])
 tap("Give me ideas")
 shot("ideas")
