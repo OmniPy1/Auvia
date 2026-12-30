@@ -1,4 +1,4 @@
-# Auvia · private Android candidate 0.17.0 (verification pending)
+# Auvia · private Android candidate 0.18.0 (verification pending)
 
 **Development in progress** · [Build evidence](planning/VERIFICATION.md) · [Remaining milestones](planning/DELIVERY.md) · [Full directive](planning/DIRECTIVE-AUDIT.md)
 
@@ -8,11 +8,13 @@ The table describes source behavior. For executed checks and limitations, use th
 
 - Brand identity: terracotta A, pastel sage bars, transparent launcher artwork; the same vector on setup, startup and Home. A continuous animated ribbon shares its phase and moves to the measured Home logo during setup completion. Reduced motion is static.
 - Voice animation choice is global across speaker/model overrides and all playback surfaces. The release is pending Android instrumentation and visual capture checks.
-- The last fully verified candidate was 0.16.0. Do not infer current device verification from the earlier build.
+- The last fully verified candidate was 0.17.0. Do not infer current device verification from the earlier build.
 
 - Hands-free voice offers three reply gaps. Android's actual speaker/headset output is observed rather than forced; changes away from a confirmed headset stop playback. Sound interruption on a headset is not full-duplex transcription. The voice library adds available-to-download and engine filters, pack sizes and an unmetered-only download setting.
 
 - Research (requires a configured Brave Search key and eligible selected model): review two or three editable queries, approve the plan, monitor retrieval and synthesis progress, and inspect up to eight numbered source links and the exact bounded excerpts provided to the model. The report discloses how many queries returned evidence. Excerpts are not full-page verification, and model citations must still be checked.
+
+- Project knowledge: in a regular project chat, review a supported text or office file, select passages and save them to the project's encrypted knowledge library. In Studio › Workspace › Projects, search that project, review passages and explicitly add them to a draft. Editable project work products support up to six undo/redo revisions. The library retains a project even when its last chat is removed. Backups include project knowledge only when workspace extras are selected; work-product history has its own opt-in. No original file binary or URI is retained and no project text is automatically sent.
 
 ## Other implemented navigation and workspace capabilities
 
@@ -25,7 +27,7 @@ The table describes source behavior. For executed checks and limitations, use th
 
 ## Install and build
 
-Download **Auvia-candidate** from the [private workflow](https://github.com/OmniPy1/Auvia/actions/workflows/android.yml) for the verified source commit. The archive expires after seven days. Check both files against SHA256SUMS. The app uses the release build type, package `dev.auvia.candidate170`, minimum API 26, target 35. It installs alongside previous candidates; the new ID is separate from the original `dev.auvia`. Look for the version under **Studio → System**. Use different synthetic drafts to identify the two installs.
+Download **Auvia-candidate** from the [private workflow](https://github.com/OmniPy1/Auvia/actions/workflows/android.yml) for the verified source commit. The archive expires after seven days. Check both files against SHA256SUMS. The app uses the release build type, package `dev.auvia.candidate180`, minimum API 26, target 35. It installs alongside previous candidates; the new ID is separate from the original `dev.auvia`. Look for the version under **Studio → System**. Use different synthetic drafts to identify the two installs.
 
 **Protect your work.** Keep the previous install. Use **Studio → System → Backups** there and import the encrypted copy here. Verify regular conversations, drafts and notes before removing anything. Encrypted packs can include selected chats, drafts, notes, optional note revision history, memory, project instructions, local text skills and appearance/voice/layout when present; settings restore only onto original defaults. Profile photos, credentials, account grants, downloaded model/voice files and workflows are not included. Use Appearance Studio’s separate file transfer for individual themes. Each CI run generates a disposable candidate key. Another candidate signed with a different key cannot update this install in place. Uninstalling erases local data.
 

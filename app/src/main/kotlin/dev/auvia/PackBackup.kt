@@ -22,27 +22,33 @@ internal data class WorkspacePack(
     val facts: List<MemoryFact> = emptyList(),
     val briefs: Map<String, String> = emptyMap(),
     val recipes: List<SkillRecipe> = emptyList(),
-    val look: String = ""
+    val look: String = "",
+    val projectKnowledge: List<ProjectKnowledgeItem> = emptyList()
 ) {
     init {
         require(summary.length <= 1500)
         require(facts.size <= FACT_CAP && facts.map { it.id }.distinct().size == facts.size)
         require(briefs.size <= 80 && briefs.all { (key, value) -> validProjectName(key) && value.length <= 2000 })
         require(recipes.size <= 24)
+        require(validKnowledge(projectKnowledge))
         require(!useSummary || summary.isNotBlank() || facts.any { it.enabled })
     }
 
-    fun hasWorkspaceExtras() = summary.isNotBlank() || facts.isNotEmpty() || briefs.isNotEmpty() || recipes.isNotEmpty() || look.isNotBlank()
+    fun hasWorkspaceExtras() = summary.isNotBlank() || facts.isNotEmpty() || briefs.isNotEmpty() || recipes.isNotEmpty() || look.isNotBlank() || projectKnowledge.isNotEmpty()
 
     fun hasExtras() = hasWorkspaceExtras() || transfer.includesHistory
 
-    fun selectedCopy(selection: Transfer, includeWorkspaceExtras: Boolean): WorkspacePack =
-        if (includeWorkspaceExtras) copy(transfer = selection) else WorkspacePack(selection)
+    fun selectedCopy(selection: Transfer, includeWorkspaceExtras: Boolean, includeProjectHistory: Boolean = false): WorkspacePack =
+        if (includeWorkspaceExtras) copy(transfer = selection, projectKnowledge = projectKnowledge.map {
+            if (includeProjectHistory) it else it.copy(history = NoteRevisions())
+        }) else WorkspacePack(selection)
 
     fun notices(): List<String> = if (!hasExtras()) listOf("Chats and notes only. Nothing in this file is run.") else buildList {
         if (summary.isNotBlank() || facts.isNotEmpty()) add("Personal memory is included. Memory already on this device is kept.")
         if (briefs.isNotEmpty()) add("Project instructions are included. Instructions already stored for a project are kept.")
         if (recipes.isNotEmpty()) add("Local text skills are included. A skill name already on this device is kept.")
+        if (projectKnowledge.isNotEmpty()) add("Project knowledge includes saved file excerpts and work product text. Matching records already on this device are kept.")
+        if (projectKnowledge.any { it.history != NoteRevisions() }) add("Older work product versions are included, including removed text.")
         if (look.isNotBlank()) add("Appearance, voice and layout are included. They replace settings only on an unconfigured device. Online mode, automatic voice sending and wake listening are never enabled by a copy.")
         if (transfer.includesHistory) add("Selected notes may contain older undo and redo versions, including removed text.")
         add("API keys, GitHub tokens and server addresses are not in this file.")
@@ -62,6 +68,11 @@ internal data class WorkspacePack(
             current.recipes.none { it.name == incoming.name }
         }).distinctBy { it.name }
         require(mergedRecipes.size <= 24)
+        val mergedKnowledge = current.projectKnowledge.toMutableList()
+        projectKnowledge.forEach { item ->
+            if (mergedKnowledge.none { it.id == item.id || it.sameExcerpt(item) }) mergedKnowledge.add(item)
+        }
+        require(validKnowledge(mergedKnowledge))
         val summary = if (current.summary.isNotBlank()) current.summary else this.summary
         val memoryWasEmpty = current.summary.isBlank() && current.facts.isEmpty()
         val useSummary = when {
@@ -70,7 +81,7 @@ internal data class WorkspacePack(
             else -> false
         }
         return base.copy(summary = summary, useSummary = useSummary, facts = mergedFacts,
-            projectBriefs = mergedBriefs, recipes = mergedRecipes).withImportedLook(look)
+            projectBriefs = mergedBriefs, recipes = mergedRecipes, projectKnowledge = mergedKnowledge).withImportedLook(look)
     }
 }
 
@@ -86,7 +97,7 @@ internal fun Workspace.settingsAreOriginal() =
 
 // Cheap, non-serializing availability check; recomposition must not attempt to build an export.
 internal fun Workspace.hasBackupWorkspaceExtras() =
-    summary.isNotBlank() || facts.isNotEmpty() || projectBriefs.isNotEmpty() ||
+    summary.isNotBlank() || facts.isNotEmpty() || projectBriefs.isNotEmpty() || projectKnowledge.isNotEmpty() ||
         recipes.isNotEmpty() || !portableSettingsAreOriginal()
 
 internal fun Workspace.lookJson(): String {
@@ -158,7 +169,7 @@ internal fun Workspace.withImportedLook(raw: String): Workspace {
     return restored.getOrDefault(this)
 }
 
-internal fun Workspace.toPack(transfer: Transfer, includeWorkspaceExtras: Boolean = true) =
+internal fun Workspace.toPack(transfer: Transfer, includeWorkspaceExtras: Boolean = true, includeProjectHistory: Boolean = false) =
     if (!includeWorkspaceExtras) WorkspacePack(transfer) else WorkspacePack(
         transfer = transfer,
         summary = summary,
@@ -167,7 +178,8 @@ internal fun Workspace.toPack(transfer: Transfer, includeWorkspaceExtras: Boolea
         briefs = projectBriefs.filter { (key, value) -> validProjectName(key) && value.length <= 2000 }.entries
             .take(80).associate { it.key to it.value },
         recipes = recipes.distinctBy { it.name }.take(24),
-        look = if (portableSettingsAreOriginal()) "" else lookJson()
+        look = if (portableSettingsAreOriginal()) "" else lookJson(),
+        projectKnowledge = projectKnowledge.map { if (includeProjectHistory) it else it.copy(history = NoteRevisions()) }
     )
 
 internal object PackBackup {
@@ -201,7 +213,7 @@ internal object PackBackup {
             out.writeInt(raw.size)
             out.write(raw)
         }
-        val version = if (data.transfer.includesHistory) 5 else if (data.facts.size > 24 || data.facts.any { it.source != MemorySource.LEGACY || it.savedAt != 0L || it.expiresAt != 0L }) 4
+        val version = if (data.projectKnowledge.isNotEmpty()) 6 else if (data.transfer.includesHistory) 5 else if (data.facts.size > 24 || data.facts.any { it.source != MemorySource.LEGACY || it.savedAt != 0L || it.expiresAt != 0L }) 4
             else if (data.facts.any { it.project.isNotBlank() || it.pinned || it.persona.isNotBlank() }) 3
             else if (data.look.isBlank()) 1 else 2
         out.writeInt(version)
@@ -240,12 +252,16 @@ internal object PackBackup {
         data.recipes.forEach { field(it.encode().toString(), 2048) }
         if (version >= 2) field(data.look, 24000)
         if (version >= 5) {
-            data.transfer.noteHistories.forEach { row ->
+            data.transfer.noteHistories.ifEmpty { List(data.transfer.notes.size) { NoteRevisions() } }.forEach { row ->
                 out.writeInt(row.past.size)
                 row.past.forEach { field(it, NOTE_REVISION_CHARS) }
                 out.writeInt(row.future.size)
                 row.future.forEach { field(it, NOTE_REVISION_CHARS) }
             }
+        }
+        if (version >= 6) {
+            out.writeInt(data.projectKnowledge.size)
+            data.projectKnowledge.forEach { field(it.row().toString(), 64000) }
         }
         val salt = ByteArray(16).also(random::nextBytes)
         val nonce = ByteArray(12).also(random::nextBytes)
@@ -279,7 +295,7 @@ internal object PackBackup {
                 data.readFully(raw)
                 return raw.decodeToString(throwOnInvalidSequence = true).also { require(it.length <= cap) }
             }
-            val version = number(5).also { require(it in 1..5) }
+            val version = number(6).also { require(it in 1..6) }
             val chats = List(number(200)) {
                 val title = field(90)
                 val folder = field(50)
@@ -308,8 +324,11 @@ internal object PackBackup {
                 val future = List(number(NOTE_REVISION_LIMIT - past.size)) { field(NOTE_REVISION_CHARS) }
                 NoteRevisions(past, future)
             } else emptyList()
+            val knowledge = if (version >= 6) List(number(KNOWLEDGE_LIMIT)) {
+                decodeProjectKnowledge(JSONArray(field(64000)))
+            } else emptyList()
             require(data.read() == -1)
-            val pack = WorkspacePack(Transfer(chats, notes, histories), summary, useSummary, facts, briefs, recipes, look)
+            val pack = WorkspacePack(Transfer(chats, notes, histories.takeUnless { rows -> rows.all { it == NoteRevisions() } }.orEmpty()), summary, useSummary, facts, briefs, recipes, look, knowledge)
             require(pack.transfer.size > 0 || pack.hasExtras())
             return pack
         } finally { plain.fill(0) }

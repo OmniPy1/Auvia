@@ -29,6 +29,7 @@ internal fun anyFilePicker(vm: AuviaModel, mediaOnly: Boolean = false): () -> Un
     val context = LocalContext.current.applicationContext
     val resolver = context.contentResolver
     var target by remember { mutableStateOf<ScanTarget?>(null) }
+    var targetProject by remember { mutableStateOf("") }
     var request by remember { mutableStateOf<FileRead?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -38,7 +39,7 @@ internal fun anyFilePicker(vm: AuviaModel, mediaOnly: Boolean = false): () -> Un
         if (request == null) target = null
     }
     request?.let { current ->
-        fun close() { target = null; request = null }
+        fun close() { target = null; targetProject = ""; request = null }
         var archive by remember { mutableStateOf<ArchiveIndex?>(null) }
         var fileName by remember { mutableStateOf("Selected document") }
         var review by remember { mutableStateOf<DocumentReview?>(null) }
@@ -178,6 +179,13 @@ internal fun anyFilePicker(vm: AuviaModel, mediaOnly: Boolean = false): () -> Un
             else -> selection
         }
         fun ready() = target?.combine(vm.chat, excerpt) != null && !vm.busy && !vm.importing && !vm.voice.capturing
+        val projectPassages = if (!current.search) emptyList() else if (evidenceMode)
+            evidenceHits.orEmpty().filter { it.index in evidenceSelection }.map { it.excerpt }
+            else if (hit != null && selection.isNotBlank()) listOf(DocumentExcerpt(hit.source, selection)) else emptyList()
+        fun canSaveProject() = targetProject.isNotBlank() && targetProject == vm.chat.folder &&
+            target?.chat == vm.chat.id && !vm.temporary && !vm.busy && !vm.importing && !vm.voice.capturing &&
+            vm.foreground && projectPassages.isNotEmpty()
+        var saveEvidence by remember(current, targetProject) { mutableStateOf<List<DocumentExcerpt>?>(null) }
         ActionSheet(onDismissRequest = ::close,
             title = { Text("Review file") },
             text = {
@@ -292,6 +300,9 @@ internal fun anyFilePicker(vm: AuviaModel, mediaOnly: Boolean = false): () -> Un
                                 if (!ready()) Text("Check the original draft and the 12,000-character limit.")
                             }
                             }
+                            if (canSaveProject()) TextButton(onClick = { saveEvidence = projectPassages.toList() }) {
+                                Text("Save selected text to project")
+                            }
                         }
                         current.index && archive != null -> {
                             val index = requireNotNull(archive)
@@ -360,10 +371,22 @@ internal fun anyFilePicker(vm: AuviaModel, mediaOnly: Boolean = false): () -> Un
                 }) { Text(if (current.search && evidenceMode) "Add question and excerpts" else if (!selected.collapsed) "Add selection" else if (hit != null) "Add excerpt" else if (current.media) "Add reviewed notes" else "Add page to draft") }
             },
             dismissButton = { TextButton(onClick = ::close) { Text("Cancel") } })
+        saveEvidence?.let { chosen -> ActionSheet(onDismissRequest = { saveEvidence = null }, scrollBody = true,
+            title = { Text("Save project knowledge?") }, text = {
+                Text("Save ${chosen.size} selected excerpt(s) from $fileName in $targetProject. They remain encrypted in the workspace. Nothing is sent. Review for sensitive details first.")
+                chosen.forEach { passage -> Text(passage.source + "\n" + passage.text) }
+            }, confirmButton = {
+                Button(enabled = canSaveProject() && chosen == projectPassages, onClick = {
+                    val next = if (canSaveProject() && chosen == projectPassages) fileKnowledge(targetProject, fileName, chosen)?.let { vm.state.addProjectKnowledge(it) } else null
+                    if (next != null) { vm.update(next); vm.notice = "Project knowledge saved locally."; saveEvidence = null; close() }
+                    else { vm.notice = "Unable to save. Shorten the selection or clear project knowledge space."; saveEvidence = null }
+                }) { Text("Save") }
+            }, dismissButton = { TextButton(onClick = { saveEvidence = null }) { Text("Cancel") } }) }
     }
     return {
         if (!vm.busy && !vm.importing && !vm.voice.capturing) {
             target = ScanTarget(vm.chat.id, vm.draft)
+            targetProject = if (vm.temporary) "" else vm.chat.folder
             runCatching { picker.launch(if (mediaOnly) arrayOf("audio/*", "video/*") else arrayOf("*/*")) }.onFailure {
                 target = null
                 vm.notice = "No document picker available."

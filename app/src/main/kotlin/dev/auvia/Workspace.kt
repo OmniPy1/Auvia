@@ -36,10 +36,11 @@ data class Workspace(
     val notePast: List<String> = emptyList(),
     val morningHour: Int = -1,
     val autoLocalModel: Boolean = false,
-    val noteRevisions: List<NoteRevisions> = emptyList()
+    val noteRevisions: List<NoteRevisions> = emptyList(),
+    val projectKnowledge: List<ProjectKnowledgeItem> = emptyList()
 ) {
     val persona get() = personas.firstOrNull { it.name == chosen }
-    fun encode(): String = JSONObject().put("version", 12).put("styles",JSONObject(styles)).put("provider",provider.name).put("dock", dock.encode())
+    fun encode(): String = JSONObject().put("version", 13).put("styles",JSONObject(styles)).put("provider",provider.name).put("dock", dock.encode())
         .put("directModels", JSONObject(directModels)).put("customHost",customHost)
         .put("freeOnly",freeOnly).put("favorites",JSONArray(favorites)).put("briefs",JSONObject(projectBriefs))
         .put("summary",summary).put("useSummary",useSummary)
@@ -47,6 +48,7 @@ data class Workspace(
         .put("morningHour", morningHour).put("autoLocalModel", autoLocalModel)
         .put("notePast", JSONArray(notePast))
         .put("noteRevisions", JSONArray().apply { noteRevisions.forEach { put(it.encode()) } })
+        .put("projectKnowledge", JSONArray().apply { projectKnowledge.forEach { put(it.row()) } })
         .put("chats", JSONArray().apply {
             chats.forEach { c ->
                 put(JSONObject().put("id", c.id).put("title", c.title).put("folder", c.folder)
@@ -69,7 +71,7 @@ data class Workspace(
         fun decode(data: String): Workspace {
             val json = JSONObject(data)
             val version = json.getInt("version")
-            require(version in 1..12)
+            require(version in 1..13)
             fun strings(name: String) = json.getJSONArray(name).let { a -> List(a.length()) { a.getString(it) } }
             fun turn(a: JSONArray) = Turn(a.getString(0), a.getString(1), a.getString(2), a.optLong(3), a.optLong(4))
             val common = Workspace(notes = strings("notes"),
@@ -150,6 +152,11 @@ data class Workspace(
                         }
                     }
                 }.orEmpty(),
+                projectKnowledge = if (version < 13) emptyList() else json.getJSONArray("projectKnowledge").let { rows ->
+                    require(rows.length() <= KNOWLEDGE_LIMIT)
+                    List(rows.length()) { index -> decodeProjectKnowledge(rows.getJSONArray(index)) }
+                        .also { require(validKnowledge(it)) }
+                },
                 noteRevisions = if (version < 12) emptyList() else json.getJSONArray("noteRevisions").let { rows ->
                     require(rows.length() == 0 || rows.length() == common.notes.size)
                     require(rows.length() <= maxOf(NOTE_LIMIT, common.notes.size))

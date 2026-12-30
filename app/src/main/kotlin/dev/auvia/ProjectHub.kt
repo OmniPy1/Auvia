@@ -47,13 +47,14 @@ internal fun validProjectName(name: String) = name.length in 1..50 &&
 
 internal fun renameProject(state: Workspace, folder: String, name: String): Workspace? {
     if (folder.isEmpty() || name == folder || !validProjectName(name)) return null
-    if (state.chats.none { it.folder == folder } ||
-        state.chats.any { it.folder != folder && it.folder.equals(name, true) }) return null
+    if (folder !in state.knowledgeProjectNames() ||
+        state.knowledgeProjectNames().any { it != folder && it.equals(name, true) }) return null
     val brief = state.projectBriefs[folder]
     val moved = if (brief == null) state.projectBriefs else state.projectBriefs - folder + (name to brief)
     return state.copy(projectBriefs = moved,
         chats = state.chats.map { if (it.folder == folder) it.copy(folder = name) else it },
-        facts = state.facts.map { if (it.project == folder) it.copy(project = name) else it })
+        facts = state.facts.map { if (it.project == folder) it.copy(project = name) else it },
+        projectKnowledge = state.projectKnowledge.map { if (it.project == folder) it.copy(project = name) else it })
 }
 
 internal fun projectText(chats: List<Conversation>, folder: String, drafts: Boolean): String {
@@ -83,7 +84,9 @@ private enum class ProjectAction(val label: String) {
 internal fun ProjectHub(vm: AuviaModel, chat: () -> Unit) {
     val list = rememberLazyListState()
     val state = vm.state
-    val groups = remember(state.chats) { state.chats.groupingBy { it.folder }.eachCount() }
+    val groups = remember(state.chats, state.projectKnowledge) {
+        state.knowledgeProjectNames().associateWith { folder -> state.chats.count { it.folder == folder } }
+    }
     var selected by remember { mutableStateOf<String?>(null) }
     val folder = selected?.takeIf { it in groups }
     var input by remember { mutableStateOf("") }
@@ -175,7 +178,8 @@ internal fun ProjectHub(vm: AuviaModel, chat: () -> Unit) {
                     else { vm.open(Conversation(folder = folder)); chat() }
                 }) { Text(if (folder.isNullOrEmpty()) "Start a project" else "New chat here") }
                 if (!folder.isNullOrEmpty()) {
-                    ProjectBrief(vm, folder, canChange)
+                    ProjectBrief(vm, folder, canChange && state.chats.any { it.folder == folder })
+                    ProjectKnowledgePanel(vm, folder, canSwitch, chat)
                     Row(Modifier.horizontalScroll(rememberScrollState())) {
                         TextButton(enabled = canChange, onClick = { begin(ProjectAction.RENAME) }) { Text("Rename") }
                         TextButton(enabled = canChange, onClick = { begin(ProjectAction.EXPORT) }) { Text("Export") }
@@ -250,12 +254,12 @@ internal fun ProjectHub(vm: AuviaModel, chat: () -> Unit) {
                     when (kind) {
                         ProjectAction.NEW, ProjectAction.RENAME -> {
                             Text(if (kind == ProjectAction.NEW) "Create a project with its first chat."
-                                else "Change the folder for all " + members.size + " chats in “" + project + "”, including filtered chats.")
+                                else "Change the folder for all " + members.size + " chats in “" + project + "”, including filtered chats and saved project knowledge.")
                             OutlinedTextField(name, { name = it.take(50) }, Modifier.fillMaxWidth(),
                                 shape = fieldShape(), singleLine = true, label = { Text("Unique project name") })
                         }
                         ProjectAction.MOVE -> Text("Move “" + current?.label + "” into “" + project +
-                            "”? The old folder disappears if it becomes empty. Messages stay intact.")
+                            "”? The old folder stays available if it has saved project knowledge. Messages stay intact.")
                         ProjectAction.INSERT -> {
                             Text("Append to “" + current?.label + "”? Nothing will be sent.")
                             Text(note)

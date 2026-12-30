@@ -65,6 +65,7 @@ internal fun AnswerWithSources(turn: Turn?, partial: String = "") {
                 Text(weather.detail, Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium)
                 HorizontalDivider()
             }
+            if (turn?.via == WEB_LABEL + RESEARCH_LABEL + "Imported copy") Text("Imported excerpts. No fresh verification was performed.")
             if (failed) Text("No app could open this link.", color = MaterialTheme.colorScheme.error)
             links.forEachIndexed { index, link ->
                 Row(Modifier.fillMaxWidth().softTap {
