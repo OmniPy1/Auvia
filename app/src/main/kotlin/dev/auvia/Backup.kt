@@ -235,7 +235,7 @@ fun BackupControls(vm: AuviaModel) {
                 items(notes.size) { index -> Text(notes[index]) }
                 if (!importing && preview?.includesHistory == true) item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(includeHistory, if (running) null else { includeHistory = it })
+                        Checkbox(checked = includeHistory, onCheckedChange = if (running) null else { checked: Boolean -> includeHistory = checked })
                         Text("Include selected notes' undo and redo history")
                     }
                     Text("Older revisions can contain text you removed. Include them only if you want to recover them.")

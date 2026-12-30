@@ -727,17 +727,31 @@ private fun SpeakerDeck(names: List<String>, selected: Int, sample: VoicePrefs, 
                     0f to Color.Transparent, .72f to Color.Transparent,
                     1f to colors.primary.copy(alpha = if (active) .16f else .02f)
                 ))) {
+                    val name = names[page].substringBefore(" · ")
                     if (sample.showVisual) {
                         val live = active && voice.previewing && (voice.speaking || voice.paused)
-                        VoiceGraphic(sample, if (live) VoicePhase.SPEAK else VoicePhase.PREVIEW,
-                            level = if (live) voice.level else 0f, beat = if (live) voice.speechBeat else 0,
-                            trace = if (live) voice.trace else FloatArray(0), height = edge * .68f,
-                            paused = !active || (live && voice.paused))
+                        Column(Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally) {
+                            // Keep the waveform in its own measured region. Long voice names
+                            // and larger text must not overlap the selected animation.
+                            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(),
+                                contentAlignment = Alignment.Center) {
+                                if (maxHeight > 0.dp) {
+                                    VoiceGraphic(sample, if (live) VoicePhase.SPEAK else VoicePhase.PREVIEW,
+                                        level = if (live) voice.level else 0f, beat = if (live) voice.speechBeat else 0,
+                                        trace = if (live) voice.trace else FloatArray(0), height = maxHeight,
+                                        paused = !active || (live && voice.paused))
+                                }
+                            }
+                            Text(name, Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp),
+                                style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    } else {
+                        Text(name, Modifier.align(Alignment.Center).padding(12.dp),
+                            style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    Text(names[page].substringBefore(" · "),
-                        Modifier.align(if (sample.showVisual) Alignment.BottomCenter else Alignment.Center).padding(12.dp),
-                        style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

@@ -132,3 +132,5 @@ still require physical-device validation.
 - Production APK must retain the original dev.auvia signing certificate; owner key availability, physical in-place upgrade and data recovery remain blocking.
 - Physical phone/tablet layout, refresh rate/frame pacing, microphone/audio focus, Bluetooth, provider accounts, real network conditions and permissions still require device testing.
 - Full alternative native neural speech engines, dedicated wake word/background voice, semantic retrieval, live camera/screen and audio/video transcription, broader live structured intelligence, multi-model research, verified connector OAuth/account integrations, cost controls, autonomous tasks, richer workspaces and cross-device continuity remain incomplete. No controls should imply an unimplemented service is operational.
+
+- Follow-up after video review: run 52672152877 failed compilation at the optional history checkbox. Explicitly typed the change callback. Voice preview cards now reserve separate measured space for the selected animation and longer voice labels to prevent overlap. Full rebuild pending.
