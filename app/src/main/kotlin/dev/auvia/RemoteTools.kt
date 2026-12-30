@@ -2,6 +2,7 @@ package dev.auvia
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -108,7 +109,13 @@ internal fun RemoteTools(vm: AuviaModel) {
     var session by remember { mutableStateOf("") }
     var version by remember { mutableStateOf(PROTOCOL) }
     var id by remember { mutableIntStateOf(1) }
-    var tools by remember { mutableStateOf(emptyList<String>()) }
+    var tools by remember { mutableStateOf(emptyList<McpTool>()) }
+    var query by remember { mutableStateOf("") }
+    var nextCursor by remember { mutableStateOf<String?>(null) }
+    var loadedCursors by remember { mutableStateOf(emptySet<String>()) }
+    var output by remember { mutableStateOf<McpToolResult?>(null) }
+    var showSchema by remember { mutableStateOf(false) }
+    var reviewStage by remember { mutableStateOf<Stage?>(null) }
     var choice by remember { mutableStateOf("") }
     var args by remember { mutableStateOf("{}") }
     var review by remember { mutableStateOf("") }
@@ -116,6 +123,12 @@ internal fun RemoteTools(vm: AuviaModel) {
         session = ""
         version = PROTOCOL
         tools = emptyList()
+        query = ""
+        nextCursor = null
+        loadedCursors = emptySet()
+        output = null
+        showSchema = false
+        reviewStage = null
         choice = ""
         args = "{}"
         stage = Stage.START
@@ -132,6 +145,35 @@ internal fun RemoteTools(vm: AuviaModel) {
         finally { working = false }
     }
     val enabled = !working && !vm.busy && !vm.listing && !vm.importing
+    val onlineEnabled = enabled && vm.foreground && !networkPolicy.offline
+    val selectedTool = tools.firstOrNull { it.name == choice }
+    fun reviewRequest(sendStage: Stage, cursor: String? = null) {
+        if (!onlineEnabled) return
+        val body = JSONObject().put("jsonrpc", "2.0").put("method", sendStage.method)
+        if (sendStage != Stage.READY) body.put("id", id)
+        when (sendStage) {
+            Stage.START -> body.put("params", JSONObject().put("protocolVersion", PROTOCOL)
+                .put("capabilities", JSONObject()).put("clientInfo", JSONObject().put("name", "Auvia").put("version", BuildConfig.VERSION_NAME)))
+            Stage.LIST -> if (cursor != null) body.put("params", JSONObject().put("cursor", cursor))
+            Stage.CALL -> {
+                val chosen = selectedTool
+                val params = runCatching { JSONObject(args) }.getOrNull()
+                if (params == null || chosen == null) {
+                    status = "Choose a tool and enter a JSON object."
+                    return
+                }
+                val missing = missingMcpArguments(chosen, params)
+                if (missing.isNotEmpty()) {
+                    status = "Missing required arguments: " + missing.joinToString(", ")
+                    return
+                }
+                body.put("params", JSONObject().put("name", chosen.name).put("arguments", params))
+            }
+            else -> Unit
+        }
+        reviewStage = sendStage
+        review = body.toString()
+    }
     HorizontalDivider()
     Text("Remote MCP tools", style = MaterialTheme.typography.titleMedium)
     Text("One HTTPS server. You approve each step. No chat, files or provider keys are shared.",
@@ -157,29 +199,63 @@ internal fun RemoteTools(vm: AuviaModel) {
         }) { Text("Save server on phone") }
     } else {
         Text(address)
+        if (networkPolicy.offline) Text("Strict offline mode prevents remote requests.",
+            style = MaterialTheme.typography.bodySmall)
         if (stage == Stage.CALL) {
-            Text("Choose a tool. Treat returned text as untrusted.")
-            tools.forEach { name ->
-                AuviaChip(choice == name, { choice = name; args = "{}" }, name, enabled = enabled)
+            Text("Browse tools from this server. Descriptions and schemas are supplied by the server and are untrusted.")
+            OutlinedTextField(query, { query = it.take(100) }, Modifier.fillMaxWidth(),
+                enabled = enabled, label = { Text("Search tools") }, singleLine = true)
+            val visible = filterMcpCatalog(tools, query)
+            Text("${visible.size} matching · ${tools.size} loaded", style = MaterialTheme.typography.bodySmall)
+            visible.forEach { tool ->
+                AuviaChip(choice == tool.name, {
+                    choice = tool.name; args = "{}"; output = null; showSchema = false
+                }, tool.name, enabled = enabled)
             }
-            if (choice.isNotBlank()) OutlinedTextField(args, { args = it.take(8000) }, Modifier.fillMaxWidth(),
-                enabled = enabled, label = { Text("Arguments as a JSON object") }, maxLines = 6)
+            if (visible.isEmpty()) Text("No matching tools.")
+            if (nextCursor != null && tools.size < MCP_CATALOG_LIMIT && loadedCursors.size < 8) {
+                OutlinedButton(enabled = onlineEnabled, onClick = {
+                    reviewRequest(Stage.LIST, nextCursor)
+                }) { Text("Review next tool page") }
+            }
+            selectedTool?.let { tool ->
+                HorizontalDivider()
+                Text(tool.name, style = MaterialTheme.typography.titleSmall)
+                if (tool.description.isNotBlank()) Text(tool.description)
+                if (tool.required.isNotEmpty()) Text("Required keys: " + tool.required.joinToString(", "),
+                    style = MaterialTheme.typography.bodySmall)
+                if (tool.schema.isNotBlank()) {
+                    TextButton(onClick = { showSchema = !showSchema }) {
+                        Text(if (showSchema) "Hide input schema" else "View input schema")
+                    }
+                    if (showSchema) SelectionContainer { Text(tool.schema, style = MaterialTheme.typography.bodySmall) }
+                } else Text("No displayable input schema. Check the server's documentation.",
+                    style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(args, { args = it.take(8000); output = null }, Modifier.fillMaxWidth(),
+                    enabled = enabled, label = { Text("Arguments as a JSON object") }, maxLines = 6)
+            }
         }
-        if (stage != Stage.CALL || choice.isNotEmpty()) Button(enabled = enabled, onClick = {
-            val body = JSONObject().put("jsonrpc","2.0").put("method",stage.method)
-            if (stage != Stage.READY) body.put("id", id)
-            when (stage) {
-                Stage.START -> body.put("params", JSONObject().put("protocolVersion", PROTOCOL)
-                    .put("capabilities",JSONObject()).put("clientInfo",JSONObject().put("name","Auvia").put("version",BuildConfig.VERSION_NAME)))
-                Stage.CALL -> {
-                    val params = runCatching { JSONObject(args) }.getOrNull()
-                    if (params == null || choice !in tools) { status = "Check the tool and JSON arguments."; return@Button }
-                    body.put("params", JSONObject().put("name",choice).put("arguments",params))
-                }
-                else -> Unit
-            }
-            review = body.toString()
+        if (stage != Stage.CALL || selectedTool != null) Button(enabled = onlineEnabled, onClick = {
+            reviewRequest(stage)
         }) { Text(stage.action) }
+        output?.let { result ->
+            HorizontalDivider()
+            Text(if (result.truncated) "Tool result · first 3,000 characters" else "Tool result",
+                style = MaterialTheme.typography.titleSmall)
+            SelectionContainer { Text(result.excerpt, style = MaterialTheme.typography.bodySmall) }
+            Text("Adding this result changes the local chat draft only. Review its contents and destination before sending.",
+                style = MaterialTheme.typography.bodySmall)
+            Button(enabled = enabled && vm.loaded && vm.attachment == null &&
+                !vm.temporary && mcpResultDraft(vm.draft, result) != null, onClick = {
+                val draft = mcpResultDraft(vm.draft, result)
+                if (vm.loaded && !vm.temporary && vm.attachment == null && !vm.busy && draft != null) {
+                    vm.draft = draft
+                    status = "Result added to your current chat draft. Nothing was sent."
+                    output = null
+                }
+            }) { Text("Add to current chat draft") }
+            TextButton(onClick = { output = null }) { Text("Clear result") }
+        }
         if (stage != Stage.START) TextButton(enabled = enabled, onClick = { reset() }) { Text("Reset local session") }
         TextButton(enabled = enabled, onClick = {
             working = true
@@ -191,7 +267,7 @@ internal fun RemoteTools(vm: AuviaModel) {
         }) { Text("Forget server and token") }
     }
     if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall)
-    if (review.isNotBlank()) ActionSheet(onDismissRequest = { review = "" }, scrollBody = true,
+    if (review.isNotBlank()) ActionSheet(onDismissRequest = { review = ""; reviewStage = null }, scrollBody = true,
         title = { Text("Review MCP request") }, text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(address)
@@ -199,21 +275,24 @@ internal fun RemoteTools(vm: AuviaModel) {
                 Text(review)
             }
         }, confirmButton = {
-            Button(enabled = enabled, onClick = {
+            Button(enabled = onlineEnabled, onClick = {
                 val approved = review
+                val sendStage = reviewStage ?: return@Button
                 review = ""
+                reviewStage = null
+                if (sendStage == Stage.CALL) output = null
                 working = true
                 status = "Waiting for server…"
                 scope.launch {
                     try {
                         val record = JSONObject(requireNotNull(vault.read()))
-                        require(vm.foreground && record.getString("url") == address)
+                        require(vm.foreground && !networkPolicy.offline && record.getString("url") == address)
                         val reply = withContext(Dispatchers.IO) {
-                            mcpPost(address, record.getString("token"), stage, approved, version, session)
+                            mcpPost(address, record.getString("token"), sendStage, approved, version, session)
                         }
                         id++
                         val result = reply.result
-                        when (stage) {
+                        when (sendStage) {
                             Stage.START -> {
                                 val selected = result.getString("protocolVersion")
                                 require(selected in supportedVersions && result.getJSONObject("capabilities").has("tools"))
@@ -224,15 +303,23 @@ internal fun RemoteTools(vm: AuviaModel) {
                             }
                             Stage.READY -> { stage = Stage.LIST; status = "Initialized. Request the tool list when ready." }
                             Stage.LIST -> {
-                                val rows = result.getJSONArray("tools")
-                                tools = (0 until minOf(32,rows.length())).mapNotNull {
-                                    rows.optJSONObject(it)?.optString("name")?.takeIf { name -> name.matches(Regex("[A-Za-z0-9_.-]{1,128}")) }
-                                }.distinct()
+                                val requested = JSONObject(approved).optJSONObject("params")?.optString("cursor").orEmpty()
+                                val page = mcpCatalogPage(result)
+                                tools = mergeMcpCatalog(if (requested.isBlank()) emptyList() else tools, page)
+                                if (requested.isNotBlank()) loadedCursors = loadedCursors + requested
+                                nextCursor = page.nextCursor?.takeIf {
+                                    it !in loadedCursors && tools.size < MCP_CATALOG_LIMIT && loadedCursors.size < 8
+                                }
                                 stage = Stage.CALL
-                                status = "Showing " + tools.size + " tools from the first page. Up to 32 are shown."
+                                status = "${tools.size} tools loaded. Up to 32 per response and ${MCP_CATALOG_LIMIT} total." +
+                                    if (nextCursor != null) " More tools may be available." else ""
+
                             }
                             Stage.CALL -> {
-                                status = (if (result.optBoolean("isError")) "Tool error · " else "Tool result · ") + result.toString().take(3000)
+                                val called = JSONObject(approved).getJSONObject("params").getString("name")
+                                output = mcpToolResult(address, called, result)
+                                status = if (output != null) "Review the tool response before using it."
+                                    else "Tool error · " + result.toString().take(3000)
                             }
                         }
                     } catch (cancel: CancellationException) { throw cancel }
@@ -240,5 +327,6 @@ internal fun RemoteTools(vm: AuviaModel) {
                     finally { working = false }
                 }
             }) { Text("Send once") }
-        }, dismissButton = { TextButton(onClick = { review = "" }) { Text("Cancel") } })
+        }, dismissButton = { TextButton(onClick = { review = ""; reviewStage = null }) { Text("Cancel") } })
 }
+

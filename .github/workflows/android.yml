@@ -2,7 +2,7 @@ name: Android verification
 on:
   push:
     branches: [main, fix/direct-provider-chat, feature/auvia-0.14]
-    paths: ['app/**', 'scripts/prepare-models.sh', '.github/check-capture.sh', '.github/check-emulator.sh', 'gradle/**', 'core/**', '*.kts', 'gradle.properties', '.github/workflows/android.yml']
+    paths: ['app/**', 'scripts/**', '.github/check-*.sh', 'gradle/**', 'core/**', '*.kts', 'gradle.properties', '.github/workflows/android.yml']
   workflow_dispatch:
     inputs:
       stable:
@@ -61,11 +61,10 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk Auvia-candidate.apk
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/apksigner" verify --verbose --print-certs Auvia-candidate.apk
-          "$tools/aapt" dump badging Auvia-candidate.apk > "$RUNNER_TEMP/manifest.txt"
-          grep -q "package: name='dev.auvia.candidate145'" "$RUNNER_TEMP/manifest.txt"
-          if grep -q application-debuggable "$RUNNER_TEMP/manifest.txt"; then exit 1; fi
-          git archive --format=zip --prefix=Auvia-0.14.5/ -o Auvia-source.zip HEAD
-          sha256sum Auvia-candidate.apk Auvia-candidate.cdx.json Auvia-source.zip > SHA256SUMS
+          bash .github/check-apk.sh candidate Auvia-candidate.apk > Auvia-build.txt
+          version=$(sed -n 's/^versionName=//p' Auvia-build.txt)
+          printf 'sourceCommit=%s\nworkflowRun=%s\n' "$(git rev-parse HEAD)" "$GITHUB_RUN_ID" >> Auvia-build.txt
+          git archive --format=zip --prefix="Auvia-$version/" -o Auvia-source.zip HEAD
       - name: Allow runner access to its Android emulator
         run: |
           sudo chown "$(id -un)" /dev/kvm
@@ -101,8 +100,15 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
+          import json
+          # Floors reflect the last fully verified 0.14.5 release candidate.
+          # Deliberate suite reductions should be reviewed alongside this gate.
+          suites = {"core/build/test-results": 14,
+                    "app/build/test-results": 251,
+                    "app/build/outputs/androidTest-results": 39}
+          report = {}
           ok = True
-          for root in ("core/build/test-results", "app/build/test-results", "app/build/outputs/androidTest-results"):
+          for root, minimum in suites.items():
               cases = [c for p in Path(root).rglob("TEST-*.xml") for c in ET.parse(p).iter("testcase")]
               failures = [c.get("name") for c in cases if c.find("failure") is not None or c.find("error") is not None]
               skipped = sum(c.find("skipped") is not None for c in cases)
@@ -111,10 +117,15 @@ jobs:
                   for failure in case.findall("failure") + case.findall("error"):
                       trace = (failure.text or "").splitlines()
                       print(case.get("name"), trace[:2], [l for l in trace if "dev.auvia." in l][:4])
-              ok = ok and bool(cases) and not failures and not skipped
+              report[root] = {"executed": len(cases) - skipped,
+                              "minimumCases": minimum, "failed": len(failures), "skipped": skipped}
+              ok = ok and len(cases) >= minimum and not failures and not skipped
+          Path("Auvia-tests.json").write_text(json.dumps(report, indent=2) + "\n")
           if not ok:
               raise SystemExit("Incomplete test evidence")
           PY
+      - name: Checksum verified candidate deliverables
+        run: sha256sum Auvia-candidate.apk Auvia-candidate.cdx.json Auvia-source.zip Auvia-build.txt Auvia-tests.json > SHA256SUMS
       - name: Remove the test key
         if: always()
         run: rm -f "$RUNNER_TEMP/auvia-test.p12"
@@ -125,6 +136,8 @@ jobs:
             Auvia-candidate.apk
             Auvia-candidate.cdx.json
             Auvia-source.zip
+            Auvia-build.txt
+            Auvia-tests.json
             SHA256SUMS
           if-no-files-found: error
           retention-days: 7
@@ -135,9 +148,8 @@ jobs:
         run: |
           gradle --no-daemon --console=plain :app:assembleRelease
           cp app/build/outputs/apk/release/app-release-unsigned.apk owner-unsigned.apk
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging owner-unsigned.apk > "$RUNNER_TEMP/owner.txt"
-          grep -q "package: name='dev.auvia' " "$RUNNER_TEMP/owner.txt"
-          if grep -q application-debuggable "$RUNNER_TEMP/owner.txt"; then exit 1; fi
+          bash .github/check-apk.sh owner owner-unsigned.apk > "$RUNNER_TEMP/owner.txt"
+          diff <(grep '^version' Auvia-build.txt) <(grep '^version' "$RUNNER_TEMP/owner.txt")
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: github.event_name == 'workflow_dispatch' && inputs.stable && github.ref == 'refs/heads/main'
         with:

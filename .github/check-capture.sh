@@ -1,26 +1,36 @@
 #!/usr/bin/env bash
 # Disposable CI emulator only, after instrumentation has uninstalled the test packages.
-set -eu
+set -euo pipefail
+identity=$(bash .github/check-apk.sh candidate Auvia-candidate.apk)
+export AUVIA_CAPTURE_PACKAGE
+AUVIA_CAPTURE_PACKAGE=$(sed -n 's/^package=//p' <<< "$identity")
 mkdir -p capture-check
 bash .github/check-emulator.sh || { adb exec-out screencap -p > capture-check/emulator-not-ready.png; exit 1; }
 adb install -r Auvia-candidate.apk
 adb shell settings put global animator_duration_scale 1
-adb shell am start -W -n dev.auvia.candidate145/dev.auvia.MainActivity
+adb shell am start -W -n "$AUVIA_CAPTURE_PACKAGE/dev.auvia.MainActivity"
 sleep 4
-adb shell dumpsys activity activities | grep -E '(ResumedActivity|topResumedActivity).*dev.auvia.candidate145'
+adb shell dumpsys activity activities | grep -E '(ResumedActivity|topResumedActivity)' | grep -F "$AUVIA_CAPTURE_PACKAGE/"
 mkdir -p capture-check
 # Exercise the 0.13 first-run flow and the two paths from the owner's recording.
 python3 - <<'PY'
-import re, subprocess, time, xml.etree.ElementTree as ET
+import os, re, subprocess, time, xml.etree.ElementTree as ET
+package = os.environ["AUVIA_CAPTURE_PACKAGE"]
 def tap(label):
     for attempt in range(3):
-        subprocess.run(["adb","shell","uiautomator","dump","/sdcard/auvia.xml"], capture_output=True)
-        dump = subprocess.run(["adb","exec-out","cat","/sdcard/auvia.xml"],capture_output=True).stdout
-        if b"</hierarchy>" not in dump:
+        subprocess.run(["adb","shell","rm","-f","/sdcard/auvia.xml"], check=True)
+        try:
+            subprocess.run(["adb","shell","uiautomator","dump","/sdcard/auvia.xml"], capture_output=True,
+                           timeout=20, check=True)
+            dump = subprocess.run(["adb","exec-out","cat","/sdcard/auvia.xml"], capture_output=True,
+                                  timeout=10, check=True).stdout
+            root = ET.fromstring(dump[dump.index(b"<?xml"):dump.index(b"</hierarchy>")+12])
+        except (subprocess.SubprocessError, ValueError, ET.ParseError):
             time.sleep(1)
             continue
-        root = ET.fromstring(dump[dump.index(b"<?xml"):dump.index(b"</hierarchy>")+12])
         for node in root.iter("node"):
+            if node.get("package") != package:
+                continue
             if any(value == label or value.startswith(label + "\n") or value.startswith(label + ", ")
                    for value in (node.get("text",""),node.get("content-desc",""))):
                 x,y,r,b=map(int,re.findall(r"\d+",node.get("bounds")))

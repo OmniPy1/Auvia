@@ -10,6 +10,28 @@ import org.junit.Assert.*
 class VoiceLibraryUiTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
 
+    @Test fun visualPickerUpdatesRenderedPreviewAndKeepsGlobalPreference() {
+        val vm = ui.runOnIdle { ViewModelProvider(ui.activity)[AuviaModel::class.java] }
+        ui.waitUntil(15000) { vm.loaded }
+        val original = ui.runOnIdle { vm.state.voice }
+        try {
+            ui.runOnIdle { vm.update(vm.state.copy(voice = original.copy(showVisual = true, look = VoiceLook.BARS))) }
+            ui.onNodeWithContentDescription("Open profile").performClick()
+            ui.onNodeWithText("Voice").performScrollTo().performClick()
+            ui.onNodeWithText("Visual", substring = false).performScrollTo().performClick()
+            ui.onNodeWithText("Aurora").performClick()
+            ui.onNodeWithTag("voice-visual-PREVIEW-AURORA", useUnmergedTree = true).assertExists()
+            ui.onNodeWithTag("voice-visual-PREVIEW-BARS", useUnmergedTree = true).assertDoesNotExist()
+            ui.runOnIdle {
+                assertEquals(VoiceLook.AURORA, vm.state.voice.look)
+                assertEquals(VoiceLook.AURORA, vm.effectiveVoice().look)
+                assertEquals(VoiceLook.AURORA, VoicePrefs.decode(vm.state.voice.encode()).look)
+            }
+        } finally {
+            ui.runOnIdle { vm.update(vm.state.copy(voice = original)) }
+        }
+    }
+
     @Test fun libraryFiltersAndFavoritesWithoutDownloading() {
         val vm = ui.runOnIdle { ViewModelProvider(ui.activity)[AuviaModel::class.java] }
         ui.waitUntil(15000) { vm.loaded }

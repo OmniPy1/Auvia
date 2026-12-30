@@ -32,13 +32,14 @@ internal data class WorkspacePack(
         require(!useSummary || summary.isNotBlank() || facts.any { it.enabled })
     }
 
-    fun hasExtras() = summary.isNotBlank() || facts.isNotEmpty() || briefs.isNotEmpty() || recipes.isNotEmpty()
+    fun hasExtras() = summary.isNotBlank() || facts.isNotEmpty() || briefs.isNotEmpty() || recipes.isNotEmpty() || look.isNotBlank() || transfer.includesHistory
 
     fun notices(): List<String> = if (!hasExtras()) listOf("Chats and notes only. Nothing in this file is run.") else buildList {
         if (summary.isNotBlank() || facts.isNotEmpty()) add("Personal memory is included. Memory already on this device is kept.")
         if (briefs.isNotEmpty()) add("Project instructions are included. Instructions already stored for a project are kept.")
         if (recipes.isNotEmpty()) add("Local text skills are included. A skill name already on this device is kept.")
         if (look.isNotBlank()) add("Appearance, voice and layout are included. They replace settings only when this device still has the original ones.")
+        if (transfer.includesHistory) add("Selected notes may contain older undo and redo versions, including removed text.")
         add("API keys, GitHub tokens and server addresses are not in this file.")
     }
 
@@ -72,7 +73,7 @@ internal fun Workspace.settingsAreOriginal() =
     appearance == Appearance() && voice == VoicePrefs() && dock == DockPrefs() &&
         palette == Finish.MIDNIGHT.tint && !black && personas.isEmpty() && chosen.isEmpty() &&
         styles.isEmpty() && agents.isEmpty() && favorites.isEmpty() && callLimit == 3 && synthesize &&
-        localOnly && weightId.isEmpty() && !freeOnly
+        localOnly && weightId.isEmpty() && !freeOnly && morningHour == -1 && !autoLocalModel
 
 internal fun Workspace.lookJson(): String {
     val people = JSONArray().apply { personas.take(24).forEach { put(JSONArray(listOf(it.name, it.greeting, it.style))) } }
@@ -94,6 +95,7 @@ internal fun Workspace.lookJson(): String {
         .put("callLimit", callLimit)
         .put("synthesize", synthesize)
         .put("morningHour", morningHour)
+        .put("autoLocalModel", autoLocalModel)
         .put("styles", savedStyles)
         .put("favorites", picks)
         .put("personas", people)
@@ -126,6 +128,7 @@ internal fun Workspace.withImportedLook(raw: String): Workspace {
             callLimit = json.optInt("callLimit", 3).also { require(it in 1..5) },
             synthesize = json.optBoolean("synthesize", true),
             morningHour = json.optInt("morningHour", -1).also { require(it in -1..23) },
+            autoLocalModel = json.optBoolean("autoLocalModel"),
             styles = savedStyles.keys().asSequence().associateWith { savedStyles.getString(it).also { value -> require(value.length <= 600) } },
             favorites = List(picks.length()) { picks.getString(it) }.also { ids -> require(ids.all { it.length in 1..128 }) },
             personas = List(people.length()) { index ->
@@ -149,7 +152,7 @@ internal fun Workspace.toPack(transfer: Transfer) = WorkspacePack(
     briefs = projectBriefs.filter { (key, value) -> validProjectName(key) && value.length <= 2000 }.entries
         .take(80).associate { it.key to it.value },
     recipes = recipes.distinctBy { it.name }.take(24),
-    look = lookJson()
+    look = if (settingsAreOriginal()) "" else lookJson()
 )
 
 internal object PackBackup {
@@ -183,7 +186,7 @@ internal object PackBackup {
             out.writeInt(raw.size)
             out.write(raw)
         }
-        val version = if (data.facts.size > 24 || data.facts.any { it.source != MemorySource.LEGACY || it.savedAt != 0L || it.expiresAt != 0L }) 4
+        val version = if (data.transfer.includesHistory) 5 else if (data.facts.size > 24 || data.facts.any { it.source != MemorySource.LEGACY || it.savedAt != 0L || it.expiresAt != 0L }) 4
             else if (data.facts.any { it.project.isNotBlank() || it.pinned || it.persona.isNotBlank() }) 3
             else if (data.look.isBlank()) 1 else 2
         out.writeInt(version)
@@ -221,6 +224,14 @@ internal object PackBackup {
         out.writeInt(data.recipes.size)
         data.recipes.forEach { field(it.encode().toString(), 2048) }
         if (version >= 2) field(data.look, 24000)
+        if (version >= 5) {
+            data.transfer.noteHistories.forEach { row ->
+                out.writeInt(row.past.size)
+                row.past.forEach { field(it, NOTE_REVISION_CHARS) }
+                out.writeInt(row.future.size)
+                row.future.forEach { field(it, NOTE_REVISION_CHARS) }
+            }
+        }
         val salt = ByteArray(16).also(random::nextBytes)
         val nonce = ByteArray(12).also(random::nextBytes)
         val plain = bytes.toByteArray()
@@ -253,7 +264,7 @@ internal object PackBackup {
                 data.readFully(raw)
                 return raw.decodeToString(throwOnInvalidSequence = true).also { require(it.length <= cap) }
             }
-            val version = number(4).also { require(it in 1..4) }
+            val version = number(5).also { require(it in 1..5) }
             val chats = List(number(200)) {
                 val title = field(90)
                 val folder = field(50)
@@ -272,12 +283,18 @@ internal object PackBackup {
             }
             val summary = field(1500)
             val useSummary = data.readBoolean()
-            val briefs = List(number(80)) { field(50) to field(2000) }.toMap()
-            require(briefs.size == briefs.keys.size)
+            val briefRows = List(number(80)) { field(50) to field(2000) }
+            val briefs = briefRows.toMap()
+            require(briefs.size == briefRows.size)
             val recipes = List(number(24)) { SkillRecipe.parse(field(2048)) }
             val look = if (version >= 2) field(24000) else ""
+            val histories = if (version >= 5) List(notes.size) {
+                val past = List(number(NOTE_REVISION_LIMIT)) { field(NOTE_REVISION_CHARS) }
+                val future = List(number(NOTE_REVISION_LIMIT - past.size)) { field(NOTE_REVISION_CHARS) }
+                NoteRevisions(past, future)
+            } else emptyList()
             require(data.read() == -1)
-            val pack = WorkspacePack(Transfer(chats, notes), summary, useSummary, facts, briefs, recipes, look)
+            val pack = WorkspacePack(Transfer(chats, notes, histories), summary, useSummary, facts, briefs, recipes, look)
             require(pack.transfer.size > 0 || pack.hasExtras())
             return pack
         } finally { plain.fill(0) }

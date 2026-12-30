@@ -51,10 +51,11 @@ internal fun Workspace.addNote(text: String): Workspace {
     return withNotes(listOf(text) + notes, listOf(NoteRevisions()) + noteHistoryRows())
 }
 
-/** Imported copies have no revision history; existing private histories remain attached. */
-internal fun Workspace.appendImportedNotes(incoming: List<String>): Workspace {
+/** Imported histories remain attached to their selected copies. Existing histories are unchanged. */
+internal fun Workspace.appendImportedNotes(incoming: List<String>, histories: List<NoteRevisions> = emptyList()): Workspace {
     require(incoming.isEmpty() || (notes.size + incoming.size <= NOTE_LIMIT && incoming.all { it.length <= NOTE_CHARS }))
-    return withNotes(notes + incoming, noteHistoryRows() + List(incoming.size) { NoteRevisions() })
+    require(histories.isEmpty() || histories.size == incoming.size)
+    return withNotes(notes + incoming, noteHistoryRows() + histories.ifEmpty { List(incoming.size) { NoteRevisions() } })
 }
 
 internal fun Workspace.editNote(index: Int, expected: String, next: String): Workspace {

@@ -124,6 +124,44 @@ class VoiceTest {
         assertTrue(voiceEnergy(VoicePhase.LISTEN, 0f, 2f, 0f) <= 1f)
     }
 
+    @Test fun everyVisualKeepsItsIdentityAcrossPhasesAndSpeakerOverrides() {
+        for (look in VoiceLook.entries) {
+            val saved = VoicePrefs(look = look).withOutput("device", VoicePrefs(voiceName = "android", look = VoiceLook.BARS))
+            val restored = VoicePrefs.decode(saved.encode())
+            for (speaker in listOf(restored, restored.forModel("device"), restored.previewOutput("supertonic:F1"))) {
+                for (phase in VoicePhase.entries) {
+                    for (trace in listOf(floatArrayOf(), floatArrayOf(.1f, .9f, .4f))) {
+                        for (still in listOf(false, true)) {
+                            val frame = requireNotNull(voiceVisualFrame(speaker, phase, 1.2f, .3f, .2f, trace, still))
+                            assertEquals(look, frame.look)
+                            assertTrue(frame.powerAt(.5f) in 0f..1f)
+                        }
+                    }
+                }
+            }
+            assertNull(voiceVisualFrame(restored.copy(showVisual = false), VoicePhase.SPEAK, 0f, 1f, 1f,
+                floatArrayOf(.8f), false))
+        }
+    }
+
+    @Test fun speechTraceShapesEnergyWithoutReplacingVisualAndMotionReductionIgnoresTrace() {
+        val prefs = VoicePrefs(look = VoiceLook.AURORA)
+        val trace = floatArrayOf(0f, 1f)
+        val speaking = requireNotNull(voiceVisualFrame(prefs, VoicePhase.SPEAK, 0f, .3f, 0f, trace, false))
+        assertTrue(speaking.powerAt(0f) < speaking.powerAt(.5f))
+        assertTrue(speaking.powerAt(.5f) < speaking.powerAt(1f))
+        assertEquals(speaking.powerAt(0f), speaking.powerAt(-1f), 0f)
+        assertEquals(speaking.powerAt(1f), speaking.powerAt(2f), 0f)
+        val preview = requireNotNull(voiceVisualFrame(prefs, VoicePhase.PREVIEW, 0f, .3f, 0f, trace, false))
+        assertEquals(preview.powerAt(0f), preview.powerAt(1f), 0f)
+        val reduced = requireNotNull(voiceVisualFrame(prefs, VoicePhase.SPEAK, 0f, .3f, 0f, trace, true))
+        assertEquals(.62f, reduced.powerAt(0f), 0f)
+        assertEquals(.62f, reduced.powerAt(1f), 0f)
+        val invalid = requireNotNull(voiceVisualFrame(prefs, VoicePhase.SPEAK, 0f, Float.NaN, Float.NaN,
+            floatArrayOf(Float.NaN), false))
+        assertTrue(invalid.powerAt(.5f).isFinite())
+    }
+
     @Test fun speechFileBecomesTheSamplesThatWereStored() {
         val body = byteArrayOf(0, 0, 0, 64.toByte())
         val wav = wavFile(16_000, body)

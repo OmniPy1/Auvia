@@ -100,4 +100,49 @@ class PackBackupTest {
         assertTrue(runCatching { opened.addTo(other) }.isFailure)
     }
 
+    @Test fun selectedNoteHistorySurvivesEncryptedCopyWithoutMixingDuplicateNotes() {
+        val original = Workspace(notes = listOf("Same", "Same"),
+            noteRevisions = listOf(NoteRevisions(listOf("First old")), NoteRevisions(listOf("Second old"), listOf("Second redo"))))
+        val transfer = Transfer(emptyList(), original.notes, original.noteHistoryRows()).selected(setOf(1))
+        assertTrue(transfer.includesHistory)
+        val pack = original.toPack(transfer)
+        assertTrue(pack.hasExtras())
+        assertTrue(runCatching { TextBackup.seal(transfer, pass) }.isFailure)
+        val opened = PackBackup.open(PackBackup.seal(pack, pass).inputStream(), pass)
+        assertEquals(transfer.noteHistories, opened.transfer.noteHistories)
+        val existing = Workspace(notes = listOf("Existing"), noteRevisions = listOf(NoteRevisions(listOf("Kept"))))
+        val imported = opened.addTo(existing)
+        assertEquals(listOf("Existing", "Same"), imported.notes)
+        assertEquals(listOf(NoteRevisions(listOf("Kept")), transfer.noteHistories.single()), imported.noteHistoryRows())
+        assertEquals("Second old", imported.undoNote(1, "Same").notes[1])
+        assertEquals("Second redo", imported.undoNote(1, "Same", redo = true).notes[1])
+    }
+
+    @Test fun noteHistoryCanBeExcludedAndLegacyFilesHaveNoHistory() {
+        val original = Workspace(notes = listOf("New"), noteRevisions = listOf(NoteRevisions(listOf("Old"))))
+        val transfer = Transfer(emptyList(), original.notes, original.noteHistoryRows()).copy(noteHistories = emptyList())
+        assertFalse(original.toPack(transfer).hasExtras())
+        val opened = openCopy(TextBackup.seal(transfer, pass), pass)
+        assertFalse(opened.transfer.includesHistory)
+        assertEquals(listOf(NoteRevisions()), opened.addTo(Workspace()).noteHistoryRows())
+    }
+
+    @Test fun settingsOnlyBackupKeepsSelectedVisualWithoutOverwritingCustomizedDevice() {
+        val source = Workspace(appearance = Appearance(typePercent = 120), autoLocalModel = true)
+        val pack = source.toPack(Transfer(emptyList(), emptyList()))
+        assertTrue(pack.hasExtras())
+        val restored = openCopy(PackBackup.seal(pack, pass), pass)
+        assertEquals(120, restored.addTo(Workspace()).appearance.typePercent)
+        assertTrue(restored.addTo(Workspace()).autoLocalModel)
+        val existing = Workspace(morningHour = 8)
+        assertEquals(existing.appearance, restored.addTo(existing).appearance)
+        assertEquals(8, restored.addTo(existing).morningHour)
+    }
+
+    @Test fun transferRejectsUnalignedAndOversizedNoteHistory() {
+        assertTrue(runCatching { Transfer(emptyList(), listOf("one"), listOf(NoteRevisions(), NoteRevisions())) }.isFailure)
+        val row = NoteRevisions(listOf("x".repeat(NOTE_REVISION_CHARS)))
+        assertTrue(runCatching { Transfer(emptyList(), listOf("one", "two"), listOf(row, row)) }.isFailure)
+    }
+
 }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
@@ -23,16 +24,46 @@ internal enum class VoicePhase { LISTEN, THINK, SPEAK, PREVIEW }
 /** Continuous energy for a voice visual. Speaking and previews keep moving without a microphone sample. */
 internal fun voiceEnergy(phase: VoicePhase, turn: Float, level: Float, pulse: Float): Float {
     val wave = sin(turn)
+    val acoustic = level.takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 0f
+    val beat = pulse.takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 0f
     return when (phase) {
-        VoicePhase.LISTEN -> .24f + .70f * level + .06f * wave
-        VoicePhase.SPEAK -> .38f + .20f * wave + .26f * pulse + .22f * level
+        VoicePhase.LISTEN -> .24f + .70f * acoustic + .06f * wave
+        VoicePhase.SPEAK -> .38f + .20f * wave + .26f * beat + .22f * acoustic
         VoicePhase.THINK -> .30f + .14f * wave
         VoicePhase.PREVIEW -> .48f + .24f * sin(turn * 2f)
     }.coerceIn(0f, 1f)
 }
 
+/** Audio changes the energy of a selected shape, never the identity of the shape. */
+internal class VoiceVisualFrame(
+    val look: VoiceLook,
+    private val power: Float,
+    private val trace: FloatArray
+) {
+    fun powerAt(position: Float): Float {
+        if (trace.isEmpty()) return power
+        val at = (position.takeIf(Float::isFinite) ?: 0f).coerceIn(0f, 1f) * (trace.size - 1)
+        val low = at.toInt()
+        val high = minOf(low + 1, trace.lastIndex)
+        fun sample(index: Int) = trace[index].takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 0f
+        val mix = sample(low) + (sample(high) - sample(low)) * (at - low)
+        return (.65f * power + .35f * mix).coerceIn(0f, 1f)
+    }
+}
+
+internal fun voiceVisualFrame(prefs: VoicePrefs, phase: VoicePhase, turn: Float,
+                              level: Float, pulse: Float, trace: FloatArray,
+                              still: Boolean): VoiceVisualFrame? {
+    if (!prefs.showVisual) return null
+    val power = if (still) .62f else voiceEnergy(phase, turn, level, pulse)
+    return VoiceVisualFrame(prefs.look, power,
+        if (!still && phase == VoicePhase.SPEAK) trace else EMPTY_VOICE_TRACE)
+}
+
+private val EMPTY_VOICE_TRACE = FloatArray(0)
+
 @Composable
-internal fun ThinkingWave(prefs: VoicePrefs = VoicePrefs()) {
+internal fun ThinkingWave(prefs: VoicePrefs) {
     VoiceGraphic(prefs, VoicePhase.THINK, height = 38.dp)
 }
 
@@ -43,17 +74,18 @@ internal fun VoiceGraphic(
     phase: VoicePhase,
     level: Float = 0f,
     beat: Int = 0,
-    trace: FloatArray = FloatArray(0),
+    trace: FloatArray = EMPTY_VOICE_TRACE,
     height: Dp = 86.dp,
-    expanded: Boolean = false
+    expanded: Boolean = false,
+    paused: Boolean = false
 ) {
     if (!prefs.showVisual) return
-    val still = LocalStyle.current.reduceMotion
+    val still = LocalStyle.current.reduceMotion || paused
     val cycle = 3000
     val pulse = remember { Animatable(0f) }
-    val strength = animateFloatAsState(if (still) 0f else level,
+    val strength = animateFloatAsState(if (still) 0f else level.takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 0f,
         animationSpec = if (still) snap() else tween(100), label = "Voice intensity")
-    LaunchedEffect(beat, still) {
+    LaunchedEffect(beat, still, phase) {
         if (phase == VoicePhase.SPEAK && beat > 0 && !still) {
             pulse.snapTo(1f)
             pulse.animateTo(0f, tween(280))
@@ -66,34 +98,18 @@ internal fun VoiceGraphic(
         Brush.horizontalGradient(listOf(colors.secondary, colors.primary, colors.secondary))
     }
     val line = remember { Path() }
-    Canvas(Modifier.fillMaxWidth().height(height)) {
+    Canvas(Modifier.fillMaxWidth().height(height).testTag("voice-visual-${phase.name}-${prefs.look.name}")) {
         val turn = 6.2831855f
         val t = if (spin == null) 1.2f else turn * spin.value
-        val power = if (still) .62f else voiceEnergy(phase, t, strength.value,
-            if (phase == VoicePhase.SPEAK) pulse.value else 0f)
+        val frame = voiceVisualFrame(prefs, phase, t, strength.value,
+            if (phase == VoicePhase.SPEAK) pulse.value else 0f, trace, still) ?: return@Canvas
         val width = if (expanded) size.width else minOf(size.width * .96f, 310.dp.toPx())
         if (width <= 0f || size.height <= 0f) return@Canvas
         val left = center.x - width / 2f
-        val live = phase == VoicePhase.SPEAK && trace.isNotEmpty()
-        // Speaking without a waveform is one orb. Never stack that orb on the ribbon.
-        if (!expanded && phase == VoicePhase.SPEAK && !live && size.height >= 48.dp.toPx()) {
-            voiceOrb(t, power, colors.primary, colors.secondary)
-            return@Canvas
-        }
         val frequency = if (phase == VoicePhase.SPEAK || phase == VoicePhase.PREVIEW) prefs.pitch / 100f else 1f
-        if (live && !still && !expanded) {
-            val slot = width / trace.size
-            trace.forEachIndexed { i, amp ->
-                val px = left + slot * (i + .5f)
-                val half = size.height * (.035f + .46f * amp.coerceIn(0f, 1f))
-                drawLine(ink, Offset(px, center.y - half), Offset(px, center.y + half),
-                    strokeWidth = minOf(4.dp.toPx(), slot * .55f), cap = StrokeCap.Round)
-            }
-            return@Canvas
-        }
-        when (prefs.look) {
+        when (frame.look) {
             VoiceLook.AURORA, VoiceLook.LIQUID, VoiceLook.MINIMAL -> {
-                val layers = when (prefs.look) {
+                val layers = when (frame.look) {
                     VoiceLook.AURORA -> 5
                     VoiceLook.LIQUID -> 3
                     else -> 1
@@ -104,33 +120,33 @@ internal fun VoiceGraphic(
                     for (i in 0..count) {
                         val x = i.toFloat() / count
                         val envelope = .08f + .92f * sin(x * turn / 2f)
-                        val wave = when (prefs.look) {
+                        val wave = when (frame.look) {
                             VoiceLook.AURORA -> sin(x * turn * 1.4f - t + layer * .5f) * .64f +
-                                cos(x * turn * 2.6f + t * .5f) * .36f
+                                cos(x * turn * 2.6f + t) * .36f
                             VoiceLook.LIQUID -> sin(x * turn * 1.1f + t + layer * .55f) * .8f +
                                 sin(x * turn * 3f - t) * .2f
                             else -> sin(x * turn * 3f - t)
                         }
-                        val amplitude = if (prefs.look == VoiceLook.MINIMAL) .18f else .32f
+                        val amplitude = if (frame.look == VoiceLook.MINIMAL) .18f else .32f
                         val px = left + width * x
-                        val py = center.y + size.height * power * amplitude * envelope * wave
+                        val py = center.y + size.height * frame.powerAt(x) * amplitude * envelope * wave
                         if (i == 0) line.moveTo(px, py) else line.lineTo(px, py)
                     }
-                    if (prefs.look == VoiceLook.AURORA) drawPath(line, ink, alpha = .10f,
+                    if (frame.look == VoiceLook.AURORA) drawPath(line, ink, alpha = .10f,
                         style = Stroke(width = 11.dp.toPx(), cap = StrokeCap.Round))
                     drawPath(line, ink, alpha = if (layers == 1) 1f else .3f + .15f * layer,
-                        style = Stroke(width = (if (prefs.look == VoiceLook.LIQUID) 4f else 1.8f).dp.toPx(),
+                        style = Stroke(width = (if (frame.look == VoiceLook.LIQUID) 4f else 1.8f).dp.toPx(),
                             cap = StrokeCap.Round))
                 }
             }
-            VoiceLook.GLOW -> voiceOrb(t, power, colors.primary, colors.secondary)
+            VoiceLook.GLOW -> voiceOrb(t, frame.powerAt(1f), colors.primary, colors.secondary)
             VoiceLook.PULSE -> {
                 val unit = minOf(width / 8f, size.height / 6f)
                 repeat(5) { i ->
                     val x = center.x + (i - 2) * unit
                     val energy = .65f + .35f * sin(t * 3f + i * 1.5f)
                     val extent = (3 - kotlin.math.abs(i - 2)) * .80f
-                    val half = unit * (.025f + extent * energy * power)
+                    val half = unit * (.025f + extent * energy * frame.powerAt(i / 4f))
                     drawLine(colors.primary, Offset(x, center.y - half), Offset(x, center.y + half),
                         strokeWidth = unit * .52f, cap = StrokeCap.Round)
                 }
@@ -148,7 +164,7 @@ internal fun VoiceGraphic(
                             .24f * cos(2.75f * u + t - lag) +
                             .11f * sin(4.6f * u - t * 2f + lag * 2f)
                         val px = left + width * x
-                        val py = center.y + envelope * size.height * (shape * power * .445f + lag * .07f)
+                        val py = center.y + envelope * size.height * (shape * frame.powerAt(x) * .445f + lag * .07f)
                         if (i == 0) line.moveTo(px, py) else line.lineTo(px, py)
                     }
                     if (expanded && layer == 3) {
@@ -165,7 +181,7 @@ internal fun VoiceGraphic(
                     line.reset()
                     for (i in 0..72) {
                         val angle = i / 72f * turn
-                        val r = radius * (.48f + .071f * layer + power * .17f * sin(angle * 3f - t + layer * .89f))
+                        val r = radius * (.48f + .071f * layer + frame.powerAt(.5f + .5f * cos(angle)) * .17f * sin(angle * 3f - t + layer * .89f))
                         val x = center.x + cos(angle) * r
                         val y = center.y + sin(angle) * r
                         if (i == 0) line.moveTo(x, y) else line.lineTo(x, y)
@@ -179,7 +195,7 @@ internal fun VoiceGraphic(
                 val x = (i + .5f) / 29f
                 val px = left + width * x
                 val ripple = .62f + .38f * cos(x * turn * 3f * frequency - t * 2f)
-                val half = size.height * (.04f + .36f * power * ripple * sin(turn * x / 2f))
+                val half = size.height * (.04f + .36f * frame.powerAt(x) * ripple * sin(turn * x / 2f))
                 drawLine(ink, Offset(px, center.y - half), Offset(px, center.y + half),
                     strokeWidth = minOf(5.dp.toPx(), width / 48f), cap = StrokeCap.Round)
             }
@@ -191,8 +207,8 @@ private fun DrawScope.voiceOrb(turn: Float, power: Float, primary: Color, second
     val base = minOf(size.minDimension, size.width * .72f) * (.20f + .18f * power)
     if (base <= 0f) return
     repeat(3) { layer ->
-        val angle = turn * .65f + layer * 2.0943952f
-        val spot = Offset(center.x + cos(angle) * base * .30f, center.y + sin(angle * 1.15f) * base * .18f)
+        val angle = turn + layer * 2.0943952f
+        val spot = Offset(center.x + cos(angle) * base * .30f, center.y + sin(angle) * base * .18f)
         val radius = base * (.82f + .18f * sin(turn * 2f + layer))
         val ink = if (layer == 1) secondary else primary
         drawCircle(Brush.radialGradient(

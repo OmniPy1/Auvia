@@ -105,6 +105,12 @@ internal fun VoiceLibrarySheet(
                         }
                     }
                 }
+                if (voice.previewing && prefs.showVisual) {
+                    val live = voice.speaking || voice.paused
+                    VoiceGraphic(output.copy(look = prefs.look, showVisual = prefs.showVisual),
+                        if (live) VoicePhase.SPEAK else VoicePhase.THINK, level = voice.level,
+                        beat = voice.speechBeat, trace = voice.trace, height = 62.dp, paused = voice.paused)
+                }
                 if (matches.isEmpty()) Text("No voices match. Try another filter.")
                 matches.drop(currentPage * 8).take(8).forEach { item ->
                     key(item.category, item.id) {

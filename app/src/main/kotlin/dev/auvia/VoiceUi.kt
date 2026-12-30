@@ -72,8 +72,8 @@ fun VoiceStatus(vm: AuviaModel) {
     val voice = vm.voice
     ChatWakeIndicator(vm)
     if (voice.status.isBlank() || voice.capturing || voice.sessionVisible || voice.previewing) return
-    if (voice.speaking) VoiceGraphic(vm.effectiveVoice(), VoicePhase.SPEAK, level = voice.level,
-        beat = voice.speechBeat, trace = voice.trace, height = 76.dp)
+    if (voice.speaking || voice.paused) VoiceGraphic(vm.effectiveVoice(), VoicePhase.SPEAK, level = voice.level,
+        beat = voice.speechBeat, trace = voice.trace, height = 76.dp, paused = voice.paused)
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Text(voice.status, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
             style = MaterialTheme.typography.bodySmall)
@@ -283,7 +283,7 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
     val showText = vm.state.voice.liveTranscript
     val phase = when {
         voice.capturing && !voice.ending -> VoicePhase.LISTEN
-        voice.speaking -> VoicePhase.SPEAK
+        voice.speaking || voice.paused -> VoicePhase.SPEAK
         else -> VoicePhase.THINK
     }
     val inactive = muted || interrupted || voice.paused
@@ -301,8 +301,9 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
                 // Only the transcript scrolls. The waveform retains its own full-bleed viewport.
                 if (visual) BoxWithConstraints(Modifier.fillMaxWidth().weight(.44f),
                     contentAlignment = Alignment.Center) {
-                    if (!inactive) VoiceGraphic(vm.effectiveVoice(), phase, level = voice.level,
-                        beat = voice.speechBeat, trace = voice.trace, height = minOf(maxHeight, 320.dp), expanded = true)
+                    if (!muted && !interrupted) VoiceGraphic(vm.effectiveVoice(), phase, level = voice.level,
+                        beat = voice.speechBeat, trace = voice.trace, height = minOf(maxHeight, 320.dp),
+                        expanded = true, paused = voice.paused)
                 }
                 Column(horizontal.fillMaxWidth().weight(.56f).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
@@ -726,11 +727,12 @@ private fun SpeakerDeck(names: List<String>, selected: Int, sample: VoicePrefs, 
                     0f to Color.Transparent, .72f to Color.Transparent,
                     1f to colors.primary.copy(alpha = if (active) .16f else .02f)
                 ))) {
-                    if (sample.showVisual && (active || !voice.previewing)) {
-                        val live = active && voice.previewing && voice.speaking
+                    if (sample.showVisual) {
+                        val live = active && voice.previewing && (voice.speaking || voice.paused)
                         VoiceGraphic(sample, if (live) VoicePhase.SPEAK else VoicePhase.PREVIEW,
                             level = if (live) voice.level else 0f, beat = if (live) voice.speechBeat else 0,
-                            trace = if (live) voice.trace else FloatArray(0), height = edge * .68f)
+                            trace = if (live) voice.trace else FloatArray(0), height = edge * .68f,
+                            paused = !active || (live && voice.paused))
                     }
                     Text(names[page].substringBefore(" · "),
                         Modifier.align(if (sample.showVisual) Alignment.BottomCenter else Alignment.Center).padding(12.dp),
