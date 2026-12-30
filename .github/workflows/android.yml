@@ -101,10 +101,13 @@ jobs:
           disable-animations: false
           avd-name: auvia-visual
           force-avd-creation: true
+          # Use current automatic software rendering without guest Vulkan on the visual AVD.
+          # Keep the same logical viewport while reducing GPU pixel pressure on hosted CI.
+          emulator-options: -no-window -gpu software -feature -Vulkan -no-snapshot -noaudio -no-boot-anim
           script: |
             mkdir -p capture-check
-            timeout -k 5s 20s adb shell wm size 720x1440
-            timeout -k 5s 20s adb shell wm density 300
+            timeout -k 5s 20s adb shell wm size 540x1080
+            timeout -k 5s 20s adb shell wm density 225
             timeout -k 10s 8m bash .github/check-capture.sh || { timeout -k 5s 15s adb devices -l || true; free -h; df -h "$HOME"; timeout -k 5s 20s adb logcat -d -t 300 || true; exit 1; }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always() && hashFiles('capture-check/*.png') != ''
