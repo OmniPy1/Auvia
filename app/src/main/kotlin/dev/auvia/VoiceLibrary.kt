@@ -46,6 +46,8 @@ internal fun matchingVoices(
                 "Installed" -> entry.installed
                 "Favorites" -> entry.id in prefs.favoriteSpeakers
                 "Recent" -> entry.id in prefs.recentSpeakers
+                "Available to download" -> !entry.installed
+                "Supertonic 2", "Supertonic 3" -> entry.category == filter
                 "Neural packs" -> entry.category != "Android"
                 "Android" -> entry.category == "Android"
                 else -> true
@@ -62,7 +64,7 @@ internal fun VoiceLibrarySheet(
     val prefs = vm.state.voice
     val entries = voiceLibrary(voice.speakers, voice.installedPacks)
     val languages = listOf("") + entries.flatMap { it.languages }.filter(String::isNotBlank).distinct().sorted()
-    val filters = listOf("All", "Installed", "Favorites", "Recent", "Neural packs", "Android")
+    val filters = listOf("All", "Installed", "Available to download", "Favorites", "Recent", "Neural packs", "Supertonic 2", "Supertonic 3", "Android")
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("All") }
     var language by remember { mutableStateOf("") }
@@ -120,7 +122,9 @@ internal fun VoiceLibrarySheet(
                                     Column(Modifier.weight(1f)) {
                                         Text(item.name, style = MaterialTheme.typography.titleSmall)
                                         Text(item.detail, style = MaterialTheme.typography.bodySmall)
-                                        if (!item.installed) Text("Install ${item.category} from Voices.", style = MaterialTheme.typography.labelSmall)
+                                        if (!item.installed) SpeechPack.fromId(item.id)?.let { pack ->
+                                            Text("Pack · ${pack.megabytes} MB · Get from Voices", style = MaterialTheme.typography.labelSmall)
+                                        }
                                     }
                                     if (item.id.isNotEmpty()) IconButton(onClick = {
                                         val now = vm.state

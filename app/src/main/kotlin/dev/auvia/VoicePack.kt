@@ -9,6 +9,11 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun VoicePack(vm: AuviaModel, overrideKey: String?) {
+    val policy = vm.state.voice.unmeteredVoiceDownloads
+    VoiceOption("Unmetered voice downloads only", "Stop large voice-pack downloads if your connection becomes metered. Turn off to permit mobile data.", policy) {
+        if (vm.voice.packProgress >= 0) vm.notice = "Cancel the active voice download before changing this setting."
+        else vm.update(vm.state.copy(voice = vm.state.voice.copy(unmeteredVoiceDownloads = it)))
+    }
     SpeechPack.entries.reversed().forEach { pack ->
         key(pack) { PackPanel(vm, overrideKey, pack) }
     }
@@ -26,7 +31,7 @@ private fun PackPanel(vm: AuviaModel, overrideKey: String?, pack: SpeechPack) {
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(pack.title, style = MaterialTheme.typography.titleMedium)
-            Text("10 neural voices · ${pack.languages.size} languages · Offline", style = MaterialTheme.typography.bodyMedium)
+            Text("10 neural voices · ${pack.languages.size} languages · Offline · ${pack.megabytes} MB", style = MaterialTheme.typography.bodyMedium)
             if (busy && voice.activePack == pack) {
                 if (voice.packChecking || voice.packRemoving) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -59,6 +64,7 @@ private fun PackPanel(vm: AuviaModel, overrideKey: String?, pack: SpeechPack) {
                     if (remove) Text("Delete this pack and return its selections to Android speech.")
                     else {
                         Text("Download about ${pack.megabytes} MB from Hugging Face. No account or API key. Replies stay on this device for speech.")
+                        if (vm.state.voice.unmeteredVoiceDownloads) Text("Requires an unmetered network.")
                         if (damaged) Text("The existing files are kept until a verified replacement is ready.")
                         else Text("Starts with voice F1.")
                         TextButton(onClick = {
@@ -73,7 +79,7 @@ private fun PackPanel(vm: AuviaModel, overrideKey: String?, pack: SpeechPack) {
                     confirm = false
                     val removePack = remove
                     val before = vm.state.voice
-                    voice.installPack(removePack, pack) {
+                    voice.installPack(removePack, pack, before.unmeteredVoiceDownloads) {
                         val now = vm.state.voice
                         if (removePack) vm.update(vm.state.copy(voice = now.withoutNeuralVoices(pack)))
                         else if (damaged) vm.notice = "Voice pack repaired. Your voice selections were kept."

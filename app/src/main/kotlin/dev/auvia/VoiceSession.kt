@@ -114,3 +114,20 @@ internal fun sharedVoicePrompt(chat: Conversation, destination: VoiceDestination
     if (recent.isEmpty()) return chat.draft
     return contextWindow(chat.copy(turns = recent), budget = ChatBudget(12000, 6)).prompt
 }
+
+
+/** Once private playback reaches a headset, never silently continue on another route. */
+internal class PrivatePlaybackRoute {
+    private var headsetId: Int? = null
+    fun observe(id: Int?, headset: Boolean): Boolean {
+        val prior = headsetId
+        if (prior != null && (id != prior || !headset)) return false
+        if (headset && id != null) headsetId = id
+        return true
+    }
+    fun reset() { headsetId = null }
+}
+
+enum class ReplyGap(val title: String, val millis: Long) {
+    QUICK("Quick", 450L), NATURAL("Natural", 900L), RELAXED("Relaxed", 1600L)
+}

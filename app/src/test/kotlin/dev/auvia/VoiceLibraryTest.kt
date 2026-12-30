@@ -56,4 +56,12 @@ class VoiceLibraryTest {
         assertTrue(japanese.all { it.category == "Supertonic 3" })
         assertTrue(matchingVoices(entries, "", "All", prefs, "fa").isEmpty())
     }
+
+    @Test fun downloadAndEngineFiltersRespectInstallationAndLanguage() {
+        val catalog = voiceLibrary(emptyList(), setOf(SpeechPack.STUDIO))
+        assertEquals(10, matchingVoices(catalog, "", "Available to download", VoicePrefs()).size)
+        assertTrue(matchingVoices(catalog, "", "Available to download", VoicePrefs(), "ja").isEmpty())
+        assertEquals(10, matchingVoices(catalog, "", "Supertonic 3", VoicePrefs(), "ja").size)
+        assertEquals(10, matchingVoices(catalog, "", "Supertonic 2", VoicePrefs()).size)
+    }
 }

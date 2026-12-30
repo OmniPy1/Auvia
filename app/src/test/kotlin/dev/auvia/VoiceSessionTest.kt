@@ -141,4 +141,24 @@ class VoiceSessionTest {
         assertFalse(freshInformation("Rewrite the latest version of my letter"))
         assertFalse(freshInformation("What is my password?"))
     }
+
+    @Test fun headsetRouteLossStopsInsteadOfReturningToSpeaker() {
+        val route = PrivatePlaybackRoute()
+        assertTrue(route.observe(null, false))
+        assertTrue(route.observe(1, false))
+        assertTrue(route.observe(8, true))
+        assertTrue(route.observe(8, true))
+        assertFalse(route.observe(1, false))
+        assertFalse(route.observe(null, false))
+        assertFalse(route.observe(9, true))
+    }
+
+    @Test fun newPlaybackSessionCanChooseAnotherOutput() {
+        val route = PrivatePlaybackRoute()
+        assertTrue(route.observe(8, true))
+        route.reset()
+        assertTrue(route.observe(1, false))
+        assertTrue(route.observe(2, true))
+        assertFalse(route.observe(2, false))
+    }
 }

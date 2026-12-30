@@ -126,7 +126,7 @@ jobs:
           # 0.14.8 baseline plus continuity and routing regressions.
           # Deliberate suite reductions should be reviewed alongside this gate.
           suites = {"core/build/test-results": 15,
-                    "app/build/test-results": 269,
+                    "app/build/test-results": 273,
                     "app/build/outputs/androidTest-results": 42}
           report = {}
           ok = True

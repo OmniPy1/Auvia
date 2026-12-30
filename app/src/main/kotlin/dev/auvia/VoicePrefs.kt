@@ -53,7 +53,9 @@ data class VoicePrefs(
     val favoriteSpeakers: List<String> = emptyList(),
     val recentSpeakers: List<String> = emptyList(),
     val pronunciations: Map<String, String> = emptyMap(),
-    val neuralLanguage: String = "en"
+    val neuralLanguage: String = "en",
+    val replyGap: ReplyGap = ReplyGap.QUICK,
+    val unmeteredVoiceDownloads: Boolean = true
 ) {
     init {
         require(speed in 50..200 && pitch in 70..130)
@@ -97,6 +99,7 @@ data class VoicePrefs(
         .put("liveTranscript", liveTranscript).put("soundEffects", soundEffects).put("voiceAutoSend", voiceAutoSend)
         .put("voiceBrowser", voiceBrowser)
         .put("chatWake", chatWake)
+        .put("replyGap", replyGap.name).put("unmeteredVoiceDownloads", unmeteredVoiceDownloads)
         .put("favoriteSpeakers", JSONArray(favoriteSpeakers))
         .put("recentSpeakers", JSONArray(recentSpeakers))
         .put("pronunciations", JSONObject(pronunciations))
@@ -133,7 +136,9 @@ data class VoicePrefs(
                     if (value != null && validPronunciation(key, value)) key to value else null
                 }.toMap()
             }.orEmpty(),
-            neuralLanguage = json.optString("neuralLanguage").takeIf { it in studioVoiceLanguages } ?: "en"
+            neuralLanguage = json.optString("neuralLanguage").takeIf { it in studioVoiceLanguages } ?: "en",
+            replyGap = ReplyGap.entries.firstOrNull { it.name == json.optString("replyGap") } ?: ReplyGap.QUICK,
+            unmeteredVoiceDownloads = json.optBoolean("unmeteredVoiceDownloads", true)
         )
     }
 }

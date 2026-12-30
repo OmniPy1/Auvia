@@ -46,4 +46,19 @@ class SpeechPrefsTest {
         assertEquals("en", VoicePrefs.decode(saved.encode().put("neuralLanguage", "unknown")).neuralLanguage)
         assertEquals("en", VoicePrefs.decode(saved.encode().apply { remove("neuralLanguage") }).neuralLanguage)
     }
+
+    @Test fun replyGapAndDownloadPolicyRoundTripGlobally() {
+        val prefs = VoicePrefs(replyGap = ReplyGap.RELAXED, unmeteredVoiceDownloads = false,
+            modelVoices = mapOf("device" to VoiceOutput("android", 110, 100)))
+        val restored = VoicePrefs.decode(prefs.encode())
+        assertEquals(prefs, restored)
+        assertEquals(1600L, restored.forModel("device").replyGap.millis)
+        assertFalse(restored.forModel("device").unmeteredVoiceDownloads)
+        val old = VoicePrefs.decode(prefs.encode().apply {
+            remove("replyGap")
+            remove("unmeteredVoiceDownloads")
+        })
+        assertEquals(ReplyGap.QUICK, old.replyGap)
+        assertTrue(old.unmeteredVoiceDownloads)
+    }
 }

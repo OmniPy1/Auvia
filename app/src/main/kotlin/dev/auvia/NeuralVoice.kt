@@ -1,6 +1,8 @@
 package dev.auvia
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -38,6 +40,20 @@ internal enum class SpeechPack(
     companion object {
         fun fromId(id: String) = entries.firstOrNull { id.startsWith(it.prefix) }
     }
+}
+
+internal const val UNMETERED_VOICE_NOTICE = "Voice downloads require an unmetered connection. Connect to unmetered Wi-Fi or change the download setting."
+internal class MeteredVoiceDownload : IOException(UNMETERED_VOICE_NOTICE)
+
+internal fun voiceDownloadAllowed(context: Context, unmeteredOnly: Boolean): Boolean {
+    if (!unmeteredOnly) return true
+    return runCatching {
+        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return@runCatching false
+        val active = manager.activeNetwork ?: return@runCatching false
+        val caps = manager.getNetworkCapabilities(active) ?: return@runCatching false
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }.getOrDefault(false)
 }
 
 /** Only an explicit install contacts Hugging Face. Neither the text nor voice selection enters a URL. */
@@ -83,7 +99,7 @@ internal object NeuralVoice {
         }
     }
 
-    suspend fun install(context: Context, pack: SpeechPack = SpeechPack.CLASSIC, progress: suspend (Int) -> Unit) = withContext(Dispatchers.IO) {
+    suspend fun install(context: Context, pack: SpeechPack = SpeechPack.CLASSIC, unmeteredOnly: Boolean = false, progress: suspend (Int) -> Unit) = withContext(Dispatchers.IO) {
         mutex.withLock {
             val home = pack.home(context)
             if (complete(home, pack)) {
@@ -98,6 +114,10 @@ internal object NeuralVoice {
                     verified.remove(pack)
                 }
             }
+            fun requireConnection() {
+                if (!voiceDownloadAllowed(context, unmeteredOnly)) throw MeteredVoiceDownload()
+            }
+            requireConnection()
             val staging = pack.staging(context)
             check(staging.deleteRecursively() && staging.mkdir())
             try {
@@ -107,6 +127,7 @@ internal object NeuralVoice {
                     .readTimeout(45, TimeUnit.SECONDS)
                     .callTimeout(15, TimeUnit.MINUTES)
                     .addNetworkInterceptor { chain ->
+                        requireConnection()
                         val url = chain.request().url
                         check(url.isHttps && (url.host == "huggingface.co" ||
                             url.host.endsWith(".huggingface.co") || url.host.endsWith(".hf.co")))
@@ -116,6 +137,7 @@ internal object NeuralVoice {
                 var last = -1
                 suspend fun fetch(path: String, digest: String? = null) {
                     currentCoroutineContext().ensureActive()
+                    requireConnection()
                     val sha = MessageDigest.getInstance("SHA-256")
                     val request = Request.Builder().url("${pack.repo}/resolve/${pack.revision}/$path").build()
                     val target = File(staging, path.substringAfterLast('/'))
@@ -132,6 +154,7 @@ internal object NeuralVoice {
                                     var length = 0L
                                     while (true) {
                                         currentCoroutineContext().ensureActive()
+                                        requireConnection()
                                         val count = stream.read(buffer)
                                         if (count < 0) break
                                         length += count

@@ -90,10 +90,11 @@ class VoiceController(private val app: Application) {
         }
     }
 
-    internal fun installPack(remove: Boolean = false, pack: SpeechPack = SpeechPack.CLASSIC, ready: () -> Unit = {}) {
+    internal fun installPack(remove: Boolean = false, pack: SpeechPack = SpeechPack.CLASSIC, unmeteredOnly: Boolean = false, ready: () -> Unit = {}) {
         if (installJob?.isActive == true) return
         activePack = pack
         if (!remove && networkPolicy.offline) { packMessage = OFFLINE_NOTICE; return }
+        if (!remove && !voiceDownloadAllowed(app, unmeteredOnly)) { packMessage = UNMETERED_VOICE_NOTICE; return }
         stop()
         packProgress = 0
         packRemoving = remove
@@ -102,7 +103,7 @@ class VoiceController(private val app: Application) {
             try {
                 withContext(Dispatchers.IO) {
                     if (remove) NeuralVoice.remove(app, pack)
-                    else NeuralVoice.install(app, pack) { value ->
+                    else NeuralVoice.install(app, pack, unmeteredOnly) { value ->
                         withContext(Dispatchers.Main.immediate) { packProgress = value }
                     }
                 }
@@ -113,6 +114,8 @@ class VoiceController(private val app: Application) {
             } catch (cancelled: CancellationException) {
                 packMessage = "Download canceled."
                 throw cancelled
+            } catch (_: MeteredVoiceDownload) {
+                packMessage = UNMETERED_VOICE_NOTICE
             } catch (_: Exception) {
                 packMessage = if (remove) "Could not remove the pack. Stop audio and retry."
                     else "Could not install voices. Check storage and connection, then retry."
@@ -165,7 +168,10 @@ class VoiceController(private val app: Application) {
         if (!enabled) stopBarge()
         else if (sessionVisible && speaking && !paused) player?.let { armBarge(generation, it) }
     }
-    private var routed = false
+    private val privateRoute = PrivatePlaybackRoute()
+    private var routeListener: AudioRouting.OnRoutingChangedListener? = null
+    internal var headsetPlayback by mutableStateOf(false)
+        private set
     internal var level by mutableFloatStateOf(0f)
         private set
     internal var trace by mutableStateOf(FloatArray(32))
@@ -203,6 +209,7 @@ class VoiceController(private val app: Application) {
         caption = ""
         unfinished = ""
         clearRoute()
+        privateRoute.reset()
         neuralJob?.cancel()
         neuralJob = null
         player?.let { track -> runCatching { track.pause(); track.flush() } }
@@ -305,7 +312,7 @@ class VoiceController(private val app: Application) {
             paused = !paused
             speaking = !paused
             status = if (paused) "Paused" else "Speaking"
-            if (paused) stopBarge() else if (sessionVisible && allowBarge) armBarge(generation, track)
+            if (paused) stopBarge() else updateRoute(track, generation)
             timeout(if (paused) 300000 else 120000)
         } catch (_: Exception) {
             fail("Playback interrupted.")
@@ -375,8 +382,8 @@ class VoiceController(private val app: Application) {
                             if (written == 0L) {
                                 requestFocus(session)
                                 track.play()
-                                status = armPlayback(track, session)
                                 speaking = true
+                                armPlayback(track, session)
                             }
                             queue.addLast(MeterClip(written, samples, phrase))
                             var start = 0
@@ -397,8 +404,8 @@ class VoiceController(private val app: Application) {
                     }
                 } finally {
                     if (session == generation) {
-                        player = null
                         clearRoute()
+                        player = null
                     }
                     track.release()
                 }
@@ -548,31 +555,31 @@ class VoiceController(private val app: Application) {
         next()
     }
 
-    private fun speechOutput(): AudioDeviceInfo? {
-        val outputs = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-        val types = buildList {
-            add(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
-            add(AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
-            add(AudioDeviceInfo.TYPE_WIRED_HEADSET)
-            add(AudioDeviceInfo.TYPE_WIRED_HEADPHONES)
-            add(AudioDeviceInfo.TYPE_USB_HEADSET)
-            if (Build.VERSION.SDK_INT >= 31) add(AudioDeviceInfo.TYPE_BLE_HEADSET)
+    // Let Android choose its current media output. Connected devices alone do not
+    // prove that playback is routed to a headset.
+    private fun armPlayback(track: AudioTrack, session: Long) {
+        status = "Speaking"
+        val listener = AudioRouting.OnRoutingChangedListener {
+            if (session == generation && player === track && !paused) updateRoute(track, session)
         }
-        return types.firstNotNullOfOrNull { type -> outputs.firstOrNull { it.isSink && it.type == type } }
+        routeListener = listener
+        track.addOnRoutingChangedListener(listener, main)
+        // A newly started track may not yet report a device. A route callback will follow.
+        if (runCatching { track.routedDevice }.getOrNull() != null) updateRoute(track, session)
     }
 
-    private fun armPlayback(track: AudioTrack, session: Long): String {
-        val device = runCatching { speechOutput() }.getOrNull()
-        val headset = device != null && runCatching { track.setPreferredDevice(device) }.getOrDefault(false)
-        if (headset && device != null && sessionVisible && Build.VERSION.SDK_INT >= 31) {
-            routed = runCatching {
-                val available = audio.availableCommunicationDevices.firstOrNull { it.id == device.id }
-                available != null && audio.setCommunicationDevice(available)
-            }.getOrDefault(false)
+    private fun updateRoute(track: AudioTrack, session: Long) {
+        if (session != generation || player !== track) return
+        val device = runCatching { track.routedDevice }.getOrNull()
+        val headset = device?.let { isHeadsetType(it.type) } == true
+        if (!privateRoute.observe(device?.id, headset)) {
+            fail("Audio output changed. Playback stopped; choose your output and try again.")
+            return
         }
-        if (sessionVisible && allowBarge) armBarge(session, track)
-        val active = runCatching { track.routedDevice }.getOrNull()
-        return if (device != null && active?.id == device.id) "Speaking on headset" else "Speaking"
+        headsetPlayback = headset
+        status = if (headset) "Speaking on headset" else "Speaking"
+        if (!headset) stopBarge()
+        else if (sessionVisible && allowBarge && !paused) armBarge(session, track)
     }
 
     private fun stopBarge() {
@@ -588,15 +595,20 @@ class VoiceController(private val app: Application) {
 
     private fun clearRoute() {
         stopBarge()
-        if (routed && Build.VERSION.SDK_INT >= 31) runCatching { audio.clearCommunicationDevice() }
-        routed = false
+        routeListener?.let { listener ->
+            player?.let { track -> runCatching { track.removeOnRoutingChangedListener(listener) } }
+        }
+        routeListener = null
+        headsetPlayback = false
     }
 
-    private fun headsetRoute(track: AudioTrack): Boolean = runCatching {
-        val type = track.routedDevice?.type ?: return@runCatching false
+    private fun isHeadsetType(type: Int): Boolean =
         type == AudioDeviceInfo.TYPE_WIRED_HEADSET || type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
             type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
             type == AudioDeviceInfo.TYPE_USB_HEADSET || (Build.VERSION.SDK_INT >= 31 && type == AudioDeviceInfo.TYPE_BLE_HEADSET)
+
+    private fun headsetRoute(track: AudioTrack): Boolean = runCatching {
+        track.routedDevice?.let { isHeadsetType(it.type) } == true
     }.getOrDefault(false)
 
     // Avoid speaker echo causing an unintended question. Only monitor when output is
@@ -665,7 +677,7 @@ class VoiceController(private val app: Application) {
                 if (token == bargeToken) monitoringInterrupt = false
             }
             // Release the recorder before starting SpeechRecognizer to avoid a mic race.
-            if (triggered && active()) {
+            if (triggered && active() && headsetRoute(track)) {
                 barge = null
                 stop()
                 cutIn = true
@@ -687,7 +699,7 @@ class VoiceController(private val app: Application) {
                 player = track
                 track.play()
                 speaking = true
-                status = armPlayback(track, session)
+                armPlayback(track, session)
                 var start = 0
                 val samples = clip.samples
                 meter(track, session, ArrayDeque<MeterClip>().apply { addLast(MeterClip(0L, samples, null)) })
@@ -708,8 +720,8 @@ class VoiceController(private val app: Application) {
                 }
             } finally {
                 if (player === track) {
-                    player = null
                     clearRoute()
+                    player = null
                 }
                 runCatching { track.release() }
             }

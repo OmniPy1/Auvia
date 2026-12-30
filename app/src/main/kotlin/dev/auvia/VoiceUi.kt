@@ -214,7 +214,7 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
 
     val turn = reply
     LaunchedEffect(turn, voice.sessionVisible, vm.foreground, vm.busy, voice.running,
-        voice.completedPlaybacks, handsFree, direct, muted, destination(), vm.state.voice.voiceAutoSend) {
+        voice.completedPlaybacks, handsFree, direct, muted, destination(), vm.state.voice.voiceAutoSend, vm.state.voice.replyGap) {
         if (!voice.sessionVisible) return@LaunchedEffect
         if (!vm.foreground) {
             endSession()
@@ -230,7 +230,7 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
             !voice.running && available() && turn.canListenAgain(vm.chat, destination(),
                 handsFree, vm.foreground, authorized(), voice.playbackCompleted, voice.completedPlaybacks)
         if (canResume()) {
-            kotlinx.coroutines.delay(450)
+            kotlinx.coroutines.delay(vm.state.voice.replyGap.millis)
             if (canResume()) {
                 listen()
                 return@LaunchedEffect
@@ -348,7 +348,7 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
                             vm.state.voice.voiceAutoSend -> "Asking " + vm.state.provider.label + " directly. Online voice and search may incur charges."
                             else -> "Review the message before it goes online."
                         })
-                        else -> Text(if (voice.monitoringInterrupt) "Listening for interruption on headset" else "Microphone off",
+                        else -> Text(if (voice.monitoringInterrupt) "Listening for interruption on headset" else if (voice.headsetPlayback) "Headset playback · microphone off" else "Microphone off",
                             style = MaterialTheme.typography.labelMedium)
                     }
                     if (!interrupted && ((voice.capturing && direct) || turn != null)) {
@@ -511,6 +511,9 @@ fun VoiceControls(vm: AuviaModel) {
                 if (prefs.voiceAutoSend) VoiceOption("Search in browser",
                     "When your model has no built-in web search, open spoken web searches in Google. Turn off to keep them in your draft.",
                     prefs.voiceBrowser) { apply(prefs.copy(voiceBrowser = it)) }
+                VoicePicker("Hands-free reply gap · " + prefs.replyGap.title, ReplyGap.entries.map { it.title }) { i ->
+                    apply(prefs.copy(replyGap = ReplyGap.entries[i]))
+                }
                 VoiceOption("Read replies aloud",
                     "Also speak typed replies while the app is open. Others may hear them.",
                     prefs.readReplies) { apply(prefs.copy(readReplies = it)) }
