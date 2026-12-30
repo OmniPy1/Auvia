@@ -103,3 +103,14 @@ internal class SpeechEndpoint(private val quietMillis: Long) {
         return (quietMillis - (now - (lastSignal ?: now)).coerceAtLeast(0L)).coerceAtLeast(0L)
     }
 }
+
+/** Session-only consent. Walk back only over ordinary replies to this exact destination. */
+internal fun sharedVoicePrompt(chat: Conversation, destination: VoiceDestination, grant: VoiceDestination?,
+                               history: Boolean, sessionTurns: List<Turn>): String {
+    if (!history || destination != grant || destination.isLocal || sessionTurns.isEmpty()) return chat.draft
+    val recent = chat.turns.asReversed().take(6).takeWhile { turn ->
+        sessionTurns.any { it === turn } && !looksPrivate(turn.question) && !looksPrivate(turn.answer)
+    }.asReversed()
+    if (recent.isEmpty()) return chat.draft
+    return contextWindow(chat.copy(turns = recent), budget = ChatBudget(12000, 6)).prompt
+}

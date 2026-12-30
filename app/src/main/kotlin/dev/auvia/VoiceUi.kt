@@ -115,6 +115,7 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
     val direct = authorized() && vm.draft.isBlank()
 
     fun closeSheet() {
+        vm.allowVoiceContext(false)
         muted = false
         handsFree = false
         voice.setHandsFreeInterrupt(false)
@@ -199,6 +200,7 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
         // A pause/resume pair can happen between frames, before Compose observes foreground=false.
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE) {
+                vm.clearContinuity()
                 choice = null
                 endSession()
             }
@@ -350,6 +352,10 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
                             style = MaterialTheme.typography.labelMedium)
                     }
                     if (!interrupted && ((voice.capturing && direct) || turn != null)) {
+                        if (!vm.localOnly && vm.useHistory && vm.state.voice.voiceAutoSend) {
+                            VoiceOption("Share recent turns", "Let ${vm.model} at ${vm.serverHost} receive up to six recent text or voice exchanges already made with it in this chat. Ends when voice closes.",
+                                vm.voiceGrant == destination()) { vm.allowVoiceContext(it) }
+                        }
                         VoiceOption("Hands-free", if (vm.localOnly)
                             "Listen again after replies. On a headset, sustained sound can interrupt playback."
                             else "Listen again and auto-send to this model. Charges may apply. On a headset, sustained sound can interrupt playback.", handsFree) {
@@ -500,7 +506,7 @@ fun VoiceControls(vm: AuviaModel) {
             if (tab == 0) {
                 Text("Voice mode", style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                VoiceOption("Ask by voice", "Send final speech to your model or a live lookup. Online requests omit chat history and may cost money. Recognized sensitive requests still ask for review. With location permission, weather or nearby searches may send rounded coordinates to Open-Meteo or OpenStreetMap. Turn off for review.",
+                VoiceOption("Ask by voice", "Send final speech to your model or a live lookup. Online auto-send omits history unless you enable recent turns in voice mode. Charges may apply. Recognized sensitive requests still ask for review. With location permission, weather or nearby searches may send rounded coordinates to Open-Meteo or OpenStreetMap. Turn off for review.",
                     prefs.voiceAutoSend) { apply(prefs.copy(voiceAutoSend = it)) }
                 if (prefs.voiceAutoSend) VoiceOption("Search in browser",
                     "When your model has no built-in web search, open spoken web searches in Google. Turn off to keep them in your draft.",

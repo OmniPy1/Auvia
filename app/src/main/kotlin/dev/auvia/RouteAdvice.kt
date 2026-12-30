@@ -65,3 +65,14 @@ internal fun chooseLocalModel(question: String, preferred: String, nanoReady: Bo
     known.minByOrNull { it.mb }?.let { return choice(it, "Installed offline model") }
     return if (nanoReady) LocalRecommendation("", "Gemini Nano", "Ready local assistant") else null
 }
+
+/** A short follow-up can retain a coding task without sharing the last turn with any tool. */
+internal fun routingQuestion(question: String, previous: Turn?, history: Boolean): String {
+    if (!history || previous == null || question.length > 160) return question
+    if (!Regex("""(?i)^(?:please )?(?:continue|fix (?:it|that)|try again|explain that|refactor it|add tests|finish it)[.!? ]*$""").matches(question.trim())) return question
+    return previous.question.take(512) + "\n" + question
+}
+
+internal fun freshInformation(text: String): Boolean = text.length in 1..512 &&
+    Regex("""(?i)^(?:what(?:'s| is| are)|who (?:is|are)|when (?:is|does)|show me|check) (?:the )?(?:latest (?:version|release|update|results?|prices?)|current (?:prices?|standings|availability|exchange rate)|today['’]s (?:schedule|prices?|results?))\b""")
+        .containsMatchIn(withoutLead(text))

@@ -42,4 +42,22 @@ class ConversationTest {
         assertFalse(result.last().matches("PRIVATE"))
         assertFalse(contextWindow(other.copy(draft="Ask")).prompt.contains("Private"))
     }
+
+    @Test fun budgetsPreserveCurrentQuestionAndRespectModelChanges() {
+        val history = (1..60).map { Turn("q$it", "a".repeat(700), "local") }
+        val thread = chat.copy(turns = history)
+        val cloud = chatBudget(Route.OPENAI, "full")
+        val wide = contextWindow(thread, budget = cloud)
+        val small = contextWindow(thread, budget = chatBudget(Route.OPENAI, "mini"))
+        val local = contextWindow(thread, budget = chatBudget(Route.DEVICE, "Gemini Nano"))
+        assertTrue(wide.count > small.count && small.count > local.count)
+        assertEquals(8, local.count)
+        assertTrue(wide.prompt.endsWith("Final"))
+        assertEquals("Final", contextWindow(thread, useHistory = false, budget = cloud).prompt)
+        val req = Request(Route.OPENAI, Route.OPENAI.fixedOrigin, "full", wide.prompt)
+        assertTrue(req.authorized(false, req))
+        assertFalse(req.copy(model = "mini").authorized(false, req))
+        assertFalse(req.authorized(true, req))
+        assertFalse(req.copy(route = Route.DEVICE).authorized(true, null))
+    }
 }

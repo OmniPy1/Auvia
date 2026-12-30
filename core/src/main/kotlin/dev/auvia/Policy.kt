@@ -43,7 +43,7 @@ enum class Route(
 
 data class Request(val route: Route, val origin: String, val model: String, val prompt: String, val attachmentId: String? = null) {
     fun authorized(localOnly: Boolean, approved: Request?): Boolean {
-        if (prompt.isBlank() || prompt.length > 12000) return false
+        if (prompt.isBlank() || prompt.length > chatBudget(route, model).characters) return false
         if (attachmentId != null && route != Route.WEBUI) return false
         if (route == Route.DEVICE) return true
         if (route == Route.PERPLEXITY && !model.startsWith("perplexity/")) return false

@@ -34,7 +34,7 @@ private val tvSchedule = Regex(
     """(?i)^(?:please )?(?:(?:tell|show) me )?(?:(?:what|which)(?:'s|s| is| (?:tv )?(?:shows?|programs?|movies?|games?) (?:are|is)) (?:currently )?(?:playing |airing )?on (?:tv|television)|(?:tv|television) (?:guide|schedule|listings))(?: currently| (?:right )?now| today| tonight)?$"""
 )
 internal fun isWebLookup(input: String) = input.length <= 512 && withoutLead(input).let {
-    webPattern.containsMatchIn(it) || tvSchedule.matches(it)
+    webPattern.containsMatchIn(it) || tvSchedule.matches(it) || freshInformation(it)
 }
 
 /** Drop a search prefix so weather and Wikipedia still match “search the weather in Austin”. */

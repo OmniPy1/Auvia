@@ -17,7 +17,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     private fun localModelName(id: String) = if (id.isEmpty() || id == "Gemini Nano") "Gemini Nano"
         else deviceModels.installed.find { it.id == id }?.name ?: "Missing model"
     internal fun autoLocalChoice(question: String): LocalRecommendation? =
-        chooseLocalModel(question, state.weightId, availability == "Ready", deviceModels.installed)
+        chooseLocalModel(routingQuestion(question, chat.turns.lastOrNull(), useHistory), state.weightId, availability == "Ready", deviceModels.installed)
     val localName get() = if (state.autoLocalModel) "Auto · on device" else localModelName(state.weightId)
     val localStatus get() = if (state.autoLocalModel) {
         if (autoLocalChoice(draft) != null) "Ready" else availability.takeUnless { it == "Ready" } ?: "No model ready"
@@ -29,6 +29,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         return Request(Route.DEVICE, "", id.ifEmpty { "Gemini Nano" }, text)
     }
     fun useAutoDevice(on: Boolean) {
+        clearContinuity()
         if (busy || listing || keyBusy || !loaded || importing || pictureBusy || deviceModels.installing) return
         dismiss()
         attachment = null
@@ -38,6 +39,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         if (on && availability == "Not checked") checkDevice(false)
     }
     fun useDevice(id: String) {
+        clearContinuity()
         if (busy || listing || !loaded || importing || pictureBusy) return
         if (id.isNotEmpty() && deviceModels.installed.none { it.id == id }) return
         dismiss()
@@ -72,6 +74,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         Request(state.provider, serverHost, model.trim(), "Search").let { it.authorized(false, it) }
     internal val canAttach get() = !localOnly && webReady && !temporary
     internal fun bindWebKey(key: String) {
+        clearContinuity()
         if (busy || listing || state.provider != Route.WEBUI) return
         if (key.isNotEmpty() && (!validOrigin(serverHost) || !key.all { it.code in 33..126 })) {
             notice = "Check the key and HTTPS server address."
@@ -90,6 +93,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         private set
 
     private fun refreshKey() {
+        clearContinuity()
         val route = state.provider
         val host = serverHost
         hasKey = false
@@ -108,6 +112,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     }
 
     internal fun saveKey(value: String) {
+        clearContinuity()
         val route = state.provider
         val host = serverHost
         if (busy || keyBusy || listing || localOnly || importing || pictureBusy || !route.direct) return
@@ -402,6 +407,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun changeOrigin(text: String) {
+        clearContinuity()
         if (busy || listing || keyBusy || state.provider.fixedOrigin.isNotEmpty()) return
         resetConnection(text)
         if (state.provider == Route.CUSTOM && serverHost == state.customHost) {
@@ -424,6 +430,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     }
 
     internal fun chooseModel(name: String) {
+        clearContinuity()
         if (busy || listing || keyBusy || localOnly || importing) return
         dismiss()
         model = name.take(128)
@@ -488,6 +495,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun open(next: Conversation? = null, privateChat: Boolean = false) {
+        clearContinuity()
         if (busy || importing) return
         dismiss()
         stopVoice()
@@ -550,8 +558,36 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         update(state.copy(events = (listOf(entry) + state.events).take(60)))
     }
 
+    private var sharedThread = ""
+    private var sharedTarget: VoiceDestination? = null
+    private var sharedTurns = emptyList<Turn>()
+    internal var voiceGrant by mutableStateOf<VoiceDestination?>(null)
+        private set
+
+    internal fun clearContinuity() {
+        sharedThread = ""
+        sharedTarget = null
+        sharedTurns = emptyList()
+        voiceGrant = null
+    }
+
+    private fun onlineTarget() = VoiceDestination(state.provider, model.trim(), serverHost)
+    internal fun allowVoiceContext(enabled: Boolean) {
+        voiceGrant = if (enabled && foreground && !localOnly && !temporary && useHistory &&
+            voice.sessionVisible && state.voice.voiceAutoSend && !networkPolicy.offline) onlineTarget() else null
+    }
+
+    private fun voiceRequest(): Request {
+        val prompt = sharedVoicePrompt(chat, onlineTarget(), voiceGrant,
+            useHistory && sharedThread == chat.id && sharedTarget == onlineTarget() && voice.sessionVisible, sharedTurns)
+        return Request(state.provider, serverHost, model.trim(), prompt)
+    }
+
+    internal fun currentBudget() = if (localOnly) chatBudget(Route.DEVICE, deviceRequest("").model)
+        else chatBudget(state.provider, model.trim())
+
     fun window(): ContextWindow? = runCatching {
-        contextWindow(chat, chatStyle(), useHistory)
+        contextWindow(chat, chatStyle(), useHistory, currentBudget())
     }.getOrNull()
 
     private fun request(): Request? {
@@ -1099,7 +1135,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     internal fun prepareVoice(transcript: String) {
         if (!foreground || temporary || transcript.isBlank() || transcript != draft || attachment != null ||
             pending != null || lookup != null || voice.capturing) return
-        prepareTurn(true, false, canAutoSendVoice(state.voice.voiceAutoSend, transcript))
+        prepareTurn(true, false, canAutoSendVoice(state.voice.voiceAutoSend, transcript) && !freshInformation(transcript))
     }
 
     private fun prepareTurn(spokenTurn: Boolean, skipLookup: Boolean, automatic: Boolean) {
@@ -1201,10 +1237,10 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
             notice = "Open Online models to save your provider key and choose a model."
             return
         }
-        val req = if (automatic && !localOnly) Request(state.provider, serverHost, model.trim(), draft)
+        val req = if (automatic && !localOnly) voiceRequest()
             else request()
         if (req == null || !req.authorized(localOnly, req)) {
-            notice = "Check the model, HTTPS origin and prompt. Your message plus style must fit 12,000 characters."
+            notice = "Check the model, address and prompt. Draft limit 12,000 characters. Total budget ${currentBudget().characters} characters."
             return
         }
         if (req.route == Route.WEBUI && !webReady) {
@@ -1323,7 +1359,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     private fun dispatch(approval: Request?, spokenTurn: Boolean = false, voiceOnly: Boolean = false) {
         val req = if (voiceOnly) {
             if (!foreground || !canAutoSendVoice(state.voice.voiceAutoSend, draft) || temporary || !spokenTurn || localOnly || attachment != null) return
-            Request(state.provider, serverHost, model.trim(), draft)
+            voiceRequest()
         } else request() ?: return
         if (!req.authorized(localOnly, approval)) return
         val selected = attachment
@@ -1366,7 +1402,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                     else -> null
                 }
                 if (req.route != Route.DEVICE && (!foreground || req.route != state.provider ||
-                        serverHost != req.origin || localOnly || (req.route.direct && state.freeOnly))) {
+                        serverHost != req.origin || model.trim() != req.model || networkPolicy.offline || localOnly || (req.route.direct && state.freeOnly))) {
                     restoreAsk(starting)
                     notice = "Connection changed. Review the message again."
                     return@launch
@@ -1380,6 +1416,13 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                 if (epoch == id && starting.id == chat.id) {
                     val timing = engines.lastTiming
                     val turn = Turn(starting.draft, output, label + if (selected == null) "" else " · file request", timing?.totalMs ?: 0, timing?.firstTextMs ?: 0)
+                    if (req.route != Route.DEVICE && !temporary && selected == null) {
+                        val target = VoiceDestination(req.route, req.model, req.origin)
+                        val prior = if (sharedThread == starting.id && sharedTarget == target) sharedTurns else emptyList()
+                        sharedTurns = (prior + turn).takeLast(6)
+                        sharedThread = starting.id
+                        sharedTarget = target
+                    }
                     replace(starting.copy(turns = starting.turns + turn, draft = if (chat.id == starting.id) chat.draft else ""))
                     partial = ""
                     liveAsk = ""

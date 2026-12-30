@@ -44,16 +44,31 @@ data class Conversation(
 data class Persona(val name: String, val greeting: String, val style: String)
 data class ContextWindow(val prompt: String, val count: Int, val omitted: Int)
 
+// Application safety budgets, not claims about a provider's context size.
+data class ChatBudget(val characters: Int, val exchanges: Int) {
+    init { require(characters in 12000..48000 && exchanges in 1..64) }
+}
+
+fun chatBudget(route: Route, model: String): ChatBudget = when {
+    route == Route.DEVICE && model == "Gemini Nano" -> ChatBudget(12000, 8)
+    route == Route.DEVICE -> ChatBudget(12000, 16)
+    route.fixedOrigin.isEmpty() -> ChatBudget(12000, 24)
+    model.contains("mini", true) || model.contains("lite", true) ||
+        model.contains("small", true) -> ChatBudget(24000, 32)
+    else -> ChatBudget(48000, 64)
+}
+
 // Keep a contiguous suffix of complete exchanges. Never silently truncate a user's latest text.
-fun contextWindow(thread: Conversation, style: String = "", useHistory: Boolean = true): ContextWindow {
+fun contextWindow(thread: Conversation, style: String = "", useHistory: Boolean = true,
+                  budget: ChatBudget = ChatBudget(12000, 8)): ContextWindow {
     val question = thread.draft.trim()
     require(question.isNotEmpty())
     val intro = if (style.isBlank()) "" else "Response style:\n" + style.trim() + "\n\n"
     val plain = intro + question
-    require(plain.length <= 12000)
+    require(question.length <= 12000 && plain.length <= budget.characters)
     val pairs = ArrayDeque<String>()
-    var remaining = 12000 - plain.length - "Current question:\n".length
-    if (useHistory) for (turn in thread.turns.asReversed().take(8)) {
+    var remaining = budget.characters - plain.length - "Current question:\n".length
+    if (useHistory) for (turn in thread.turns.asReversed().take(budget.exchanges)) {
         val pair = "Earlier question:\n" + turn.question + "\nEarlier response:\n" + turn.answer + "\n\n"
         if (pair.length > remaining) break
         pairs.addFirst(pair)

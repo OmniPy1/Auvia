@@ -117,4 +117,28 @@ class VoiceSessionTest {
         // Timer expiration itself never turns interim text into a sendable query.
         assertNull(VoiceTranscript.resolve(null, "hello there").finalText)
     }
+
+    @Test fun contextualVoiceRequiresExplicitSameDestinationAndKnownTurn() {
+        val target = VoiceDestination(Route.OPENAI, "m", Route.OPENAI.fixedOrigin)
+        val thread = chat.copy(draft = "Continue")
+        fun prompt(grant: VoiceDestination?, turns: List<Turn>, history: Boolean = true) =
+            sharedVoicePrompt(thread, target, grant, history, turns)
+        assertTrue(prompt(target, chat.turns).contains("Hello"))
+        assertEquals("Continue", prompt(null, chat.turns))
+        assertEquals("Continue", prompt(target.copy(model = "other"), chat.turns))
+        assertEquals("Continue", prompt(target, chat.turns, false))
+        assertEquals("Continue", prompt(target, chat.turns.map { it.copy() }))
+        val secret = Turn("my password", "private", "device")
+        assertEquals("Continue", sharedVoicePrompt(thread.copy(turns = listOf(secret)), target, target, true, listOf(secret)))
+    }
+
+    @Test fun followupRoutingHonorsHistoryAndCurrentLookups() {
+        val prior = Turn("Debug my Kotlin code", "answer", "device")
+        assertTrue(routingQuestion("Fix it", prior, true).contains("Kotlin"))
+        assertEquals("Fix it", routingQuestion("Fix it", prior, false))
+        assertEquals("New question", routingQuestion("New question", prior, true))
+        assertTrue(isWebLookup("What is the latest version of Android?"))
+        assertFalse(freshInformation("Rewrite the latest version of my letter"))
+        assertFalse(freshInformation("What is my password?"))
+    }
 }

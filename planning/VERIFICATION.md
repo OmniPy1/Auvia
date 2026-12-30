@@ -175,3 +175,11 @@ Assembly, lint and Android debug signature checks passed. The downloaded archive
 
 ### 0.14.8 stability candidate
 Added encrypted export read-back comparison, optional selection of unmatched imported text and warnings about existing items. Original backup formats retained. A same-text match can still have different note history. Read-back success does not replace testing the passphrase and inspecting the restored content. Private CI now builds and checks the unsigned Personal package before candidate upload. Owner signing and publication still require main, owner setup and manual dispatch. Verification pending.
+
+### 0.14.8 verified candidate
+[Run 52728797643](https://github.com/OmniPy1/Auvia/actions/runs/52728797643) at 82bc46dd passed compilation, lint, manifest/signature, 14 core + 267 app JVM + 42 installed tests (323 total, zero skipped/failed), both motion checks, all four handoff screens, Settings and unsigned Personal assembly/identity verification. Candidate artifact 18233845128 is separate from the permanent install.
+
+### 0.15.0 candidate
+Typed chat adapts the app history budget by destination (Nano 8 turns, GGUF 16, custom servers 24, fixed providers 32 or 64). These are character and exchange caps, not measured token capacities. The current draft remains bounded at 12,000 characters. Inspect Request details for omissions. Review the exact prompt again after switching online destinations. Local-only memory and project rules remain in effect.
+
+Online voice defaults to question-only. In voice mode, Share recent turns authorizes up to six contiguous ordinary turns already exchanged in this foreground chat with the same model and endpoint. No older imported text, tool or attachment results are automatically included. Close voice to revoke. Sensitive text screening is heuristic. New freshness queries require review. Auto local routing can carry coding intent across short follow-ups with history enabled. No fallback to another provider. Candidate verification pending.

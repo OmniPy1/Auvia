@@ -250,6 +250,10 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
                                 Text(hint, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                             } else Text(routeAdvice(vm.localOnly, vm.state.freeOnly, looksPrivate(vm.draft), vm.localStatus == "Ready"),
                                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                            if (window != null && (route == null || route.path == TurnPath.MODEL)) {
+                                Text("${window.prompt.length} of ${vm.currentBudget().characters} prompt characters · up to ${vm.currentBudget().exchanges} prior exchanges",
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
                             // Memory and history are relevant to model inference, not one-off tools.
                             if (route == null || route.path == TurnPath.MODEL) {
                                 if (vm.localOnly && !vm.temporary && vm.state.useSummary) {
