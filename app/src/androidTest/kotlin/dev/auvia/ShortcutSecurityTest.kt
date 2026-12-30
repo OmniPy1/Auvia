@@ -14,6 +14,7 @@ class ShortcutSecurityTest {
     @Test fun unsignedLaunchCannotInsertADraftOrStartInference() {
         val vm = ui.runOnIdle { ViewModelProvider(ui.activity)[AuviaModel::class.java] }
         ui.waitUntil(15000) { vm.loaded }
+        val originalLaunch = ui.runOnIdle { ui.activity.intent }
         try {
             ui.runOnIdle {
                 vm.open(privateChat = true)
@@ -31,6 +32,7 @@ class ShortcutSecurityTest {
                 androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(ui.activity, forged)
                 assertEquals("", ui.activity.requestedAction)
                 assertEquals("", ui.activity.requestedDraft)
+                assertSame(originalLaunch, ui.activity.intent)
             }
             ui.waitForIdle()
             ui.runOnIdle {
@@ -43,6 +45,7 @@ class ShortcutSecurityTest {
                     .putExtra(ShortcutWidget.PLACE, "CHAT")
                     .putExtra(BubbleService.DRAFT, "authorized synthetic text"))
                 androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(ui.activity, valid)
+                assertSame(originalLaunch, ui.activity.intent)
             }
             ui.waitUntil(10000) { ui.runOnIdle { vm.draft == "authorized synthetic text" } }
             ui.runOnIdle { assertFalse(vm.busy); assertNull(vm.pending) }
