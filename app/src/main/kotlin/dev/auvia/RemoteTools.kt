@@ -52,7 +52,8 @@ internal fun mcpResult(raw: String, id: Int): JSONObject {
 }
 
 private data class McpReply(val result: JSONObject, val session: String)
-private fun mcpPost(url: String, token: String, stage: Stage, body: String, version: String, session: String): McpReply {
+private suspend fun mcpPost(url: String, token: String, stage: Stage, body: String, version: String, session: String): McpReply = coroutineScope {
+    networkPolicy.requireOnline()
     require(mcpAddress(url) && (token.isEmpty() || validProviderKey(token)))
     val builder = okhttp3.Request.Builder().url(url)
         .tag(AtomicBoolean::class.java, AtomicBoolean())
@@ -64,7 +65,8 @@ private fun mcpPost(url: String, token: String, stage: Stage, body: String, vers
         builder.header("MCP-Protocol-Version", version)
         if (session.isNotBlank()) builder.header("Mcp-Session-Id", session)
     }
-    return mcpClient.newCall(builder.build()).execute().use { response ->
+    val call = mcpClient.newCall(builder.build())
+    val task = async(Dispatchers.IO) { call.execute().use { response ->
         if (!response.isSuccessful) throw HttpFailure(response.code)
         if (stage == Stage.READY) {
             require(response.code == 202)
@@ -92,7 +94,8 @@ private fun mcpPost(url: String, token: String, stage: Stage, body: String, vers
             stream.readUtf8()
         }
         McpReply(mcpResult(payload, id), next)
-    }
+    } }
+    try { task.await() } finally { call.cancel() }
 }
 
 @Composable
@@ -102,6 +105,8 @@ internal fun RemoteTools(vm: AuviaModel) {
     val scope = rememberCoroutineScope()
     var address by remember { mutableStateOf("") }
     var token by remember { mutableStateOf("") }
+    var profiles by remember { mutableStateOf(emptyList<String>()) }
+    var requestJob by remember { mutableStateOf<Job?>(null) }
     var saved by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(true) }
     var status by remember { mutableStateOf("") }
@@ -138,11 +143,16 @@ internal fun RemoteTools(vm: AuviaModel) {
     LaunchedEffect(vault) {
         try {
             vault.read()?.let {
-                address = JSONObject(it).getString("url")
-                saved = mcpAddress(address)
+                val registry = McpRegistry.parse(it)
+                profiles = registry.map { profile -> profile.url }
+                address = profiles.firstOrNull().orEmpty()
+                saved = address.isNotEmpty()
             }
         } catch (_: Exception) { status = "Could not unlock the saved server." }
         finally { working = false }
+    }
+    LaunchedEffect(vm.foreground, networkPolicy.offline) {
+        if (!vm.foreground || networkPolicy.offline) requestJob?.cancel()
     }
     val enabled = !working && !vm.busy && !vm.listing && !vm.importing
     val onlineEnabled = enabled && vm.foreground && !networkPolicy.offline
@@ -176,8 +186,22 @@ internal fun RemoteTools(vm: AuviaModel) {
     }
     HorizontalDivider()
     Text("Remote MCP tools", style = MaterialTheme.typography.titleMedium)
-    Text("One HTTPS server. You approve each step. No chat, files or provider keys are shared.",
+    Text("Up to six saved HTTPS servers. You approve each request. Only your explicit tool arguments and the server token are sent.",
         style = MaterialTheme.typography.bodySmall)
+    if (profiles.isNotEmpty()) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            profiles.forEach { url ->
+                TextButton(enabled = enabled && (!saved || address != url), onClick = {
+                    reset(); address = url; token = ""; saved = true
+                }) { Text(if (saved && address == url) "Selected: $url" else url) }
+            }
+            if (profiles.size < MCP_PROFILE_LIMIT && saved) {
+                TextButton(enabled = enabled, onClick = { reset(); address = ""; token = ""; saved = false }) {
+                    Text("Add another server")
+                }
+            }
+        }
+    }
     if (!saved) {
         OutlinedTextField(address, { address = it.trim().take(513) }, Modifier.fillMaxWidth(), enabled = enabled,
             label = { Text("HTTPS server URL") }, singleLine = true, shape = fieldShape())
@@ -189,7 +213,10 @@ internal fun RemoteTools(vm: AuviaModel) {
             working = true
             scope.launch {
                 try {
-                    vault.write(JSONObject().put("url", address).put("token", token).toString())
+                    val before = vault.read()?.let(McpRegistry::parse).orEmpty()
+                    val next = McpRegistry.save(before, McpProfile(address, token))
+                    vault.write(McpRegistry.encode(next))
+                    profiles = next.map { it.url }
                     token = ""
                     saved = true
                     status = "Saved encrypted on this phone. No connection yet."
@@ -260,12 +287,18 @@ internal fun RemoteTools(vm: AuviaModel) {
         TextButton(enabled = enabled, onClick = {
             working = true
             scope.launch {
-                try { vault.write(""); reset(); address = ""; saved = false }
+                try {
+                    val next = vault.read()?.let(McpRegistry::parse).orEmpty().filterNot { it.url == address }
+                    vault.write(McpRegistry.encode(next))
+                    profiles = next.map { it.url }
+                    reset(); address = profiles.firstOrNull().orEmpty(); saved = address.isNotEmpty()
+                }
                 catch (_: Exception) { status = "Could not remove server." }
                 finally { working = false }
             }
         }) { Text("Forget server and token") }
     }
+    if (requestJob != null) TextButton(onClick = { requestJob?.cancel() }) { Text("Cancel remote request") }
     if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall)
     if (review.isNotBlank()) ActionSheet(onDismissRequest = { review = ""; reviewStage = null }, scrollBody = true,
         title = { Text("Review MCP request") }, text = {
@@ -278,18 +311,21 @@ internal fun RemoteTools(vm: AuviaModel) {
             Button(enabled = onlineEnabled, onClick = {
                 val approved = review
                 val sendStage = reviewStage ?: return@Button
+                val approvedAddress = address
+                val approvedVersion = version
+                val approvedSession = session
                 review = ""
                 reviewStage = null
                 if (sendStage == Stage.CALL) output = null
                 working = true
                 status = "Waiting for server…"
-                scope.launch {
+                requestJob = scope.launch {
                     try {
-                        val record = JSONObject(requireNotNull(vault.read()))
-                        require(vm.foreground && !networkPolicy.offline && record.getString("url") == address)
-                        val reply = withContext(Dispatchers.IO) {
-                            mcpPost(address, record.getString("token"), sendStage, approved, version, session)
-                        }
+                        val record = McpRegistry.parse(requireNotNull(vault.read())).single { it.url == approvedAddress }
+                        require(vm.foreground && !networkPolicy.offline && address == approvedAddress && version == approvedVersion && session == approvedSession)
+                        val reply = mcpPost(approvedAddress, record.token, sendStage, approved, approvedVersion, approvedSession)
+                        ensureActive()
+                        require(vm.foreground && !networkPolicy.offline && address == approvedAddress && session == approvedSession)
                         id++
                         val result = reply.result
                         when (sendStage) {
@@ -322,9 +358,12 @@ internal fun RemoteTools(vm: AuviaModel) {
                                     else "Tool error · " + result.toString().take(3000)
                             }
                         }
-                    } catch (cancel: CancellationException) { throw cancel }
-                    catch (_: Exception) { status = "No valid reply. The request may have reached the server. Check access or reset the session." }
-                    finally { working = false }
+                    } catch (cancel: CancellationException) {
+                        reset(); status = "Cancelled locally. The server may already have acted. No automatic retry."
+                        throw cancel
+                    }
+                    catch (_: Exception) { reset(); status = "No valid reply. The request may have reached the server. Check access before starting again." }
+                    finally { working = false; requestJob = null }
                 }
             }) { Text("Send once") }
         }, dismissButton = { TextButton(onClick = { review = ""; reviewStage = null }) { Text("Cancel") } })

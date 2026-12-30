@@ -8,7 +8,7 @@ Intelligence without boundaries.
 
 Auvia is a native Android project for choosing models, managing personal knowledge, creating across media and supervising delegated tasks. A user should always know which account will act, what data will leave the device and how to stop the work.
 
-**Private Android 0.18.0 candidate · Verification pending**
+**Private Android 0.19.0 candidate · Verification pending**
 
 Last fully verified candidate: 0.17.0 (337 tests). Option B branding uses the transparent terracotta-and-sage Auvia logo on the launcher, startup, setup and empty chat, with a continuously flowing shared-motion backdrop.
 
@@ -41,3 +41,6 @@ The [planning baseline](https://github.com/OmniPy1/Auvia/tree/1189d83f478b6c3fc5
 | [Research](docs/RESEARCH-REFERENCES.md) and [open decisions](docs/RISKS-AND-OPEN-DECISIONS.md) | Evidence, compatibility and unresolved questions |
 
 [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Licensing](LICENSE-DECISION.md) · [Change history](CHANGELOG.md)
+
+- **Model marketplace:** eight featured public GGUF repositories and searchable Hugging Face discovery. Select a repository to inspect reported license, revision, quantization, file size and any published context or parameter count. Downloads require reviewed SHA-256, exact size, valid single-file GGUF, current device budget and an on-device load test. Search and viewing metadata send no chat or keys. Remote providers offer searchable account catalogs, descriptions and origin-bound favorites. Online weights are never installed locally. No verified performance claim is made for the featured models; unsupported, gated and image/adapter-only files are not directly installable.
+- **Connected work:** encrypted multi-server MCP registry (six HTTPS endpoints), explicit one-request approval and cancellation, bounded public tool results, local specialist runs bound to one model and current draft, and explicit project work-product saving from agent or workflow outputs. Remote requests may have reached the server even when cancelled locally.

@@ -1,4 +1,4 @@
-# Auvia · private Android candidate 0.18.0 (verification pending)
+# Auvia · private Android candidate 0.19.0 (verification pending)
 
 **Development in progress** · [Build evidence](planning/VERIFICATION.md) · [Remaining milestones](planning/DELIVERY.md) · [Full directive](planning/DIRECTIVE-AUDIT.md)
 
@@ -6,9 +6,12 @@ The table describes source behavior. For executed checks and limitations, use th
 
 ## Current candidate
 
+- **Model marketplace:** eight featured public GGUF repositories and searchable Hugging Face discovery. Select a repository to inspect reported license, revision, quantization, file size and any published context or parameter count. Downloads require reviewed SHA-256, exact size, valid single-file GGUF, current device budget and an on-device load test. Search and viewing metadata send no chat or keys. Remote providers offer searchable account catalogs, descriptions and origin-bound favorites. Online weights are never installed locally. No verified performance claim is made for the featured models; unsupported, gated and image/adapter-only files are not directly installable.
+- **Connected work:** encrypted multi-server MCP registry (six HTTPS endpoints), explicit one-request approval and cancellation, bounded public tool results, local specialist runs bound to one model and current draft, and explicit project work-product saving from agent or workflow outputs. Remote requests may have reached the server even when cancelled locally.
+
 - Brand identity: terracotta A, pastel sage bars, transparent launcher artwork; the same vector on setup, startup and Home. A continuous animated ribbon shares its phase and moves to the measured Home logo during setup completion. Reduced motion is static.
 - Voice animation choice is global across speaker/model overrides and all playback surfaces. The release is pending Android instrumentation and visual capture checks.
-- The last fully verified candidate was 0.17.0. Do not infer current device verification from the earlier build.
+- The last fully verified candidate is listed in the verification record. Do not infer current device verification from the earlier build.
 
 - Hands-free voice offers three reply gaps. Android's actual speaker/headset output is observed rather than forced; changes away from a confirmed headset stop playback. Sound interruption on a headset is not full-duplex transcription. The voice library adds available-to-download and engine filters, pack sizes and an unmetered-only download setting.
 

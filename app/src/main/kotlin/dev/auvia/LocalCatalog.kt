@@ -21,6 +21,7 @@ internal fun LocalCatalog(vm: AuviaModel, chat: () -> Unit) {
     var deleting by remember { mutableStateOf<Installed?>(null) }
     var pending by remember { mutableStateOf<DownloadModel?>(null) }
     var dolphin by rememberSaveable { mutableStateOf(false) }
+    var installedQuery by rememberSaveable { mutableStateOf("") }
     val handler = LocalUriHandler.current
     Text(vm.localName + " · " + vm.localStatus, style = MaterialTheme.typography.titleMedium)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -43,11 +44,14 @@ internal fun LocalCatalog(vm: AuviaModel, chat: () -> Unit) {
         }
     }
     if (vm.localStatus == "Ready") Button(onClick = chat) { Text("Chat offline") }
-    library.installed.forEach { model ->
+    if (library.installed.isNotEmpty()) OutlinedTextField(installedQuery, { installedQuery = it.take(100) }, Modifier.fillMaxWidth(),
+        label = { Text("Search installed models") }, singleLine = true)
+    library.installed.filter { (it.name + " " + it.source?.repo.orEmpty()).contains(installedQuery.trim(), true) }.forEach { model ->
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(model.name)
                 Text(model.mb.toString() + " MB · " + model.id.take(8), style = MaterialTheme.typography.bodySmall)
+                model.source?.let { Text(it.repo + " · " + it.quant + " · " + it.license, style = MaterialTheme.typography.labelSmall) }
             }
             TextButton(enabled = enabled && (vm.state.autoLocalModel || vm.state.weightId != model.id), onClick = { vm.useDevice(model.id) }) {
                 Text(if (!vm.state.autoLocalModel && vm.state.weightId == model.id) "Selected" else "Use")
@@ -74,6 +78,7 @@ internal fun LocalCatalog(vm: AuviaModel, chat: () -> Unit) {
             }
         }
     }
+    HubMarketplace(vm, enabled) { pending = it }
     Text("Already have a model?", style = MaterialTheme.typography.titleMedium)
     Text("Choose a trusted single-file text GGUF from this phone. Auvia copies and tests it. Some formats and chat templates are unsupported.",
         style = MaterialTheme.typography.bodySmall)
@@ -83,14 +88,15 @@ internal fun LocalCatalog(vm: AuviaModel, chat: () -> Unit) {
         ActionSheet(scrollBody = true, onDismissRequest = { pending = null },
             title = { Text(item.name) },
             text = { Column {
-                Text("About " + item.mb + " MB · Q4_K_M · " + item.terms)
+                Text((if (item.exactBytes != null) "Exact file size " + item.exactBytes + " bytes · about " else "About ") + item.mb + " MB · " + item.quantization + " · " + item.terms)
+                if (item.fromHub) Text("Pinned revision " + item.revision + " · SHA-256 " + item.digest)
                 Text("Downloads from " + item.repo + " on Hugging Face. Use Wi-Fi and keep Auvia open. No chats or keys are sent. Auvia verifies the file and tests it before selecting it.")
                 TextButton(onClick = {
                     runCatching { openOnline { handler.openUri("https://huggingface.co/" + item.repo) } }
                         .onFailure { vm.notice = if (networkPolicy.offline) OFFLINE_NOTICE else "No browser available." }
                 }) { Text("Model details and terms") }
             } },
-            confirmButton = { TextButton(enabled = enabled, onClick = { pending = null; vm.installDevice(item,null) }) { Text("Download and use") } },
+            confirmButton = { TextButton(enabled = enabled && !networkPolicy.offline && vm.foreground, onClick = { pending = null; vm.installDevice(item,null) }) { Text("Download and use") } },
             dismissButton = { TextButton(onClick = { pending = null }) { Text("Cancel") } })
     }
     deleting?.let { model ->

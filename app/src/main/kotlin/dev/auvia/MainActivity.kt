@@ -135,6 +135,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun onPause() {
         vm.foreground = false
+        if (vm.teamBusy) vm.stop()
         super.onPause()
     }
     private fun clearWidgetRequest() {

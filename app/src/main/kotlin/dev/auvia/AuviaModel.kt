@@ -614,10 +614,13 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun runSpecialists(members: List<Specialist>) {
-        if (!loaded || busy || temporary || importing || probing || voice.capturing ||
+        if (!loaded || !foreground || busy || temporary || importing || probing || voice.capturing || attachment != null ||
             !state.agents.containsAll(members) ||
             !teamReady(localOnly,localStatus,draft,members.size,state.synthesize,state.callLimit)) return
         val plan = TeamPlan(draft, members.toList(), state.synthesize, state.callLimit)
+        val target = deviceRequest("", plan.goal)
+        val thread = chat.id
+        fun stillTeam() = foreground && localOnly && !temporary && chat.id == thread && draft == plan.goal && attachment == null && deviceRequest("", plan.goal) == target
         stopVoice()
         clearTeam()
         val id = ++epoch
@@ -629,11 +632,11 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                 val output = withTimeout(180000L) {
                     runTeam(plan, { prompt ->
                         ensureActive()
-                        check(epoch == id && localOnly)
-                        engines.infer(deviceRequest(prompt),true,null)
+                        check(epoch == id && stillTeam())
+                        engines.infer(target.copy(prompt = prompt),true,null)
                     }, { label -> if (epoch == id) teamStatus = label })
                 }
-                if (id == epoch) {
+                if (id == epoch && stillTeam()) {
                     findings = output
                     teamStatus = "Run finished · model outputs require review"
                     record("Team results available for review")

@@ -228,6 +228,18 @@ internal fun WorkflowStudio(vm: AuviaModel) {
                     Text(if (page == 0) "Original draft" else result.plan.stages[page - 1].name)
                     SelectionContainer { Text(if (page == 0) result.before else result.results[page - 1]) }
                     if (result.after == result.before) Text("The final draft is unchanged.")
+                    if (!vm.temporary && vm.chat.folder.isNotBlank() && page == result.results.size) {
+                        val title = ("Workflow · " + result.plan.name).take(100)
+                        TextButton(enabled = controls && result.canApply(vm.chat, plan, skills) && vm.state.newProjectWork(vm.chat.folder, title, result.after, 1L) != null, onClick = {
+                            if (!vm.busy && !vm.importing && !vm.temporary && result.canApply(vm.chat, plan, vm.state.recipes)) {
+                                vm.state.newProjectWork(vm.chat.folder, title, result.after)?.let {
+                                    vm.update(it)
+                                    vm.notice = "Saved workflow output to project work products. The draft is unchanged."
+                                    review = null
+                                }
+                            }
+                        }) { Text("Save final step to project") }
+                    }
                 }
             },
             confirmButton = {

@@ -63,7 +63,12 @@ internal fun OnlineControls(vm: AuviaModel) {
     if (picker) AuviaSheet({ picker = false }) {
         SheetHeader({ picker = false }) { Text("Choose provider") }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-            (keyPages.keys + listOf(Route.CUSTOM, Route.WEBUI, Route.OLLAMA, Route.LLAMA)).forEach { item ->
+            var providerSearch by remember { mutableStateOf("") }
+            OutlinedTextField(providerSearch, { providerSearch = it.take(100) }, Modifier.fillMaxWidth(),
+                label = { Text("Search providers") }, singleLine = true)
+            (keyPages.keys + listOf(Route.CUSTOM, Route.WEBUI, Route.OLLAMA, Route.LLAMA)).filter {
+                it.label.contains(providerSearch.trim(), true)
+            }.forEach { item ->
                 if (item == Route.CUSTOM) {
                     HorizontalDivider()
                     Text("Your own endpoint", Modifier.padding(vertical = 12.dp), color = colors.primary)
@@ -138,9 +143,18 @@ internal fun OnlineControls(vm: AuviaModel) {
             if (choosing) AuviaSheet({ choosing = false }) {
                 SheetHeader({ choosing = false }) { Text(route.label + " models") }
                 var search by remember { mutableStateOf("") }
+                var favoritesOnly by remember { mutableStateOf(false) }
+                var detail by remember { mutableStateOf<String?>(null) }
                 OutlinedTextField(search, { search = it.take(128) }, Modifier.fillMaxWidth(),
                     shape = fieldShape(), singleLine = true, label = { Text("Search models") })
-                val matches = vm.models.filter { it.contains(search.trim(), true) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = favoritesOnly, onClick = { favoritesOnly = !favoritesOnly }, label = { Text("Favorites") })
+                }
+                Text("Loaded from the selected provider. Online models run remotely; selecting a model does not download weights or send a chat. Prices and access depend on your account.",
+                    style = MaterialTheme.typography.bodySmall)
+                val matches = onlineModelMatches(vm.models, vm.descriptions, search).filter { id ->
+                    !favoritesOnly || onlineFavoriteKey(route, host, id)?.let { it in vm.state.favorites } == true
+                }
                 if (matches.isEmpty()) Text("No matches. Try another search or enter the ID manually.")
                 if (route == Route.COHERE || route == Route.FIREWORKS) Text(
                     "One catalog page is loaded. Use the official provider catalog for additional models.",
@@ -148,11 +162,43 @@ internal fun OnlineControls(vm: AuviaModel) {
                 androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth()) {
                     items(matches.size) { i ->
                         val id = matches[i]
-                        SheetAction(id, if (id == vm.model) Icons.Rounded.Check else Icons.Rounded.Layers, enabled) {
-                            vm.chooseModel(id)
-                            choosing = false
+                        val favoriteKey = onlineFavoriteKey(route, host, id)
+                        val starred = favoriteKey != null && favoriteKey in vm.state.favorites
+                        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                            Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(id, style = MaterialTheme.typography.titleSmall)
+                                    Text(vm.descriptions[id]?.take(240) ?: "Provider listing · details not reported",
+                                        style = MaterialTheme.typography.bodySmall)
+                                    TextButton(onClick = { detail = id }, enabled = enabled) { Text(if (id == vm.model) "Selected · details" else "Model details") }
+                                }
+                                IconButton(enabled = enabled && favoriteKey != null && (starred || vm.state.favorites.size < 50), onClick = {
+                                    if (favoriteKey != null) {
+                                        val favorites = vm.state.favorites
+                                        vm.update(vm.state.copy(favorites = if (starred) favorites - favoriteKey else (favorites + favoriteKey).distinct()))
+                                    }
+                                }) {
+                                    Icon(if (starred) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                        if (starred) "Remove favorite $id" else "Favorite $id")
+                                }
+                            }
                         }
                     }
+                }
+                detail?.let { id ->
+                    ActionSheet(onDismissRequest = { detail = null }, scrollBody = true, title = { Text(id) },
+                        text = {
+                            Text(route.label + " · " + host)
+                            Text(vm.descriptions[id] ?: "The provider did not return detailed model metadata.")
+                            Text("Remote inference. Account access, pricing, context and feature support must be confirmed with the provider. Selecting sends no chat text.")
+                        }, confirmButton = {
+                            Button(enabled = enabled && id in vm.models && route == vm.state.provider && host == vm.serverHost, onClick = {
+                                detail = null
+                                vm.chooseModel(id)
+                                choosing = false
+                            }) { Text("Use model") }
+                        }, dismissButton = { TextButton(onClick = { detail = null }) { Text("Back") } })
                 }
             }
         }

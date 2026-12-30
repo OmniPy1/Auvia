@@ -64,4 +64,24 @@ class OfflinePickerTest {
             assertFalse(modelFile(app, digest).exists())
         }
     }
+
+    @Test fun modelMarketplaceCanBrowseControlsButCannotSearchInStrictOffline() {
+        val vm = ui.runOnIdle { ViewModelProvider(ui.activity)[AuviaModel::class.java] }
+        ui.waitUntil(15000) { vm.loaded && !vm.keyBusy }
+        val before = ui.runOnIdle { vm.state }
+        val offline = networkPolicy.offline
+        try {
+            ui.runOnIdle { networkPolicy.setOffline(true); vm.useDevice("") }
+            ui.onNodeWithContentDescription("Choose model").performClick()
+            ui.onNodeWithText("Download or import").performScrollTo().performClick()
+            ui.onNodeWithText("Explore more offline models").performScrollTo().performClick()
+            ui.onNodeWithText("Offline model marketplace").assertExists()
+            ui.onNodeWithText("Search model name or family").performTextInput("Qwen3")
+            ui.onNodeWithText("Search Hugging Face").assertIsNotEnabled()
+            ui.onNodeWithText("Done").performClick()
+        } finally {
+            ui.runOnIdle { networkPolicy.setOffline(offline); vm.update(before) }
+            ui.waitUntil(15000) { vm.storage.isEmpty() }
+        }
+    }
 }

@@ -29,10 +29,13 @@ internal fun serverDescriptions(raw: String, route: Route): Map<String,String> {
             val info = row.optJSONObject("info")?.optJSONObject("meta")
             val details = row.optJSONObject("details")
             val about = listOfNotNull(
+                row.opt("displayName") as? String,
                 row.opt("description") as? String ?: info?.opt("description") as? String,
                 details?.opt("family") as? String, details?.opt("parameter_size") as? String,
                 details?.opt("quantization_level") as? String, row.opt("owned_by") as? String,
-                if (route == Route.COHERE) (row.opt("context_length") as? Number)?.let { "Context " + it.toLong() + " tokens" } else null,
+                ((row.opt("context_length") as? Number) ?: (row.opt("context_window") as? Number) ?: (row.opt("inputTokenLimit") as? Number))
+                    ?.toLong()?.takeIf { it > 0 }?.let { "Reported context/input limit $it tokens" },
+                (row.opt("outputTokenLimit") as? Number)?.toLong()?.takeIf { it > 0 }?.let { "Reported output limit $it tokens" },
                 if (route == Route.FIREWORKS && row.has("supportsServerless") && !row.optBoolean("supportsServerless"))
                     "May require deployment" else null
             ).filter(String::isNotBlank)

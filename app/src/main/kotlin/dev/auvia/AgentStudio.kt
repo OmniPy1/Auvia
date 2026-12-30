@@ -75,7 +75,7 @@ internal fun AgentStudio(vm: AuviaModel) {
     if (count > vm.state.callLimit) Text("Choose fewer roles, turn off synthesis or raise the call limit.")
     Text("Runs are sequential. Results stay in memory until you clear them, start another run or leave the chat.")
     val plan = TeamPlan(vm.draft, chosen, vm.state.synthesize, vm.state.callLimit)
-    val eligible = !vm.busy && !vm.importing && !vm.probing &&
+    val eligible = vm.foreground && vm.attachment == null && !vm.busy && !vm.importing && !vm.probing &&
         teamReady(vm.localOnly, vm.localStatus, vm.draft, chosen.size, vm.state.synthesize, vm.state.callLimit)
     Button(enabled = eligible, onClick = { preview = plan }) { Text("Review team run") }
     preview?.let { approved ->
@@ -109,6 +109,15 @@ internal fun TeamResults(vm: AuviaModel) {
                 vm.update(vm.state.addNote(result.answer))
                 vm.notice = "Copied this finding to your saved notes."
             }) { Text(if (result.answer in vm.state.notes) "Saved" else "Save as note") }
+            if (!vm.temporary && vm.chat.folder.isNotBlank()) {
+                val title = ("Team · " + result.name).take(100)
+                TextButton(enabled = !vm.busy && vm.state.newProjectWork(vm.chat.folder, title, result.answer, 1L) != null, onClick = {
+                    if (!vm.busy && !vm.temporary) vm.state.newProjectWork(vm.chat.folder, title, result.answer)?.let {
+                        vm.update(it)
+                        vm.notice = "Saved finding to project work products."
+                    }
+                }) { Text("Save to project") }
+            }
         }
         if (!vm.busy) TextButton(onClick = vm::clearTeam) { Text("Clear team results") }
     }

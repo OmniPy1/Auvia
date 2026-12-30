@@ -11,9 +11,14 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
 
 internal data class DownloadModel(val name: String, val about: String, val mb: Int, val repo: String,
-    val filename: String, val digest: String, val dolphin: Boolean = false) {
-    val url get() = "https://huggingface.co/$repo/resolve/main/$filename"
-    val terms get() = if (dolphin) "Llama 3.2" else "Apache 2.0"
+    val filename: String, val digest: String, val dolphin: Boolean = false,
+    val revision: String = "main", val publishedLicense: String? = null,
+    val exactBytes: Long? = null, val quantization: String = "Q4_K_M", val fromHub: Boolean = false) {
+    val url get() = if (fromHub) hubWeightUrl(repo, revision, filename).toString()
+        else "https://huggingface.co/$repo/resolve/main/$filename"
+    val terms get() = publishedLicense ?: if (dolphin) "Llama 3.2" else "Apache 2.0"
+    val requiredBytes get() = exactBytes ?: mb * 1_000_000L
+    fun provenance() = ModelProvenance(repo, revision, terms, quantization)
 }
 
 internal val localCatalog = listOf(
@@ -67,7 +72,23 @@ internal suspend fun copyWeights(input: InputStream, output: OutputStream, maxBy
     return digest
 }
 
-internal data class Installed(val id: String, val name: String, val mb: Long)
+internal data class ModelProvenance(val repo: String, val revision: String, val license: String, val quant: String) {
+    init {
+        require(validHubRepo(repo) && (revision == "main" || revision.matches(Regex("[a-f0-9]{40}"))))
+        require(license.length in 1..80 && quant.length in 1..80 &&
+            (license + quant).none(Char::isISOControl))
+    }
+    fun encode() = org.json.JSONObject().put("repo", repo).put("revision", revision).put("license", license).put("quant", quant)
+    companion object {
+        fun decode(raw: String): ModelProvenance {
+            require(raw.length <= 2048)
+            val row = org.json.JSONObject(raw)
+            return ModelProvenance(row.getString("repo"), row.getString("revision"), row.getString("license"), row.getString("quant"))
+        }
+    }
+}
+
+internal data class Installed(val id: String, val name: String, val mb: Long, val source: ModelProvenance? = null)
 
 internal class DeviceModels(private val app: Context, private val scope: CoroutineScope) {
     var installed by mutableStateOf(emptyList<Installed>())
@@ -78,8 +99,20 @@ internal class DeviceModels(private val app: Context, private val scope: Corouti
     private var work: Job? = null
     private val folder = File(app.noBackupFilesDir, "weights")
     private val client by lazy { networkPolicy.builder().followSslRedirects(false)
+        .addNetworkInterceptor { chain ->
+            val url = chain.request().url
+            require(url.isHttps && validHubDownloadHost(url.host))
+            chain.proceed(chain.request())
+        }
         .readTimeout(45, TimeUnit.SECONDS).retryOnConnectionFailure(false).build() }
     @Volatile private var transfer: okhttp3.Call? = null
+
+    internal fun budgetBytes(): Long {
+        folder.mkdirs()
+        val memory = ActivityManager.MemoryInfo()
+        app.getSystemService(ActivityManager::class.java).getMemoryInfo(memory)
+        return minOf(folder.usableSpace - 300_000_000L, memory.totalMem / 2, HUB_MAX_BYTES).coerceAtLeast(0L)
+    }
 
     suspend fun scan() {
         installed = withContext(Dispatchers.IO) {
@@ -87,10 +120,14 @@ internal class DeviceModels(private val app: Context, private val scope: Corouti
             folder.listFiles().orEmpty().filter { it.extension == "gguf" && it.nameWithoutExtension.matches(modelId) }
                 .map { f ->
                     val id = f.nameWithoutExtension
-                    val label = localCatalog.find { it.digest == id }?.name
-                        ?: runCatching { File(folder,"$id.name").readText() }.getOrNull()?.takeIf { it.isNotBlank() }
+                    val known = localCatalog.find { it.digest == id }
+                    val label = known?.name
+                        ?: runCatching { File(folder,"$id.name").takeIf { it.length() in 1..1024 }?.readText()?.take(100) }.getOrNull()?.takeIf { it.isNotBlank() }
                         ?: "Imported " + id.take(8)
-                    Installed(id, label, f.length() / 1000000)
+                    val source = known?.provenance() ?: runCatching {
+                        File(folder,"$id.market").takeIf { it.length() in 1..4096 }?.readText()?.let { ModelProvenance.decode(it) }
+                    }.getOrNull()
+                    Installed(id, label, f.length() / 1000000, source)
                 }.sortedBy { it.name }
         }
     }
@@ -99,6 +136,7 @@ internal class DeviceModels(private val app: Context, private val scope: Corouti
         if (installing) return
         if (modelFile(app, id).delete()) {
             File(folder,"$id.name").delete()
+            File(folder,"$id.market").delete()
             installed = installed.filterNot { it.id == id }
             status = "Removed from Auvia."
         } else status = "Could not remove model."
@@ -116,12 +154,10 @@ internal class DeviceModels(private val app: Context, private val scope: Corouti
                 val id = withContext(Dispatchers.IO) {
                     folder.mkdirs()
                     part.delete()
-                    val memory = ActivityManager.MemoryInfo()
-                    app.getSystemService(ActivityManager::class.java).getMemoryInfo(memory)
-                    val budget = minOf(folder.usableSpace - 300_000_000L, memory.totalMem / 2, 8_000_000_000L)
-                    if (item != null && item.mb * 1_000_000L > budget) throw LocalFailure("Try a smaller model or free up storage.")
+                    val budget = budgetBytes()
+                    if (item != null && item.requiredBytes > budget) throw LocalFailure("Try a smaller model or free up storage.")
                     suspend fun copy(source: InputStream) = part.outputStream().use { out ->
-                        copyWeights(source, out, budget, item?.digest) { bytes ->
+                        copyWeights(source, out, minOf(budget, item?.exactBytes ?: budget), item?.digest) { bytes ->
                             status = (item?.name ?: "Import") + " · " + bytes/1000000 + " MB" +
                                 (item?.let { " of about " + it.mb + " MB" } ?: "")
                         }
@@ -141,6 +177,7 @@ internal class DeviceModels(private val app: Context, private val scope: Corouti
                         checkNotNull(app.contentResolver.openInputStream(ref)).use { copy(it) }
                     }
                     ensureActive()
+                    if (item?.exactBytes != null && part.length() != item.exactBytes) throw LocalFailure("File size differs from the reviewed catalog. Installation stopped.")
                     val dest = modelFile(app, digest)
                     status = "Testing model on this phone…"
                     runGguf(app, part, "Hello", 0)
@@ -155,6 +192,10 @@ internal class DeviceModels(private val app: Context, private val scope: Corouti
                         File(folder, "$digest.name").writeText(name)
                     }
                     check(part.renameTo(dest))
+                    if (item?.fromHub == true) runCatching {
+                        File(folder,"$digest.name").writeText(item.name.take(100))
+                        File(folder,"$digest.market").writeText(item.provenance().encode().toString())
+                    }
                     digest
                 }
                 scan()
