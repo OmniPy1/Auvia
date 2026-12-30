@@ -25,6 +25,7 @@ internal fun AnswerWithSources(turn: Turn?, partial: String = "") {
     val links = remember(turn, weather) {
         if (weather != null) listOf("https://open-meteo.com/") else turn?.sourceLinks().orEmpty()
     }
+    val evidence = remember(turn) { turn?.researchEvidence().orEmpty() }
     var show by remember(turn) { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     val name = if (turn != null && turn.via == "On this phone") imageFileName(turn.answer) else null
@@ -65,15 +66,19 @@ internal fun AnswerWithSources(turn: Turn?, partial: String = "") {
                 HorizontalDivider()
             }
             if (failed) Text("No app could open this link.", color = MaterialTheme.colorScheme.error)
-            links.forEach { link ->
+            links.forEachIndexed { index, link ->
                 Row(Modifier.fillMaxWidth().softTap {
                     failed = runCatching {
                         openOnline { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addCategory(Intent.CATEGORY_BROWSABLE)) }
                     }.isFailure
                 }.padding(14.dp)) {
                     Column(Modifier.weight(1f)) {
-                        Text(Uri.parse(link).host.orEmpty(), style = MaterialTheme.typography.titleMedium)
+                        Text((if (turn?.via?.startsWith(WEB_LABEL + RESEARCH_LABEL) == true) "[${index + 1}] " else "") + Uri.parse(link).host.orEmpty(), style = MaterialTheme.typography.titleMedium)
                         Text(link, style = MaterialTheme.typography.bodySmall)
+                        evidence.getOrNull(index)?.let { item ->
+                            if (item.title.isNotBlank()) Text(item.title, style = MaterialTheme.typography.titleSmall)
+                            Text(item.snippet, style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                     Icon(Icons.Rounded.OpenInNew, "Open in browser")
                 }

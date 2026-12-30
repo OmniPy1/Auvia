@@ -68,4 +68,26 @@ class ReplyPresentationTest {
             ui.waitUntil(15000) { vm.storage.isEmpty() }
         }
     }
+
+    @Test fun researchShowsVerifiedRetrievalLinksAndExcerptsWithoutOpeningThem() {
+        val vm = ui.runOnIdle { ViewModelProvider(ui.activity)[AuviaModel::class.java] }
+        ui.waitUntil(15000) { vm.loaded && !vm.keyBusy }
+        val before = ui.runOnIdle { vm.state }
+        val sends = vm.approvedSends
+        val source = GroundingSource("https://example.org/study", "Example study", "An excerpt from the search service.")
+        try {
+            ui.runOnIdle {
+                vm.open(Conversation(turns = listOf(Turn("Research example",
+                    researchAnswer("Finding[1].", listOf(source)), WEB_LABEL + RESEARCH_LABEL + "Brave"))))
+            }
+            ui.onNodeWithText("1 source").performScrollTo().performClick()
+            ui.onNodeWithText("Example study").assertExists()
+            ui.onNodeWithText(source.snippet).assertExists()
+            ui.onNodeWithText(source.url).assertExists()
+            ui.runOnIdle { check(vm.approvedSends == sends) }
+        } finally {
+            ui.runOnIdle { vm.update(before) }
+            ui.waitUntil(15000) { vm.storage.isEmpty() }
+        }
+    }
 }

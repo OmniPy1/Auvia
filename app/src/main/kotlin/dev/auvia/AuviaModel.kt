@@ -682,8 +682,11 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
             state.provider.direct && hasKey && model.isNotBlank() &&
                 Request(state.provider, serverHost, model.trim(), "Search").let { it.authorized(false, it) })
 
-    internal fun searchGrounded(item: Lookup, city: String) {
+    internal fun searchGrounded(item: Lookup, city: String, plan: List<String> = emptyList()) {
         if (!currentLookup(item) || !groundedSearchReady) return
+        val researching = plan.isNotEmpty()
+        val queries = plan.toList()
+        if (researching && (!validResearchQueries(queries) || item.weather != null || item.score != null || item.nearby != null)) return
         val weather = item.weather
         val searchCity = weather?.city?.ifBlank { city.trim() }
         val question = when {
@@ -710,17 +713,37 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         partial = ""
         notice = ""
         liveAsk = starting.draft
-        liveLabel = "Web search"
+        liveLabel = if (researching) "Research" else "Web search"
         fun stillAllowed() = epoch == id && foreground && chat.id == starting.id &&
             draft == starting.draft && localOnly == local && selected() == destination &&
             !networkPolicy.offline && !state.freeOnly && brave.ready && !keyBusy && attachment == null
         work = viewModelScope.launch {
             try {
                 check(stillAllowed())
-                val sources = brave.fetch(question)
+                var successful = 0
+                val sources = if (!researching) brave.fetch(question) else {
+                    val batches = mutableListOf<List<GroundingSource>>()
+                    for ((index, query) in queries.withIndex()) {
+                        ensureActive()
+                        check(stillAllowed())
+                        liveLabel = "Research · ${index + 1}/${queries.size}"
+                        partial = "Searching approved query ${index + 1} of ${queries.size}…"
+                        val batch = try { brave.fetch(query) }
+                        catch (cancelled: CancellationException) { throw cancelled }
+                        catch (_: Exception) { emptyList() }
+                        if (batch.isNotEmpty()) successful++
+                        batches.add(batch)
+                    }
+                    researchSources(batches)
+                }
                 ensureActive()
                 check(stillAllowed() && sources.isNotEmpty())
-                val req = destination.copy(prompt = groundingPrompt(question, sources))
+                if (researching) {
+                    liveLabel = "Research · comparing evidence"
+                    partial = "Comparing ${sources.size} retrieved sources…"
+                }
+                val req = destination.copy(prompt = if (researching)
+                    researchPrompt(question, sources, successful, queries.size) else groundingPrompt(question, sources))
                 val token = if (local) null else requireNotNull(providerKeys.read(req.route, req.origin))
                 ensureActive()
                 check(stillAllowed())
@@ -735,11 +758,14 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                     onPartial = { if (epoch == id) partial = sourceFreeAnswer(it) })
                 ensureActive()
                 if (stillAllowed()) {
-                    val answer = sourceFreeAnswer(output) + SOURCES + sources.joinToString("\n") { it.url }
+                    val report = if (researching) boundedResearchReport(output, sources.size) +
+                        "\n\nRetrieved evidence: $successful of ${queries.size} searches returned results; ${sources.size} source links. Excerpts, not full-page verification."
+                    else sourceFreeAnswer(output)
+                    val answer = if (researching) researchAnswer(report, sources) else report + SOURCES + sources.joinToString("\n") { it.url }
                     val label = if (local) localModelName(destination.model) else destination.route.label
                     replace(starting.copy(turns = starting.turns + Turn(starting.draft, answer,
-                        WEB_LABEL + "Brave · " + label), draft = ""))
-                    record("Approved web retrieval and selected model answer")
+                        WEB_LABEL + (if (researching) RESEARCH_LABEL else "") + "Brave · " + label), draft = ""))
+                    record(if (researching) "Approved multi-query research and selected model report" else "Approved web retrieval and selected model answer")
                     if (!temporary && (item.spoken || state.voice.readReplies) && !voice.running) read(answer)
                 }
             } catch (e: CancellationException) { throw e }

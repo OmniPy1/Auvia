@@ -137,5 +137,9 @@ internal fun sourceFreeAnswer(raw: String): String {
     val marker = raw.lastIndexOf(SOURCES)
     if (marker < 0) return raw
     val links = raw.substring(marker + SOURCES.length).lines()
-    return if (links.isNotEmpty() && links.size <= 4 && links.all(::safeWebLink)) raw.substring(0, marker) else raw
+    if (links.isEmpty() || links.size > RESEARCH_SOURCE_MAX || !links.all(::safeWebLink)) return raw
+    val body = raw.substring(0, marker)
+    val evidence = body.lastIndexOf(RESEARCH_EVIDENCE)
+    return if (evidence >= 0 && parseResearchEvidence(body.substring(evidence + RESEARCH_EVIDENCE.length), links) != null)
+        body.substring(0, evidence) else body
 }

@@ -17,5 +17,6 @@ internal const val SOURCES = "\n\nSources\n"
 internal fun Turn.sourceLinks(): List<String> {
     if (!via.startsWith(WEB_LABEL)) return emptyList()
     val lines = answer.substringAfterLast(SOURCES, "").lines()
-    return if (lines.size <= 4 && lines.all(::safeWebLink)) lines.distinct() else emptyList()
+    val max = if (via.startsWith(WEB_LABEL + RESEARCH_LABEL)) RESEARCH_SOURCE_MAX else 4
+    return if (lines.size <= max && lines.all(::safeWebLink)) lines.distinct() else emptyList()
 }

@@ -190,3 +190,16 @@ Online voice defaults to question-only. In voice mode, Share recent turns author
 
 ### 0.16.0 advanced voice candidate
 This candidate observes the actual Android audio route rather than selecting a connected device, cancels playback on a changed confirmed headset route, and fences route callbacks by session and track. It keeps headset sound interruption best-effort and stops it when the output is no longer private. Automatic interruption reopens a new microphone capture; it does not preserve the initial interrupting words. Android may change the route before its callback; this is not a guarantee of zero audible leakage. Physical Bluetooth and microphone testing remain required. Three selectable hands-free reply gaps retain foreground and destination checks. Voice downloads default to unmetered-only, check active network during transfer, preserve existing integrity checks and can be explicitly allowed on metered connections. The catalog adds engine and download availability filters and pack size labels. Native Supertonic 2/3 and compatible device speech engines remain supported; Kokoro, Pocket TTS and Piper require compatible external Android engines and are not bundled. No new native voice engine is claimed. Verification pending.
+
+
+### 0.16.0 verified candidate
+[Run 52800958217](https://github.com/OmniPy1/Auvia/actions/runs/52800958217) at cd61116a passed release build, lint, candidate signature/identity, 15 core + 273 app JVM + 42 installed tests (330 total; zero failures or skips), all mandatory visual checks, and unsigned Personal assembly. The brand motion capture measured 20,322 moving pixels in setup and 12,283 in Home. Candidate artifact [18264375467](https://github.com/OmniPy1/Auvia/actions/runs/52800958217/artifacts/18264375467) is ephemeral-signed. Bluetooth, phone performance, additional external speech engines and permanent owner signing remain physically unverified.
+
+### 0.17.0 research candidate
+Explicit research questions open a plan review for an eligible Brave Search + selected-model combination. Two or three distinct editable queries are approved in advance; no unreviewed model-generated network calls occur. A capped round-robin retrieval prioritizes different hostnames without treating them as independent publishers. The report compares the selected excerpts, marks out-of-range numeric references as unverified, discloses coverage, retains the exact bounded excerpts in the encrypted chat and provides numbered source links. Progress and cancellation use the foreground/destination gates; a stopped or failed operation preserves the draft. Only the approved queries and bounded selected evidence are sent, not prior chat/files/GPS. Model citations are not fact-checked by the app. No live account tests or full page retrieval are claimed. Candidate verification pending.
+
+### Queued milestones
+- 0.18.0: project-scoped knowledge and file workspace, provenance, safe retrieval and versioned work products.
+- 0.19.0: connector and supervised-agent workflows, permission review and cancellation.
+- 0.20.0: Android adaptive UI, performance and motion, accessibility, backup/update integrity and release hardening.
+Each milestone requires new automated and mandatory visual checks. Physical phone/tablet, live accounts and owner signing need separate verification.

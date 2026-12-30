@@ -34,7 +34,7 @@ private val tvSchedule = Regex(
     """(?i)^(?:please )?(?:(?:tell|show) me )?(?:(?:what|which)(?:'s|s| is| (?:tv )?(?:shows?|programs?|movies?|games?) (?:are|is)) (?:currently )?(?:playing |airing )?on (?:tv|television)|(?:tv|television) (?:guide|schedule|listings))(?: currently| (?:right )?now| today| tonight)?$"""
 )
 internal fun isWebLookup(input: String) = input.length <= 512 && withoutLead(input).let {
-    webPattern.containsMatchIn(it) || tvSchedule.matches(it) || freshInformation(it)
+    webPattern.containsMatchIn(it) || tvSchedule.matches(it) || researchCommand(it) || freshInformation(it)
 }
 
 /** Drop a search prefix so weather and Wikipedia still match “search the weather in Austin”. */
@@ -108,8 +108,10 @@ internal fun LookupSheet(vm: AuviaModel, item: Lookup) {
     var team by remember(item) { mutableStateOf(score?.team.orEmpty()) }
     var candidates by remember(item) { mutableStateOf(emptyList<WeatherPlace>()) }
     var error by remember(item) { mutableStateOf("") }
-    var alternate by remember(item) { mutableStateOf(item.nativeApproval == null) }
+    var alternate by remember(item) { mutableStateOf(item.nativeApproval == null || researchCommand(item.question)) }
     var finding by remember(item) { mutableStateOf(false) }
+    var researchOpen by remember(item) { mutableStateOf(researchCommand(item.question)) }
+    var queries by remember(item) { mutableStateOf(researchQueries(item.question)) }
     var locate by remember(item) { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) locate = true else error = if (kind != null)
@@ -186,6 +188,30 @@ internal fun LookupSheet(vm: AuviaModel, item: Lookup) {
                     }
                     OutlinedButton(enabled = !finding && ((weather?.city?.isBlank() != true && kind == null) || validCity(city.trim())),
                         onClick = { vm.searchGrounded(item, city) }) { Text("Search and answer in chat") }
+                    if (weather == null && kind == null && score == null) {
+                        TextButton(onClick = { researchOpen = !researchOpen }) {
+                            Text(if (researchOpen) "Hide research plan" else "Plan a deeper research report")
+                        }
+                        if (researchOpen) {
+                            Text("Review and edit the separate queries sent to Brave. The selected model receives the question and bounded excerpts, not your chat history, files or location. Up to three search requests and one model answer may incur charges.")
+                            queries.forEachIndexed { index, query ->
+                                OutlinedTextField(query, { value ->
+                                    queries = queries.mapIndexed { i, old -> if (i == index) value.take(512) else old }
+                                }, Modifier.fillMaxWidth(), maxLines = 3, enabled = !finding,
+                                    label = { Text("Search query ${index + 1}") })
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                TextButton(enabled = queries.size > 2, onClick = { queries = queries.dropLast(1) }) { Text("Remove last query") }
+                                TextButton(enabled = queries.size < RESEARCH_QUERY_MAX, onClick = {
+                                    queries = queries + researchQueries(item.question).last()
+                                }) { Text("Add query") }
+                            }
+                            Button(enabled = !finding && validResearchQueries(queries),
+                                onClick = { vm.searchGrounded(item, "", queries.map(String::trim)) }) {
+                                Text("Approve plan and research")
+                            }
+                        }
+                    }
                     HorizontalDivider()
                 }
                 if (kind != null) {
