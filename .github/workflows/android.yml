@@ -86,7 +86,21 @@ jobs:
             mkdir -p capture-check
             bash .github/check-emulator.sh || { adb exec-out screencap -p > capture-check/emulator-not-ready.png; exit 1; }
             gradle --no-daemon --console=plain :app:connectedReleaseAndroidTest || { adb logcat -d -t 500 | grep -E 'auvia|FATAL|AndroidRuntime|DEBUG|avc: denied|ANR|launcher3|Quickstep' | tail -100; adb shell dumpsys activity lastanr || true; adb exec-out screencap -p > capture-check/instrumentation-failure.png || true; exit 1; }
-            bash .github/check-capture.sh
+      - name: Verify visual flow on a fresh emulator
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          arch: x86_64
+          disk-size: 3072M
+          emulator-boot-timeout: 240
+          disable-animations: false
+          avd-name: auvia-visual
+          force-avd-creation: true
+          script: |
+            mkdir -p capture-check
+            adb shell wm size 720x1440
+            adb shell wm density 300
+            bash .github/check-capture.sh || { adb devices -l; free -h; df -h "$HOME"; adb logcat -d -t 300 || true; exit 1; }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always() && hashFiles('capture-check/*.png') != ''
         with:

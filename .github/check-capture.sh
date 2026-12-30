@@ -41,19 +41,27 @@ def tap(label, settle=.8):
     shot("unexpected-screen")
     raise RuntimeError("Could not find " + label)
 def shot(name):
+    print("Capturing " + name, flush=True)
+    result = subprocess.run(["adb","exec-out","screencap","-p"], capture_output=True, check=True, timeout=15)
+    if not result.stdout.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise RuntimeError("Invalid display capture for " + name)
     with open("capture-check/"+name+".png","wb") as f:
-        subprocess.run(["adb","exec-out","screencap","-p"], stdout=f, check=True)
+        f.write(result.stdout)
 def back():
     subprocess.run(["adb","shell","input","keyevent","KEYCODE_BACK"],check=True)
     time.sleep(.9)
 shot("welcome")
 time.sleep(1.2)
 shot("welcome-motion")
+# Navigate without repeatedly waiting on animated accessibility windows.
+# Capture the animated welcome, real handoff and animated Home at normal speed.
+subprocess.run(["adb","shell","settings","put","global","animator_duration_scale","0"], check=True)
 for index in range(5):
     tap("Continue")
     shot(["setup-look", "setup-dock", "setup-voice", "setup-stay", "setup-begin"][index])
 # Sample the real handoff without running a second hardware encoder alongside
 # the animated app. The prior emulator disconnected during concurrent recording.
+subprocess.run(["adb","shell","settings","put","global","animator_duration_scale","1"], check=True)
 tap("Open Auvia", settle=.12)
 for frame in range(4):
     shot("handoff-"+str(frame))
