@@ -123,11 +123,11 @@ jobs:
           from pathlib import Path
           import xml.etree.ElementTree as ET
           import json
-          # Floors reflect the last fully verified 0.14.5 release candidate.
+          # 0.14.7 baseline plus the 0.14.8 backup recovery checks.
           # Deliberate suite reductions should be reviewed alongside this gate.
           suites = {"core/build/test-results": 14,
-                    "app/build/test-results": 251,
-                    "app/build/outputs/androidTest-results": 39}
+                    "app/build/test-results": 267,
+                    "app/build/outputs/androidTest-results": 42}
           report = {}
           ok = True
           for root, minimum in suites.items():
@@ -151,20 +151,7 @@ jobs:
       - name: Remove the test key
         if: always()
         run: rm -f "$RUNNER_TEMP/auvia-test.p12"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: Auvia-candidate
-          path: |
-            Auvia-candidate.apk
-            Auvia-candidate.cdx.json
-            Auvia-source.zip
-            Auvia-build.txt
-            Auvia-tests.json
-            SHA256SUMS
-          if-no-files-found: error
-          retention-days: 7
       - name: Assemble personal package without signing credentials
-        if: github.event_name == 'workflow_dispatch' && inputs.stable && github.ref == 'refs/heads/main'
         env:
           ORG_GRADLE_PROJECT_auviaCandidate: 'false'
           ORG_GRADLE_PROJECT_auviaPersonal: 'true'
@@ -178,6 +165,18 @@ jobs:
           printf 'sourceCommit=%s\nworkflowRun=%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" >> owner-handoff/owner-build.txt
           cp Auvia-tests.json owner-handoff/
           (cd owner-handoff && sha256sum owner-unsigned.apk owner-build.txt Auvia-tests.json > HANDOFF-SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Auvia-candidate
+          path: |
+            Auvia-candidate.apk
+            Auvia-candidate.cdx.json
+            Auvia-source.zip
+            Auvia-build.txt
+            Auvia-tests.json
+            SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: github.event_name == 'workflow_dispatch' && inputs.stable && github.ref == 'refs/heads/main'
         with:

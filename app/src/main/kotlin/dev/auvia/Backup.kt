@@ -66,6 +66,20 @@ internal fun boundedBackupBytes(input: InputStream): ByteArray {
     return bytes.toByteArray().also { require(it.size >= 40) }
 }
 
+/** Compare user-visible content only. Imported IDs, routing labels and timings change. */
+internal fun Transfer.existingItems(current: Workspace): Set<Int> {
+    fun key(c: Conversation) = listOf(c.title, c.folder, c.draft, c.turns.map { it.question to it.answer })
+    val existing = current.chats.mapTo(hashSetOf()) { key(it) }
+    val knownNotes = current.notes.toHashSet()
+    return buildSet {
+        chats.forEachIndexed { i, chat -> if (key(chat) in existing) add(i) }
+        notes.forEachIndexed { i, note -> if (note in knownNotes) add(chats.size + i) }
+    }
+}
+
+internal fun verifyWrittenCopy(expected: ByteArray, input: InputStream): Boolean =
+    expected.contentEquals(boundedBackupBytes(input))
+
 internal object TextBackup {
     private val magic = "AUVIA-TEXT-1".toByteArray()
     private const val MAX = 4 * 1024 * 1024
@@ -197,7 +211,15 @@ fun BackupControls(vm: AuviaModel) {
                     require(uri.scheme == "content")
                     requireNotNull(resolver.openOutputStream(uri, "wt")).use { it.write(bytes) }
                 }
-                vm.notice = "Encrypted copy written. Keep its passphrase separately."
+                val verified = withContext(Dispatchers.IO) {
+                    try {
+                        resolver.openInputStream(uri)?.use { verifyWrittenCopy(bytes, it) } == true
+                    } catch (_: IOException) { false }
+                    catch (_: SecurityException) { false }
+                    catch (_: IllegalArgumentException) { false }
+                }
+                vm.notice = if (verified) "Encrypted file matches the export. Test it with Import copies before removing the old app."
+                    else "Could not verify the saved file. Keep this installation and retry with a different destination."
             } catch (_: Exception) {
                 vm.notice = "Could not finish writing. Discard any incomplete file."
             } finally { running = false }
@@ -229,6 +251,9 @@ fun BackupControls(vm: AuviaModel) {
         else exportWorkspace?.hasBackupWorkspaceExtras() == true
     val selectedChats = if (preview != null) selected.count { it < preview.chats.size } else 0
     val selectedNotes = selected.size - selectedChats
+    val existing = remember(preview, importing, vm.state) {
+        if (importing && preview != null) preview.existingItems(vm.state) else emptySet<Int>()
+    }
     val needsPassword = !importing || preview == null
     val ready = (!needsPassword || (password.length in 12..256 && password.isNotBlank() &&
         (importing || password == repeat))) && (preview == null || selected.isNotEmpty() || (extrasAvailable && includeWorkspaceExtras))
@@ -274,6 +299,12 @@ fun BackupControls(vm: AuviaModel) {
                                 onClick = { selected = emptySet() }) { Text("Clear") }
                         }
                     }
+                    if (existing.isNotEmpty()) item {
+                        Text("${existing.size} items match text already here. Matching notes may have different revision histories. Selecting them creates additional copies.")
+                        TextButton(enabled = !running && !reviewing, onClick = {
+                            selected = (0 until preview.size).toSet() - existing
+                        }) { Text("Select only new text") }
+                    }
                     items(preview.size) { i ->
                         val chat = preview.chats.getOrNull(i)
                         val note = if (chat == null) preview.notes[i - preview.chats.size] else ""
@@ -284,7 +315,7 @@ fun BackupControls(vm: AuviaModel) {
                                 selected = if (checked) selected + i else selected - i
                             })
                             TextButton(onClick = { expanded = if (expanded == i) -1 else i }) {
-                                Text(if (chat == null) "Note · " + note.take(70)
+                                Text((if (i in existing) "Match · " else "") + if (chat == null) "Note · " + note.take(70)
                                     else "Chat · " + chat.label + " (" + chat.turns.size + ")")
                             }
                         }
@@ -320,6 +351,8 @@ fun BackupControls(vm: AuviaModel) {
                 if (running) item { LinearProgressIndicator() }
                 if (warning.isNotEmpty()) item { Text(warning, color = MaterialTheme.colorScheme.error) }
                 if (reviewing) item {
+                    val matches = selected.count { it in existing }
+                    if (matches > 0) Text("$matches selected items already exist. Importing will keep both copies.")
                     Text(if (selected.isEmpty()) "Import selected workspace settings, memory and skills? Existing customized settings and items stay unchanged."
                     else "Add " + selected.size + " independent copies" +
                         (if (includeWorkspaceExtras) " and workspace settings, memory and skills" else "") +

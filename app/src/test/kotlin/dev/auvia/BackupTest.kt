@@ -53,4 +53,19 @@ class BackupTest {
         assertTrue(runCatching { boundedBackupBytes(ByteArray(limit + 1).inputStream()) }.isFailure)
     }
 
+
+    @Test fun readBackRejectsMissingAndChangedBytes() {
+        val bytes = TextBackup.seal(archive, pass)
+        assertTrue(verifyWrittenCopy(bytes, bytes.inputStream()))
+        assertFalse(verifyWrittenCopy(bytes, bytes.copyOf(bytes.size - 1).inputStream()))
+        assertFalse(verifyWrittenCopy(bytes, bytes.clone().also { it[0] = (it[0].toInt() xor 1).toByte() }.inputStream()))
+    }
+
+    @Test fun duplicatePreviewMatchesRestoredTextAndKeepsChangedDrafts() {
+        val existing = archive.addTo(Workspace())
+        assertEquals(setOf(0, 1, 2), archive.existingItems(existing))
+        val changed = archive.copy(chats = listOf(original.copy(draft = "revised")), notes = listOf("Another", "new"))
+        assertEquals(setOf(1), changed.existingItems(existing))
+        assertTrue(changed.existingItems(Workspace()).isEmpty())
+    }
 }
