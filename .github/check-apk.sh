@@ -2,9 +2,9 @@
 # Read APK identity from the actual release artifact, then compare against the
 # checkout. Keep the production application ID invariant across candidates.
 set -euo pipefail
-mode=${1:?Usage: check-apk.sh candidate|owner APK}
+mode=${1:?Usage: check-apk.sh candidate|owner|personal APK}
 apk=${2:?Missing APK path}
-[[ "$mode" == candidate || "$mode" == owner ]] || { echo "Unknown APK mode: $mode" >&2; exit 1; }
+[[ "$mode" == candidate || "$mode" == owner || "$mode" == personal ]] || { echo "Unknown APK mode: $mode" >&2; exit 1; }
 aapt="$ANDROID_HOME/build-tools/35.0.0/aapt"
 badging=$("$aapt" dump badging "$apk")
 package_line=$(grep '^package: ' <<< "$badging")
@@ -22,6 +22,8 @@ if [[ "$mode" == candidate ]]; then
     suffix=$(sed -nE 's/^[[:space:]]*applicationIdSuffix[[:space:]]*=[[:space:]]*"(\.candidate[0-9]+)"[[:space:]]*$/\1/p' "$build_file")
     [[ "$suffix" =~ ^\.candidate[0-9]+$ ]] || { echo "Invalid candidate suffix in $build_file" >&2; exit 1; }
     expected_package+="${suffix}"
+elif [[ "$mode" == personal ]]; then
+    expected_package+=".personal"
 fi
 [[ "$version_code" =~ ^[1-9][0-9]*$ && "$version_name" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
     echo "Invalid APK version metadata" >&2; exit 1;

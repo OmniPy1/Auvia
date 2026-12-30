@@ -145,8 +145,11 @@ internal fun Welcome(vm: AuviaModel) {
         }, contentAlignment = Alignment.Center) {
             // The existing logo footprint stays put. The translucent wave has a larger
             // layer behind it and may flow across the full empty conversation.
-            Canvas(Modifier.fillMaxWidth().requiredHeight(176.dp).graphicsLayer { alpha = bloom.value }) {
-                drawBrandArtwork(art, center, 24.dp.toPx(), size.width, turn?.value ?: 0f, highContrast)
+            Canvas(Modifier.fillMaxWidth().requiredHeight(176.dp)) {
+                // Arrival owns the sole visible artwork until its exact final
+                // anchor and animation phase transfer here.
+                if (arrival == null) drawBrandArtwork(art, center, 24.dp.toPx(),
+                    size.width, turn?.value ?: 0f, highContrast, alpha = bloom.value)
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -208,3 +211,4 @@ internal fun ToolLine(place: Place, click: () -> Unit) {
         Icon(Icons.Rounded.ChevronRight, null)
     }
 }
+

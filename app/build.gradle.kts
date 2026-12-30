@@ -4,6 +4,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 val candidateBuild = providers.gradleProperty("auviaCandidate").orNull == "true"
+val personalBuild = providers.gradleProperty("auviaPersonal").orNull == "true"
+require(!(candidateBuild && personalBuild)) { "Candidate and personal identities are mutually exclusive" }
 val ownerStore = System.getenv("AUVIA_RELEASE_STORE")
 android {
     namespace = "dev.auvia"
@@ -20,7 +22,11 @@ android {
         targetSdk = 35
         versionCode = 44
         versionName = "0.14.7"
-        manifestPlaceholders["auviaLabel"] = if (candidateBuild) "Auvia Test 30" else "@string/app_name"
+        manifestPlaceholders["auviaLabel"] = when {
+            candidateBuild -> "Auvia Test 30"
+            personalBuild -> "Auvia Personal"
+            else -> "@string/app_name"
+        }
     }
     if (candidateBuild) {
         signingConfigs.create("privateCandidate") {
@@ -45,8 +51,9 @@ android {
             if (candidateBuild) {
                 applicationIdSuffix = ".candidate147"
                 signingConfig = signingConfigs.getByName("privateCandidate")
-            } else if (!ownerStore.isNullOrBlank()) {
-                signingConfig = signingConfigs.getByName("owner")
+            } else {
+                if (personalBuild) applicationIdSuffix = ".personal"
+                if (!ownerStore.isNullOrBlank()) signingConfig = signingConfigs.getByName("owner")
             }
         }
     }

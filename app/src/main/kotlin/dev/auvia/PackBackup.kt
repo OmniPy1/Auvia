@@ -32,13 +32,18 @@ internal data class WorkspacePack(
         require(!useSummary || summary.isNotBlank() || facts.any { it.enabled })
     }
 
-    fun hasExtras() = summary.isNotBlank() || facts.isNotEmpty() || briefs.isNotEmpty() || recipes.isNotEmpty() || look.isNotBlank() || transfer.includesHistory
+    fun hasWorkspaceExtras() = summary.isNotBlank() || facts.isNotEmpty() || briefs.isNotEmpty() || recipes.isNotEmpty() || look.isNotBlank()
+
+    fun hasExtras() = hasWorkspaceExtras() || transfer.includesHistory
+
+    fun selectedCopy(selection: Transfer, includeWorkspaceExtras: Boolean): WorkspacePack =
+        if (includeWorkspaceExtras) copy(transfer = selection) else WorkspacePack(selection)
 
     fun notices(): List<String> = if (!hasExtras()) listOf("Chats and notes only. Nothing in this file is run.") else buildList {
         if (summary.isNotBlank() || facts.isNotEmpty()) add("Personal memory is included. Memory already on this device is kept.")
         if (briefs.isNotEmpty()) add("Project instructions are included. Instructions already stored for a project are kept.")
         if (recipes.isNotEmpty()) add("Local text skills are included. A skill name already on this device is kept.")
-        if (look.isNotBlank()) add("Appearance, voice and layout are included. They replace settings only when this device still has the original ones.")
+        if (look.isNotBlank()) add("Appearance, voice and layout are included. They replace settings only on an unconfigured device. Online mode, automatic voice sending and wake listening are never enabled by a copy.")
         if (transfer.includesHistory) add("Selected notes may contain older undo and redo versions, including removed text.")
         add("API keys, GitHub tokens and server addresses are not in this file.")
     }
@@ -48,9 +53,9 @@ internal data class WorkspacePack(
             require(hasExtras())
             current
         } else transfer.addTo(current)
+        if (!hasWorkspaceExtras()) return base
         val folders = base.chats.map { it.folder }.filter { it.isNotBlank() }.toSet()
-        val mergedBriefs = (current.projectBriefs + briefs.filterKeys { it !in current.projectBriefs })
-            .filterKeys { it in folders }
+        val mergedBriefs = current.projectBriefs + briefs.filterKeys { it !in current.projectBriefs && it in folders }
         val mergedFacts = current.facts + facts.filter { incoming -> current.facts.none { it.id == incoming.id || it.sameScopedFact(incoming) } }
         require(mergedFacts.size <= FACT_CAP)
         val mergedRecipes = (current.recipes + recipes.filter { incoming ->
@@ -69,11 +74,20 @@ internal data class WorkspacePack(
     }
 }
 
-internal fun Workspace.settingsAreOriginal() =
+private fun Workspace.portableSettingsAreOriginal() =
     appearance == Appearance() && voice == VoicePrefs() && dock == DockPrefs() &&
         palette == Finish.MIDNIGHT.tint && !black && personas.isEmpty() && chosen.isEmpty() &&
         styles.isEmpty() && agents.isEmpty() && favorites.isEmpty() && callLimit == 3 && synthesize &&
         localOnly && weightId.isEmpty() && !freeOnly && morningHour == -1 && !autoLocalModel
+
+internal fun Workspace.settingsAreOriginal() =
+    portableSettingsAreOriginal() && provider == Route.OLLAMA && origin.isBlank() &&
+        model.isBlank() && directModels.isEmpty() && customHost.isBlank()
+
+// Cheap, non-serializing availability check; recomposition must not attempt to build an export.
+internal fun Workspace.hasBackupWorkspaceExtras() =
+    summary.isNotBlank() || facts.isNotEmpty() || projectBriefs.isNotEmpty() ||
+        recipes.isNotEmpty() || !portableSettingsAreOriginal()
 
 internal fun Workspace.lookJson(): String {
     val people = JSONArray().apply { personas.take(24).forEach { put(JSONArray(listOf(it.name, it.greeting, it.style))) } }
@@ -84,12 +98,11 @@ internal fun Workspace.lookJson(): String {
     favorites.take(50).forEach { if (it.length in 1..128) picks.put(it) }
     return JSONObject()
         .put("appearance", appearance.encode())
-        .put("voice", voice.encode())
+        .put("voice", voice.copy(chatWake = false, voiceAutoSend = false).encode())
         .put("dock", dock.encode())
         .put("palette", palette)
         .put("black", black)
         .put("chosen", chosen)
-        .put("localOnly", localOnly)
         .put("weightId", weightId)
         .put("freeOnly", freeOnly)
         .put("callLimit", callLimit)
@@ -117,12 +130,13 @@ internal fun Workspace.withImportedLook(raw: String): Workspace {
         require(weight.isEmpty() || weight.matches(modelId))
         copy(
             appearance = Appearance.decode(json.getJSONObject("appearance")),
-            voice = VoicePrefs.decode(json.getJSONObject("voice")).copy(chatWake = false),
+            voice = VoicePrefs.decode(json.getJSONObject("voice")).copy(chatWake = false, voiceAutoSend = false),
             dock = DockPrefs.decode(json.optJSONObject("dock")),
             palette = json.optInt("palette", Finish.MIDNIGHT.tint).also { require(it in 0..5) },
             black = json.optBoolean("black"),
             chosen = json.optString("chosen").take(80),
-            localOnly = json.optBoolean("localOnly", true),
+            // A transferred preference cannot grant network or automatic microphone use.
+            localOnly = true,
             weightId = weight,
             freeOnly = json.optBoolean("freeOnly"),
             callLimit = json.optInt("callLimit", 3).also { require(it in 1..5) },
@@ -144,16 +158,17 @@ internal fun Workspace.withImportedLook(raw: String): Workspace {
     return restored.getOrDefault(this)
 }
 
-internal fun Workspace.toPack(transfer: Transfer) = WorkspacePack(
-    transfer = transfer,
-    summary = summary,
-    useSummary = useSummary && (summary.isNotBlank() || facts.any { it.enabled }),
-    facts = facts.distinctBy { it.id },
-    briefs = projectBriefs.filter { (key, value) -> validProjectName(key) && value.length <= 2000 }.entries
-        .take(80).associate { it.key to it.value },
-    recipes = recipes.distinctBy { it.name }.take(24),
-    look = if (settingsAreOriginal()) "" else lookJson()
-)
+internal fun Workspace.toPack(transfer: Transfer, includeWorkspaceExtras: Boolean = true) =
+    if (!includeWorkspaceExtras) WorkspacePack(transfer) else WorkspacePack(
+        transfer = transfer,
+        summary = summary,
+        useSummary = useSummary && (summary.isNotBlank() || facts.any { it.enabled }),
+        facts = facts.distinctBy { it.id },
+        briefs = projectBriefs.filter { (key, value) -> validProjectName(key) && value.length <= 2000 }.entries
+            .take(80).associate { it.key to it.value },
+        recipes = recipes.distinctBy { it.name }.take(24),
+        look = if (portableSettingsAreOriginal()) "" else lookJson()
+    )
 
 internal object PackBackup {
     private val magic = "AUVIA-PACK-2".toByteArray()
@@ -308,3 +323,4 @@ internal fun openCopy(bytes: ByteArray, password: CharArray): WorkspacePack {
         PackBackup.open(bytes.inputStream(), password)
     } else WorkspacePack(TextBackup.open(bytes.inputStream(), password))
 }
+

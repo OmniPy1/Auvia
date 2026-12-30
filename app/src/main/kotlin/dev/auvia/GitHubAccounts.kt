@@ -123,6 +123,19 @@ class GitHubAccounts(app: Application, private val scope: CoroutineScope) {
         results = names
         "Verified @" + identity.login + " · " + names.size + " recent repositories"
     }
+    /** Explicit account choice only. The decrypted token stays in this service/installer call. */
+    internal suspend fun installPersonalRelease(context: android.content.Context, account: GitIdentity) {
+        check(!networkPolicy.offline)
+        val records = JSONObject(vault.read() ?: "{}")
+        val row = records.optJSONObject(account.id.toString()) ?: error("This GitHub account is no longer connected.")
+        val token = row.getString("token")
+        require(isFineGrained(token))
+        withContext(Dispatchers.IO) {
+            parseIdentity(request(token), account.id)
+            installPrivateUpdate(context, token)
+        }
+    }
+
     fun close() = http.dispatcher.cancelAll()
 }
 
@@ -141,12 +154,12 @@ internal fun GitHubControls(vm: AuviaModel) {
         if (open) service.load()
     }) { Text(if (open) "Close accounts" else "Manage connections") }
     if (!open) return
-    Text("Private preview for personal use. Create a short-lived fine-grained token with read-only repository metadata for selected repositories. Never enter it in chat. Auvia contacts GitHub directly and stores the token encrypted on this device.")
+    Text("Private preview for personal use. Create a short-lived fine-grained token with read-only repository metadata for selected repositories. Add Contents: read for OmniPy1/Auvia only if you want private update checks. Never enter it in chat. Auvia contacts GitHub directly and stores the token encrypted on this device.")
     TextButton(onClick = {
         runCatching { openOnline { context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/settings/personal-access-tokens"))) } }
             .onFailure { vm.notice = if (networkPolicy.offline) OFFLINE_NOTICE else "Open GitHub Settings to create or revoke your fine-grained token." }
     }) { Text("Manage or revoke on GitHub") }
-    Text("Only identity and up to 30 repository names are requested. No model or agent receives them. Removing a local connection does not revoke the token on GitHub.")
+    Text("Identity and up to 30 repository names are requested here. The personal update screen may explicitly check and download a signed private Auvia release with the account you select. No model or agent receives the token. Removing a local connection does not revoke the token on GitHub.")
     if (service.waiting) LinearProgressIndicator(Modifier.fillMaxWidth())
     Text(service.status)
     service.identities.forEach { account ->

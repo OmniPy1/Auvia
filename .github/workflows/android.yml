@@ -6,7 +6,12 @@ on:
   workflow_dispatch:
     inputs:
       stable:
-        description: Sign dev.auvia with the configured owner key after checks
+        description: Sign dev.auvia.personal with the pinned personal key after checks
+        type: boolean
+        required: false
+        default: false
+      publish:
+        description: Publish a new private personal release (requires stable)
         type: boolean
         required: false
         default: false
@@ -84,8 +89,8 @@ jobs:
           disable-animations: true
           script: |
             mkdir -p capture-check
-            bash .github/check-emulator.sh || { adb exec-out screencap -p > capture-check/emulator-not-ready.png; exit 1; }
-            gradle --no-daemon --console=plain :app:connectedReleaseAndroidTest || { adb logcat -d -t 500 | grep -E 'auvia|FATAL|AndroidRuntime|DEBUG|avc: denied|ANR|launcher3|Quickstep' | tail -100; adb shell dumpsys activity lastanr || true; adb exec-out screencap -p > capture-check/instrumentation-failure.png || true; exit 1; }
+            bash .github/check-emulator.sh || { timeout -k 5s 15s adb exec-out screencap -p > capture-check/emulator-not-ready.png || true; exit 1; }
+            gradle --no-daemon --console=plain :app:connectedReleaseAndroidTest || { timeout -k 5s 20s adb logcat -d -t 500 | grep -E 'auvia|FATAL|AndroidRuntime|DEBUG|avc: denied|ANR|launcher3|Quickstep' | tail -100; timeout -k 5s 20s adb shell dumpsys activity lastanr || true; timeout -k 5s 15s adb exec-out screencap -p > capture-check/instrumentation-failure.png || true; exit 1; }
       - name: Verify visual flow on a fresh emulator
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
@@ -98,9 +103,9 @@ jobs:
           force-avd-creation: true
           script: |
             mkdir -p capture-check
-            adb shell wm size 720x1440
-            adb shell wm density 300
-            bash .github/check-capture.sh || { adb devices -l; free -h; df -h "$HOME"; adb logcat -d -t 300 || true; exit 1; }
+            timeout -k 5s 20s adb shell wm size 720x1440
+            timeout -k 5s 20s adb shell wm density 300
+            timeout -k 10s 8m bash .github/check-capture.sh || { timeout -k 5s 15s adb devices -l || true; free -h; df -h "$HOME"; timeout -k 5s 20s adb logcat -d -t 300 || true; exit 1; }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always() && hashFiles('capture-check/*.png') != ''
         with:
@@ -155,55 +160,129 @@ jobs:
             SHA256SUMS
           if-no-files-found: error
           retention-days: 7
-      - name: Assemble owner package without signing credentials
+      - name: Assemble personal package without signing credentials
         if: github.event_name == 'workflow_dispatch' && inputs.stable && github.ref == 'refs/heads/main'
         env:
           ORG_GRADLE_PROJECT_auviaCandidate: 'false'
+          ORG_GRADLE_PROJECT_auviaPersonal: 'true'
         run: |
+          set -euo pipefail
           gradle --no-daemon --console=plain :app:assembleRelease
-          cp app/build/outputs/apk/release/app-release-unsigned.apk owner-unsigned.apk
-          bash .github/check-apk.sh owner owner-unsigned.apk > "$RUNNER_TEMP/owner.txt"
-          diff <(grep '^version' Auvia-build.txt) <(grep '^version' "$RUNNER_TEMP/owner.txt")
+          mkdir owner-handoff
+          cp app/build/outputs/apk/release/app-release-unsigned.apk owner-handoff/owner-unsigned.apk
+          bash .github/check-apk.sh personal owner-handoff/owner-unsigned.apk > owner-handoff/owner-build.txt
+          diff <(grep '^version' Auvia-build.txt) <(grep '^version' owner-handoff/owner-build.txt)
+          printf 'sourceCommit=%s\nworkflowRun=%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" >> owner-handoff/owner-build.txt
+          cp Auvia-tests.json owner-handoff/
+          (cd owner-handoff && sha256sum owner-unsigned.apk owner-build.txt Auvia-tests.json > HANDOFF-SHA256SUMS)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: github.event_name == 'workflow_dispatch' && inputs.stable && github.ref == 'refs/heads/main'
         with:
           name: owner-unsigned
-          path: owner-unsigned.apk
+          path: owner-handoff/
+          if-no-files-found: error
           retention-days: 1
   owner:
     needs: candidate
     runs-on: ubuntu-latest
     if: github.event_name == 'workflow_dispatch' && inputs.stable && github.ref == 'refs/heads/main' && github.event.repository.private
     environment: auvia-owner
+    outputs:
+      fingerprint: ${{ steps.sign.outputs.fingerprint }}
     steps:
-      - name: Retrieve checked build from this run
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Retrieve and verify checked build from this run
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name owner-unsigned
-      - name: Sign and verify against the pinned certificate
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name owner-unsigned --dir owner-handoff
+          (cd owner-handoff && sha256sum -c HANDOFF-SHA256SUMS)
+          grep -Fx "sourceCommit=$GITHUB_SHA" owner-handoff/owner-build.txt
+          grep -Fx "workflowRun=$GITHUB_RUN_ID" owner-handoff/owner-build.txt
+          bash .github/check-apk.sh personal owner-handoff/owner-unsigned.apk > "$RUNNER_TEMP/actual-build.txt"
+          diff "$RUNNER_TEMP/actual-build.txt" <(grep -E '^(package|versionName|versionCode)=' owner-handoff/owner-build.txt)
+      - name: Sign and verify against the pinned personal certificate
+        id: sign
         env:
-          STORE: ${{ secrets.AUVIA_OWNER_P12 }}
-          PASSWORD: ${{ secrets.AUVIA_OWNER_PASSWORD }}
-          EXPECTED: ${{ vars.AUVIA_OWNER_SHA256 }}
+          STORE: ${{ secrets.AUVIA_PERSONAL_P12 }}
+          PASSWORD: ${{ secrets.AUVIA_PERSONAL_PASSWORD }}
+          EXPECTED: ${{ vars.AUVIA_PERSONAL_SHA256 }}
         run: |
           set -euo pipefail
           umask 077
-          [[ "$EXPECTED" =~ ^[a-f0-9]{64}$ ]] && test -n "$STORE" && test -n "$PASSWORD" || exit 1
-          store="$RUNNER_TEMP/owner.p12"
-          trap 'rm -f "$store"' EXIT
+          [[ "$EXPECTED" =~ ^[a-f0-9]{64}$ ]] && test -n "$STORE" && test -n "$PASSWORD" || { echo "Personal signer is not configured"; exit 1; }
+          store="$RUNNER_TEMP/personal.p12"
+          cert="$RUNNER_TEMP/personal.der"
+          trap 'rm -f "$store" "$cert"' EXIT
           printf %s "$STORE" | base64 --decode > "$store"
           unset STORE
+          keytool -exportcert -storetype PKCS12 -keystore "$store" -storepass:env PASSWORD -alias auvia-personal -file "$cert"
+          test "$(sha256sum "$cert" | cut -d' ' -f1)" = "$EXPECTED"
           signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          "$signer" sign --ks "$store" --ks-key-alias auvia --ks-pass env:PASSWORD --out Auvia.apk owner-unsigned.apk
-          "$signer" verify --print-certs Auvia.apk > certificate.txt
-          grep -Fx "Signer #1 certificate SHA-256 digest: $EXPECTED" certificate.txt
-          sha256sum Auvia.apk > SHA256SUMS
+          mkdir signed
+          "$signer" sign --ks "$store" --ks-key-alias auvia-personal --ks-pass env:PASSWORD --key-pass env:PASSWORD --out signed/Auvia.apk owner-handoff/owner-unsigned.apk
+          unset PASSWORD
+          "$signer" verify --verbose --print-certs signed/Auvia.apk > signed/certificate.txt
+          grep -Fx "Number of signers: 1" signed/certificate.txt
+          grep -Fx "Signer #1 certificate SHA-256 digest: $EXPECTED" signed/certificate.txt
+          bash .github/check-apk.sh personal signed/Auvia.apk > "$RUNNER_TEMP/signed-build.txt"
+          diff "$RUNNER_TEMP/signed-build.txt" "$RUNNER_TEMP/actual-build.txt"
+          cp owner-handoff/owner-build.txt owner-handoff/Auvia-tests.json signed/
+          cp signed/owner-build.txt signed/release-provenance.txt
+          printf 'certificateSha256=%s\nunsignedApkSha256=%s\n' "$EXPECTED" "$(sha256sum owner-handoff/owner-unsigned.apk | cut -d' ' -f1)" >> signed/release-provenance.txt
+          (cd signed && sha256sum Auvia.apk certificate.txt release-provenance.txt Auvia-tests.json owner-build.txt > SHA256SUMS)
+          echo "fingerprint=$EXPECTED" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: Auvia-owner
-          path: |
-            Auvia.apk
-            SHA256SUMS
-            certificate.txt
+          path: signed/
           if-no-files-found: error
           retention-days: 14
+  owner-publish:
+    needs: owner
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' && inputs.stable && inputs.publish && github.ref == 'refs/heads/main' && github.event.repository.private
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify release artifact before publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ needs.owner.outputs.fingerprint }}
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name Auvia-owner --dir signed
+          (cd signed && sha256sum -c SHA256SUMS)
+          grep -Fx "sourceCommit=$GITHUB_SHA" signed/release-provenance.txt
+          grep -Fx "workflowRun=$GITHUB_RUN_ID" signed/release-provenance.txt
+          [[ "$EXPECTED" =~ ^[a-f0-9]{64}$ ]]
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$signer" verify --verbose --print-certs signed/Auvia.apk > "$RUNNER_TEMP/verified-certificate.txt"
+          grep -Fx "Number of signers: 1" "$RUNNER_TEMP/verified-certificate.txt"
+          grep -Fx "Signer #1 certificate SHA-256 digest: $EXPECTED" "$RUNNER_TEMP/verified-certificate.txt"
+          grep -Fx "certificateSha256=$EXPECTED" signed/release-provenance.txt
+          bash .github/check-apk.sh personal signed/Auvia.apk > "$RUNNER_TEMP/actual-build.txt"
+          diff "$RUNNER_TEMP/actual-build.txt" <(grep -E '^(package|versionName|versionCode)=' signed/owner-build.txt)
+      - name: Publish a new private personal release without replacing any prior tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh repo view "$GITHUB_REPOSITORY" --json isPrivate --jq .isPrivate)" = true
+          version=$(sed -n 's/^versionName=//p' signed/owner-build.txt)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="personal-v$version"
+          # Creating an immutable new tag fails if the same version already exists.
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA" >/dev/null
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "Auvia Personal $version" --notes "Verified personal release from $GITHUB_SHA (run $GITHUB_RUN_ID)." --latest=false
+          gh release upload "$tag" --repo "$GITHUB_REPOSITORY" signed/Auvia.apk signed/SHA256SUMS signed/certificate.txt signed/release-provenance.txt signed/Auvia-tests.json signed/owner-build.txt
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest=false

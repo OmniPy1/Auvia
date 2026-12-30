@@ -91,7 +91,7 @@ internal fun StudioHome(vm: AuviaModel, list: LazyListState, go: (Place) -> Unit
                 Text("Private build " + BuildConfig.VERSION_NAME + " · Stored on this device. No cloud sync. Export before uninstalling.",
                     Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = .76f))
-                UpdateActions()
+                UpdateActions(vm)
             }
             val guides = settingCatalog.filter { it.section == group }
             if (guides.isNotEmpty()) item {

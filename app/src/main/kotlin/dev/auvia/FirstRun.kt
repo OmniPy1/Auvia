@@ -45,6 +45,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -84,6 +85,21 @@ internal const val SETUP_BACKDROP_CENTER = .64f
 internal const val SETUP_BACKDROP_RADIUS = .30f
 internal fun arrivalTravel(progress: Float, reduced: Boolean): Float =
     if (reduced) 1f else easeInOut((progress - .20f) / .40f)
+
+/** Exactly hit the measured destination before the cover begins revealing it. */
+internal fun arrivalAnchor(start: BackdropAnchor, finish: BackdropAnchor,
+                           progress: Float, reduced: Boolean): BackdropAnchor {
+    // Reduced motion has a still source and destination, never intermediate motion.
+    if (reduced) return if (progress < .20f) start else finish
+    val hand = arrivalTravel(progress, false)
+    if (hand <= 0f) return start
+    if (hand >= 1f) return finish
+    return BackdropAnchor(
+        start.center + (finish.center - start.center) * hand,
+        start.radius + (finish.radius - start.radius) * hand,
+        start.width + (finish.width - start.width) * hand
+    )
+}
 
 internal fun setupBandDp(height: Float): Float =
     (height * .175f).coerceIn(40f, 146f).coerceAtMost(height * .21f)
@@ -132,8 +148,12 @@ internal fun SetupHost(vm: AuviaModel, workspace: @Composable () -> Unit) {
             opening = false
             return@LaunchedEffect
         }
-        // Start the reveal only after Home has had a chance to measure its final layout.
+        // Give Home a bounded chance to report its real anchor. Other start
+        // pages (or a saved conversation) may not contain an empty-Chat mark.
         withFrameNanos { }
+        if (vm.state.dock.start == Place.CHAT) repeat(3) {
+            if (target.value == null) withFrameNanos { }
+        }
         progress.animateTo(1f, tween((arrivalMs(ms) * (1f - progress.value)).roundToInt(), easing = LinearEasing))
         opening = false
     }
@@ -147,7 +167,7 @@ internal fun SetupHost(vm: AuviaModel, workspace: @Composable () -> Unit) {
             AuviaTheme(vm.state) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface,
                     contentColor = MaterialTheme.colorScheme.onSurface) {
-                    FirstRun(vm, source) { skipRequested = false; opening = true }
+                    FirstRun(vm, source, showArtwork = !opening) { skipRequested = false; opening = true }
                 }
             }
         }
@@ -176,7 +196,8 @@ internal fun SetupHost(vm: AuviaModel, workspace: @Composable () -> Unit) {
 }
 
 @Composable
-private fun FirstRun(vm: AuviaModel, source: MutableState<BackdropAnchor?>, onOpen: () -> Unit) {
+private fun FirstRun(vm: AuviaModel, source: MutableState<BackdropAnchor?>,
+                     showArtwork: Boolean, onOpen: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val style = LocalStyle.current
     val ms = style.transitionMs
@@ -202,7 +223,7 @@ private fun FirstRun(vm: AuviaModel, source: MutableState<BackdropAnchor?>, onOp
                     val bounds = coordinates.boundsInRoot()
                     source.value = BackdropAnchor(Offset(bounds.center.x, bounds.top + bounds.height * SETUP_BACKDROP_CENTER),
                         minOf(bounds.width, bounds.height) * SETUP_BACKDROP_RADIUS, bounds.width)
-                })
+                }, showArtwork = showArtwork)
             HorizontalPager(
                 state = pager,
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 22.dp).clipToBounds(),
@@ -257,11 +278,12 @@ private fun FirstRun(vm: AuviaModel, source: MutableState<BackdropAnchor?>, onOp
 }
 
 @Composable
-private fun SetupField(modifier: Modifier) {
+private fun SetupField(modifier: Modifier, showArtwork: Boolean) {
     val art = brandArtwork()
     val turn = LocalBackdropTurn.current
     val highContrast = LocalStyle.current.highContrast
     Canvas(modifier) {
+        if (!showArtwork) return@Canvas
         drawBrandArtwork(art, Offset(center.x, size.height * SETUP_BACKDROP_CENTER),
             size.minDimension * SETUP_BACKDROP_RADIUS, size.width, turn?.value ?: 0f, highContrast)
     }
@@ -699,21 +721,26 @@ private fun Arrival(
         .semantics {
             contentDescription = "Welcome. You're ready."
             onClick("Skip welcome") { skip(); true }
-        }
-        .graphicsLayer { alpha = arrivalOpacity(progress.value, reduced) }
-        .background(colors.surface)) {
+        }) {
+        // Fade the surface directly instead of allocating a full-screen offscreen
+        // alpha texture. This is the sole visible mark until the Home anchor takes over.
         Canvas(Modifier.fillMaxSize()) {
             val p = progress.value
-            val hand = arrivalTravel(p, reduced)
+            val cover = arrivalOpacity(p, reduced)
+            if (cover > 0f) drawRect(colors.surface, alpha = cover)
             val start = source.value ?: BackdropAnchor(Offset(center.x, size.height * .19f), 34.dp.toPx(), size.width)
-            val finish = target.value ?: BackdropAnchor(Offset(center.x, size.height * .40f), 24.dp.toPx(), size.width)
-            val focus = start.center + (finish.center - start.center) * hand
-            val radius = start.radius + (finish.radius - start.radius) * hand
-            val width = start.width + (finish.width - start.width) * hand
-            drawBrandArtwork(art, focus, radius, width, turn?.value ?: 0f, highContrast)
+            val destination = target.value
+            val finish = destination ?: BackdropAnchor(Offset(center.x, size.height * .40f), 24.dp.toPx(), size.width)
+            val anchor = arrivalAnchor(start, finish, p, reduced)
+            // Non-Chat start destinations do not have a counterpart to take over;
+            // fade the mark with the cover there instead of dropping it abruptly.
+            val markAlpha = if (destination == null && p > .20f) cover else 1f
+            drawBrandArtwork(art, anchor.center, anchor.radius, anchor.width,
+                turn?.value ?: 0f, highContrast, alpha = markAlpha)
         }
         Column(Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 20.dp)
             .graphicsLayer {
+                compositingStrategy = CompositingStrategy.ModulateAlpha
                 alpha = welcomeOpacity(progress.value)
                 translationY = 48.dp.toPx()
             }, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -737,4 +764,5 @@ private fun easeInOut(t: Float): Float {
         1f - (y * y * y) / 2f
     }
 }
+
 

@@ -139,6 +139,57 @@ class PackBackupTest {
         assertEquals(8, restored.addTo(existing).morningHour)
     }
 
+    @Test fun selectedTextExcludesUnselectedWorkspaceDataAndKeepsOptionalHistory() {
+        val source = workspace().copy(appearance = Appearance(typePercent = 120),
+            noteRevisions = listOf(NoteRevisions(listOf("Old note"))))
+        val onlyNote = Transfer(source.chats, source.notes, source.noteHistoryRows()).selected(setOf(1))
+        val exported = source.toPack(onlyNote, includeWorkspaceExtras = false)
+        assertFalse(exported.hasWorkspaceExtras())
+        assertTrue(exported.hasExtras())
+        val opened = openCopy(PackBackup.seal(exported, pass), pass)
+        assertEquals(emptyList<Conversation>(), opened.transfer.chats)
+        assertEquals(listOf("Private note"), opened.transfer.notes)
+        assertEquals(onlyNote.noteHistories, opened.transfer.noteHistories)
+        assertEquals("", opened.summary)
+        assertEquals(emptyList<MemoryFact>(), opened.facts)
+        assertEquals("", opened.look)
+        val imported = source.toPack(onlyNote).selectedCopy(onlyNote, includeWorkspaceExtras = false).addTo(Workspace())
+        assertTrue(imported.recipes.isEmpty())
+        assertTrue(imported.projectBriefs.isEmpty())
+        assertTrue(imported.facts.isEmpty())
+        assertFalse(imported.useSummary)
+        assertEquals(Appearance(), imported.appearance)
+        assertEquals(onlyNote.noteHistories, imported.noteHistoryRows())
+
+        val current = Workspace(projectBriefs = mapOf("Kept" to "Existing instructions"),
+            summary = "Existing memory", recipes = listOf(recipe))
+        val merged = exported.addTo(current)
+        assertEquals(current.projectBriefs, merged.projectBriefs)
+        assertEquals(current.summary, merged.summary)
+        assertEquals(current.recipes, merged.recipes)
+    }
+
+    @Test fun olderCopiesCannotEnableNetworkOrAutomaticVoiceActions() {
+        val source = Workspace(localOnly = false,
+            voice = VoicePrefs(speed = 120, chatWake = true, voiceAutoSend = true))
+        val look = org.json.JSONObject(source.lookJson()).apply {
+            put("localOnly", false)
+            put("voice", source.voice.encode())
+        }.toString()
+        val oldPack = WorkspacePack(Transfer(emptyList(), emptyList()), look = look)
+        val fresh = oldPack.addTo(Workspace())
+        assertTrue(fresh.localOnly)
+        assertFalse(fresh.voice.chatWake)
+        assertFalse(fresh.voice.voiceAutoSend)
+        assertEquals(120, fresh.voice.speed)
+        assertEquals(Workspace(origin = "https://private.example.test"),
+            oldPack.addTo(Workspace(origin = "https://private.example.test")))
+        val safeLook = org.json.JSONObject(source.lookJson())
+        assertFalse(safeLook.has("localOnly"))
+        assertFalse(VoicePrefs.decode(safeLook.getJSONObject("voice")).voiceAutoSend)
+        assertFalse(VoicePrefs.decode(safeLook.getJSONObject("voice")).chatWake)
+    }
+
     @Test fun transferRejectsUnalignedAndOversizedNoteHistory() {
         assertTrue(runCatching { Transfer(emptyList(), listOf("one"), listOf(NoteRevisions(), NoteRevisions())) }.isFailure)
         val row = NoteRevisions(listOf("x".repeat(NOTE_REVISION_CHARS)))
@@ -146,3 +197,4 @@ class PackBackupTest {
     }
 
 }
+

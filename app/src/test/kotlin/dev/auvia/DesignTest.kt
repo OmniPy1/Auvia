@@ -1,5 +1,6 @@
 package dev.auvia
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import org.json.JSONObject
@@ -76,6 +77,22 @@ class DesignTest {
         }
         assertTrue(kotlin.math.abs(backdropWaveY(.25f, 0f, 0) -
             backdropWaveY(.25f, .25f, 0)) > .1f)
+    }
+
+    @Test fun handoffUsesExactMeasuredAnchorsAndReducedMotionNeverInterpolates() {
+        val start = BackdropAnchor(Offset(200f, 90f), 42f, 400f)
+        val home = BackdropAnchor(Offset(174f, 320f), 24f, 348f)
+        assertEquals(start, arrivalAnchor(start, home, 0f, false))
+        assertEquals(start, arrivalAnchor(start, home, .20f, false))
+        val middle = arrivalAnchor(start, home, .40f, false)
+        assertEquals(187f, middle.center.x, .001f)
+        assertEquals(205f, middle.center.y, .001f)
+        assertEquals(33f, middle.radius, .001f)
+        assertEquals(374f, middle.width, .001f)
+        for (step in 60..100) assertEquals(home, arrivalAnchor(start, home, step / 100f, false))
+        assertEquals(start, arrivalAnchor(start, home, .19f, true))
+        assertEquals(home, arrivalAnchor(start, home, .20f, true))
+        assertEquals(home, arrivalAnchor(start, home, .80f, true))
     }
 
     @Test fun setupBackdropFollowsMotionSetting() {
@@ -155,3 +172,4 @@ class DesignTest {
         }
     }
 }
+

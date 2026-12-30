@@ -171,6 +171,8 @@ fun BackupControls(vm: AuviaModel) {
     var warning by remember { mutableStateOf("") }
     var carried by remember { mutableStateOf<WorkspacePack?>(null) }
     var includeHistory by remember { mutableStateOf(false) }
+    var includeWorkspaceExtras by remember { mutableStateOf(false) }
+    var exportWorkspace by remember { mutableStateOf<Workspace?>(null) }
     fun reset() {
         source = null
         location = null
@@ -182,6 +184,8 @@ fun BackupControls(vm: AuviaModel) {
         warning = ""
         carried = null
         includeHistory = false
+        includeWorkspaceExtras = false
+        exportWorkspace = null
     }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val bytes = encrypted
@@ -206,19 +210,28 @@ fun BackupControls(vm: AuviaModel) {
         }
     }
     val available = !running && !vm.busy && !vm.importing && !vm.temporary && encrypted == null
-    val extras = vm.state.toPack(Transfer(emptyList(), emptyList())).hasExtras()
+    val extras = vm.state.hasBackupWorkspaceExtras()
     Text("Encrypted copies", style = MaterialTheme.typography.titleLarge)
-    Text("Keep selected chats and notes, with optional note history. Saved memory, project instructions, appearance and local skills are included when they exist. Older text copies still import. Keys, tokens and server addresses are not written. No automatic backup or password reset.")
+    Text("Keep selected chats and notes, with optional note history. Choose whether to include saved memory, project instructions, appearance and local skills. Older text copies still import. Keys, tokens and server addresses are not written. No automatic backup or password reset.")
     if (vm.temporary) Text("Return to a regular chat to transfer data.")
     OutlinedButton(enabled = available && (vm.state.chats.isNotEmpty() || vm.state.notes.isNotEmpty() || extras),
-        onClick = { reset(); source = Transfer(vm.state.chats, vm.state.notes, vm.state.noteHistoryRows()) }) { Text("Choose items to export") }
+        onClick = {
+            reset()
+            val snapshot = vm.state
+            exportWorkspace = snapshot
+            source = Transfer(snapshot.chats, snapshot.notes, snapshot.noteHistoryRows())
+        }) { Text("Choose items to export") }
     OutlinedButton(enabled = available, onClick = { pick.launch(arrayOf("*/*")) }) { Text("Import copies") }
     if (source == null && location == null) return
     val importing = location != null
     val preview = source
+    val extrasAvailable = if (importing) carried?.hasWorkspaceExtras() == true
+        else exportWorkspace?.hasBackupWorkspaceExtras() == true
+    val selectedChats = if (preview != null) selected.count { it < preview.chats.size } else 0
+    val selectedNotes = selected.size - selectedChats
     val needsPassword = !importing || preview == null
     val ready = (!needsPassword || (password.length in 12..256 && password.isNotBlank() &&
-        (importing || password == repeat))) && (preview == null || preview.size == 0 || selected.isNotEmpty())
+        (importing || password == repeat))) && (preview == null || selected.isNotEmpty() || (extrasAvailable && includeWorkspaceExtras))
     ActionSheet(allowClose = !running, onDismissRequest = { if (!running) reset() },
 
         title = { Text(if (importing) "Import as new copies" else "Export encrypted text") },
@@ -228,24 +241,46 @@ fun BackupControls(vm: AuviaModel) {
                     Text(if (importing) "Choose only trusted text. Old copies may include items you deleted. Nothing will be sent or run."
                     else "Select up to 200 chats and 50 notes. The file limit is 4 MiB. Text can include sensitive information.")
                 }
-                if (!importing && extras) item {
-                    Text("Saved memory, project instructions, local skills and customized appearance are included when present.")
-                }
-                val notes = carried?.notices().orEmpty()
-                items(notes.size) { index -> Text(notes[index]) }
-                if (!importing && preview?.includesHistory == true) item {
+                if (extrasAvailable) item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = includeHistory, onCheckedChange = if (running) null else { checked: Boolean -> includeHistory = checked })
+                        Checkbox(checked = includeWorkspaceExtras, onCheckedChange = if (running || reviewing) null else { checked: Boolean -> includeWorkspaceExtras = checked })
+                        Text("Include workspace settings, memory and local skills")
+                    }
+                    Text(if (importing) "Optional: import settings, personal memory, project instructions and local text skills from this file."
+                        else "Optional: include settings, personal memory, project instructions and local text skills from this workspace. This can include material outside the selected chats.")
+                }
+                val notes = if (includeWorkspaceExtras) carried?.let {
+                    it.selectedCopy(
+                        if (includeHistory) it.transfer else it.transfer.copy(noteHistories = emptyList()),
+                        includeWorkspaceExtras = true
+                    ).notices()
+                }.orEmpty() else emptyList()
+                items(notes.size) { index -> Text(notes[index]) }
+                if (preview?.includesHistory == true) item {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = includeHistory, onCheckedChange = if (running || reviewing) null else { checked: Boolean -> includeHistory = checked })
                         Text("Include selected notes' undo and redo history")
                     }
                     Text("Older revisions can contain text you removed. Include them only if you want to recover them.")
                 }
                 if (preview != null) {
+                    if (preview.size > 0) item {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("$selectedChats chats · $selectedNotes notes selected", Modifier.weight(1f))
+                            TextButton(enabled = !running && !reviewing &&
+                                preview.chats.size <= 200 && preview.notes.size <= 50,
+                                onClick = { selected = (0 until preview.size).toSet() }) { Text("Select all") }
+                            TextButton(enabled = !running && !reviewing && selected.isNotEmpty(),
+                                onClick = { selected = emptySet() }) { Text("Clear") }
+                        }
+                    }
                     items(preview.size) { i ->
                         val chat = preview.chats.getOrNull(i)
                         val note = if (chat == null) preview.notes[i - preview.chats.size] else ""
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(i in selected, if (running || reviewing) null else { checked ->
+                            val withinLimit = importing || i in selected ||
+                                (if (chat != null) selectedChats < 200 else selectedNotes < 50)
+                            Checkbox(i in selected, if (running || reviewing || !withinLimit) null else { checked ->
                                 selected = if (checked) selected + i else selected - i
                             })
                             TextButton(onClick = { expanded = if (expanded == i) -1 else i }) {
@@ -257,7 +292,7 @@ fun BackupControls(vm: AuviaModel) {
                             if (chat == null) {
                                 Text(note)
                                 val history = preview.noteHistories.getOrNull(i - preview.chats.size)
-                                if (history != null && (importing || includeHistory)) {
+                                if (history != null && includeHistory) {
                                     Text("${history.past.size} undo versions · ${history.future.size} redo versions")
                                 }
                             } else {
@@ -285,19 +320,27 @@ fun BackupControls(vm: AuviaModel) {
                 if (running) item { LinearProgressIndicator() }
                 if (warning.isNotEmpty()) item { Text(warning, color = MaterialTheme.colorScheme.error) }
                 if (reviewing) item {
-                    Text(if (preview != null && preview.size == 0) "Import the available settings, memory and skills? Existing customized settings and items stay unchanged."
-                    else "Add " + selected.size + " independent copies? Existing items stay unchanged.")
+                    Text(if (selected.isEmpty()) "Import selected workspace settings, memory and skills? Existing customized settings and items stay unchanged."
+                    else "Add " + selected.size + " independent copies" +
+                        (if (includeWorkspaceExtras) " and workspace settings, memory and skills" else "") +
+                        (if (includeHistory) ", including available note history" else "") +
+                        "? Existing items stay unchanged.")
                 }
             }
         },
-        dismissButton = { TextButton(enabled = !running, onClick = { reset() }) { Text("Cancel") } },
+        dismissButton = {
+            TextButton(enabled = !running, onClick = {
+                if (reviewing) reviewing = false else reset()
+            }) { Text(if (reviewing) "Back" else "Cancel") }
+        },
         confirmButton = {
             TextButton(enabled = available && ready, onClick = {
                 if (preview != null && importing) {
                     if (!reviewing) reviewing = true
                     else {
-                        val chosen = if (preview.size == 0) Transfer(emptyList(), emptyList()) else preview.selected(selected)
-                        val incoming = (carried ?: WorkspacePack(chosen)).copy(transfer = chosen)
+                        val subset = if (selected.isEmpty()) Transfer(emptyList(), emptyList()) else preview.selected(selected)
+                        val chosen = if (includeHistory) subset else subset.copy(noteHistories = emptyList())
+                        val incoming = (carried ?: WorkspacePack(chosen)).selectedCopy(chosen, includeWorkspaceExtras)
                         val merged = runCatching { incoming.addTo(vm.state) }.getOrNull()
                         if (merged == null) {
                             warning = "Nothing was imported. The selected chats, notes, histories, memory or skills would exceed workspace limits."
@@ -328,8 +371,11 @@ fun BackupControls(vm: AuviaModel) {
                                 source = opened.transfer
                             } else {
                                 val current = requireNotNull(preview)
-                                val subset = if (current.size == 0) current else current.selected(selected)
-                                val pack = vm.state.toPack(if (includeHistory) subset else subset.copy(noteHistories = emptyList()))
+                                val subset = if (selected.isEmpty()) Transfer(emptyList(), emptyList()) else current.selected(selected)
+                                val pack = requireNotNull(exportWorkspace).toPack(
+                                    if (includeHistory) subset else subset.copy(noteHistories = emptyList()),
+                                    includeWorkspaceExtras = includeWorkspaceExtras
+                                )
                                 encrypted = withContext(Dispatchers.Default) {
                                     if (pack.hasExtras()) PackBackup.seal(pack, key) else TextBackup.seal(pack.transfer, key)
                                 }
@@ -356,3 +402,4 @@ fun BackupControls(vm: AuviaModel) {
             }
         })
 }
+
