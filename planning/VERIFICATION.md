@@ -1,4 +1,16 @@
-# Verification record · 2026-12-28
+# Verification record · 2026-12-29
+
+## 0.14.7 private Android candidate · pending
+
+Owner approved Option B. New source includes a shared animated brand backdrop (terracotta `#D97D5D`, sage `#ADD0B7`), transparent adaptive icon background, exact launcher vector in Compose, a measured setup-to-Home handoff, static reduced-motion path, a palette/continuity instrumentation test and two frame-pair capture checks. The source build and tests have not yet been verified at the time of this entry. Existing candidate signing remains isolated; the durable original package signer and OnePlus 15/tablet acceptance remain open.
+
+## 0.14.6 · Android verification incomplete
+
+[Source 3860ffa](https://github.com/OmniPy1/Auvia/commit/3860ffaefa4acf295ff91608df1bb6bdddfe3ad9) · [Run 52672633161](https://github.com/OmniPy1/Auvia/actions/runs/52672633161)
+
+- Compilation, lint, candidate assembly and signature/package checks succeeded. 14 core + 260 app JVM tests passed with zero failures or skips.
+- Installed Android tests did not execute: the fresh emulator resolved HOME to `com.android.sdksetup/.DefaultActivity` before its launcher was ready. The release evidence gate correctly refused publication. This is not a passing Android suite. Readiness now waits for actual launcher provisioning without weakening test counts or allowing failures.
+- The last complete historical run is [0.14.5 / 52637846524](https://github.com/OmniPy1/Auvia/actions/runs/52637846524): 14 core + 251 app + 39 Android cases passed. No physical-device or production-signing evidence is implied.
 
 ## 0.11.0 private Android candidate
 

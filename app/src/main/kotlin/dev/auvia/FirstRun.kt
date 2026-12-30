@@ -45,14 +45,12 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.platform.LocalView
@@ -67,10 +65,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
-import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 internal val setupTabs = listOf("Welcome", "Look", "Dock", "Voice", "Stay", "Begin")
 
@@ -82,10 +77,16 @@ internal fun setupCycleMs(transitionMs: Int): Int =
 internal fun arrivalMs(transitionMs: Int): Int = if (transitionMs <= 0) 640 else 2_760
 
 // Measured in root pixels, including system insets and any side navigation rail.
-internal val LocalArrivalTarget = compositionLocalOf<MutableState<Offset?>?> { null }
+internal val LocalArrivalTarget = compositionLocalOf<MutableState<BackdropAnchor?>?> { null }
+
+// Position the illustration lower without overlapping the scrolling controls.
+internal const val SETUP_BACKDROP_CENTER = .64f
+internal const val SETUP_BACKDROP_RADIUS = .30f
+internal fun arrivalTravel(progress: Float, reduced: Boolean): Float =
+    if (reduced) 1f else easeInOut((progress - .20f) / .40f)
 
 internal fun setupBandDp(height: Float): Float =
-    (height * .145f).coerceIn(40f, 128f).coerceAtMost(height * .18f)
+    (height * .175f).coerceIn(40f, 146f).coerceAtMost(height * .21f)
 
 internal fun arrivalOpacity(p: Float, reduced: Boolean): Float {
     val reveal = if (reduced) .58f else .62f
@@ -101,8 +102,14 @@ internal fun SetupHost(vm: AuviaModel, workspace: @Composable () -> Unit) {
     val view = LocalView.current
     var opening by rememberSaveable { mutableStateOf(false) }
     val progress = remember { Animatable(if (opening && vm.introduced) .55f else 0f) }
-    val target = remember { mutableStateOf<Offset?>(null) }
+    val target = remember { mutableStateOf<BackdropAnchor?>(null) }
+    val source = remember { mutableStateOf<BackdropAnchor?>(null) }
     val ms = vm.state.appearance.transitionMs
+    val cycle = setupCycleMs(ms)
+    // One clock remains alive across setup, arrival and Home. Reduced motion is static.
+    val turn: State<Float> = if (cycle > 0) rememberInfiniteTransition(label = "Auvia backdrop").animateFloat(
+        0f, 1f, infiniteRepeatable(tween(cycle, easing = LinearEasing)), label = "Backdrop turn"
+    ) else remember { mutableStateOf(0f) }
     fun skip() {
         vm.finishIntro()
         opening = false
@@ -122,7 +129,8 @@ internal fun SetupHost(vm: AuviaModel, workspace: @Composable () -> Unit) {
         progress.animateTo(1f, tween((arrivalMs(ms) * (1f - progress.value)).roundToInt(), easing = LinearEasing))
         opening = false
     }
-    Box(Modifier.fillMaxSize()) {
+    CompositionLocalProvider(LocalBackdropTurn provides turn) {
+        Box(Modifier.fillMaxSize()) {
         if (vm.loaded && vm.introduced) {
             CompositionLocalProvider(LocalArrivalTarget provides if (opening) target else null) {
                 Box(if (opening) Modifier.clearAndSetSemantics { } else Modifier) { workspace() }
@@ -131,21 +139,31 @@ internal fun SetupHost(vm: AuviaModel, workspace: @Composable () -> Unit) {
             AuviaTheme(vm.state) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface,
                     contentColor = MaterialTheme.colorScheme.onSurface) {
-                    FirstRun(vm) { opening = true }
+                    FirstRun(vm, source) { opening = true }
+                }
+            }
+        }
+        if (!vm.loaded) AuviaTheme(vm.state) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+                val art = brandArtwork()
+                val highContrast = LocalStyle.current.highContrast
+                Canvas(Modifier.fillMaxSize()) {
+                    drawBrandArtwork(art, center, 28.dp.toPx(), size.width, turn.value, highContrast)
                 }
             }
         }
         if (opening && vm.loaded) {
             BackHandler { skip() }
             AuviaTheme(vm.state) {
-                Arrival(progress.asState(), target, vm.state.palette, ms == 0, ::skip)
+                Arrival(progress.asState(), source, target, ms == 0, ::skip)
             }
         }
+    }
     }
 }
 
 @Composable
-private fun FirstRun(vm: AuviaModel, onOpen: () -> Unit) {
+private fun FirstRun(vm: AuviaModel, source: MutableState<BackdropAnchor?>, onOpen: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val style = LocalStyle.current
     val ms = style.transitionMs
@@ -160,14 +178,18 @@ private fun FirstRun(vm: AuviaModel, onOpen: () -> Unit) {
     BackHandler {
         if (pager.currentPage > 0) go(pager.currentPage - 1)
     }
-    val ink = setupInk(style, vm.state.palette, colors.primary)
     BoxWithConstraints(
         Modifier.fillMaxSize().background(colors.surface).testTag("first-run").safeDrawingPadding(),
         contentAlignment = Alignment.TopCenter
     ) {
         val band = setupBandDp(maxHeight.value).dp
         Column(Modifier.widthIn(max = 560.dp).fillMaxSize()) {
-            SetupField(pager, ink, Modifier.fillMaxWidth().height(band).testTag("setup-field"))
+            SetupField(Modifier.fillMaxWidth().height(band).testTag("setup-field")
+                .onGloballyPositioned { coordinates ->
+                    val bounds = coordinates.boundsInRoot()
+                    source.value = BackdropAnchor(Offset(bounds.center.x, bounds.top + bounds.height * SETUP_BACKDROP_CENTER),
+                        minOf(bounds.width, bounds.height) * SETUP_BACKDROP_RADIUS, bounds.width)
+                })
             HorizontalPager(
                 state = pager,
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 22.dp).clipToBounds(),
@@ -220,69 +242,14 @@ private fun FirstRun(vm: AuviaModel, onOpen: () -> Unit) {
 }
 
 @Composable
-private fun SetupField(pager: PagerState, ink: Color, modifier: Modifier) {
-    val colors = MaterialTheme.colorScheme
-    val cycle = setupCycleMs(LocalStyle.current.transitionMs)
-    val spin = if (cycle > 0) {
-        rememberInfiniteTransition(label = "Setup field").animateFloat(
-            0f, 1f, infiniteRepeatable(tween(cycle, easing = LinearEasing)), label = "Setup turn"
-        )
-    } else null
+private fun SetupField(modifier: Modifier) {
+    val art = brandArtwork()
+    val turn = LocalBackdropTurn.current
+    val highContrast = LocalStyle.current.highContrast
     Canvas(modifier) {
-        val turn = spin?.value ?: 0f
-        val phase = turn * (2f * PI.toFloat())
-        val settled = pager.currentPage + pager.currentPageOffsetFraction
-        val welcome = (1f - settled.coerceIn(0f, 1f)).coerceIn(0f, 1f)
-        val breathe = .5f + .5f * sin(phase)
-        // The visible rays fit in the measured safe-area band, even in landscape.
-        val radius = size.minDimension * (.49f + .035f * welcome) * (.96f + .04f * breathe)
-        val origin = center
-        drawCircle(Brush.radialGradient(listOf(ink.copy(alpha = .26f), Color.Transparent),
-            origin, radius * 1.65f), radius * 1.65f, origin)
-        drawCircle(Brush.radialGradient(listOf(colors.secondary.copy(alpha = .10f), Color.Transparent),
-            origin, radius * 1.08f), radius * 1.08f, origin)
-        rays(origin, radius, -12f + 14f * sin(phase), turn, breathe, ink, .69f + .15f * welcome)
+        drawBrandArtwork(art, Offset(center.x, size.height * SETUP_BACKDROP_CENTER),
+            size.minDimension * SETUP_BACKDROP_RADIUS, size.width, turn?.value ?: 0f, highContrast)
     }
-}
-
-private fun setupInk(style: Appearance, palette: Int, primary: Color): Color {
-    val brand = style.finish == Finish.MIDNIGHT && palette == Finish.MIDNIGHT.tint && !style.highContrast
-    return if (brand) Color(0xFFD97D5D) else primary
-}
-
-private fun DrawScope.rays(
-    origin: Offset, radius: Float, spin: Float, turn: Float, bloom: Float, ink: Color, alpha: Float
-) {
-    repeat(14) { i ->
-        val sway = .82f + .18f * sin(turn * (2.0 * PI).toFloat() + i * .7f)
-        rotate(i * 360f / 14f + spin, origin) {
-            val reach = radius * (.74f + (i % 3) * .08f)
-            var previous = 0f
-            repeat(7) { step ->
-                val t = (step + 1) / 7f
-                val fade = (1f - t) * (1f - t)
-                drawLine(
-                    ink.copy(alpha = (alpha * fade * sway).coerceIn(0f, 1f)),
-                    origin - Offset(0f, reach * previous),
-                    origin - Offset(0f, reach * t),
-                    strokeWidth = radius * .1f * (1.08f - t) * (.8f + .2f * bloom),
-                    cap = StrokeCap.Round
-                )
-                previous = t
-            }
-        }
-    }
-    repeat(14) { i ->
-        val angle = (i + .5f) * (PI.toFloat() * 2f / 14f) - .32f * sin(turn * (2f * PI.toFloat()))
-        val dist = radius * (.36f + .04f * bloom)
-        drawCircle(
-            ink.copy(alpha = alpha * .28f),
-            radius * .016f,
-            origin + Offset(sin(angle) * dist, -cos(angle) * dist)
-        )
-    }
-    drawCircle(ink.copy(alpha = (alpha * .9f).coerceIn(0f, 1f)), radius * .09f * (.9f + .1f * bloom), origin)
-    drawCircle(Color.White.copy(alpha = (alpha * .42f).coerceIn(0f, 1f)), radius * .028f, origin)
 }
 
 @Composable
@@ -704,10 +671,13 @@ private fun SetupTabs(pager: PagerState, dock: DockPrefs, select: (Int) -> Unit)
 
 @Composable
 private fun Arrival(
-    progress: State<Float>, target: State<Offset?>, palette: Int, reduced: Boolean, onSkip: () -> Unit
+    progress: State<Float>, source: State<BackdropAnchor?>, target: State<BackdropAnchor?>,
+    reduced: Boolean, onSkip: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    val ink = setupInk(LocalStyle.current, palette, colors.primary)
+    val art = brandArtwork()
+    val turn = LocalBackdropTurn.current
+    val highContrast = LocalStyle.current.highContrast
     val skip by rememberUpdatedState(onSkip)
     Box(Modifier.fillMaxSize().testTag("setup-arrival")
         .pointerInput(Unit) { detectTapGestures { skip() } }
@@ -719,21 +689,13 @@ private fun Arrival(
         .background(colors.surface)) {
         Canvas(Modifier.fillMaxSize()) {
             val p = progress.value
-            val hand = if (reduced) 0f else easeInOut((p - .44f) / .32f)
-            val start = Offset(center.x, size.height * .40f)
-            val finish = target.value ?: start
-            val focus = start + (finish - start) * hand
-            val burst = if (reduced) 1f else easeOut(p / .29f)
-            val glow = minOf(size.minDimension * .56f, 260.dp.toPx()) * (.35f + .65f * burst)
-            drawCircle(Brush.radialGradient(listOf(ink.copy(alpha = .32f * (1f - hand)), Color.Transparent),
-                focus, glow), glow, focus)
-            if (!reduced) repeat(3) { ring ->
-                val ripple = ((burst - ring * .1f) / .75f).coerceIn(0f, 1f)
-                if (ripple > 0f && ripple < 1f) drawCircle(ink.copy(alpha = (1f - ripple) * .20f),
-                    glow * (.2f + ripple), focus, style = Stroke(width = 1.6.dp.toPx()))
-            }
-            val r = 24.dp.toPx() * (if (reduced) 1f else easePop(burst) * (1.58f - .58f * hand))
-            if (r > 0f) drawWelcomeMark(ink, focus, r, burst)
+            val hand = arrivalTravel(p, reduced)
+            val start = source.value ?: BackdropAnchor(Offset(center.x, size.height * .19f), 34.dp.toPx(), size.width)
+            val finish = target.value ?: BackdropAnchor(Offset(center.x, size.height * .40f), 24.dp.toPx(), size.width)
+            val focus = start.center + (finish.center - start.center) * hand
+            val radius = start.radius + (finish.radius - start.radius) * hand
+            val width = start.width + (finish.width - start.width) * hand
+            drawBrandArtwork(art, focus, radius, width, turn?.value ?: 0f, highContrast)
         }
         Column(Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 20.dp)
             .graphicsLayer {
@@ -743,16 +705,6 @@ private fun Arrival(
             Text("Welcome", color = colors.onSurface, fontFamily = FontFamily.SansSerif,
                 style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center)
             Text("You're ready.", color = colors.onSurfaceVariant, style = MaterialTheme.typography.titleMedium)
-        }
-    }
-}
-
-internal fun DrawScope.drawWelcomeMark(ink: Color, origin: Offset, radius: Float, t: Float) {
-    repeat(14) { i ->
-        rotate(i * 360f / 14f - 24f * (1f - t), origin) {
-            val reach = .94f - ((i * 11) % 7) * .033f
-            drawLine(ink, origin, origin - Offset(0f, reach * radius * (.63f + .37f * t)),
-                radius * .145f, StrokeCap.Round)
         }
     }
 }
@@ -771,9 +723,3 @@ private fun easeInOut(t: Float): Float {
     }
 }
 
-private fun easePop(t: Float): Float {
-    val x = t.coerceIn(0f, 1f)
-    val c1 = 1.55f
-    val c3 = c1 + 1f
-    return 1f + c3 * (x - 1f) * (x - 1f) * (x - 1f) + c1 * (x - 1f) * (x - 1f)
-}

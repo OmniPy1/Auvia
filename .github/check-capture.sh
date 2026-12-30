@@ -47,6 +47,8 @@ def back():
     subprocess.run(["adb","shell","input","keyevent","KEYCODE_BACK"],check=True)
     time.sleep(.9)
 shot("welcome")
+time.sleep(1.2)
+shot("welcome-motion")
 for index in range(5):
     tap("Continue")
     shot(["setup-look", "setup-dock", "setup-voice", "setup-stay", "setup-begin"][index])
@@ -55,6 +57,8 @@ time.sleep(1)
 tap("Open Auvia")
 time.sleep(3.5)
 shot("arrived")
+time.sleep(1.2)
+shot("arrived-motion")
 if record.wait(timeout=24) == 0:
     subprocess.run(["adb","pull","/sdcard/handoff.mp4","capture-check/handoff.mp4"])
 subprocess.run(["adb","shell","settings","put","global","animator_duration_scale","0"])
@@ -80,6 +84,41 @@ shot("providers")
 back()
 back()
 PY
+# Verify that the approved colors actually paint and the background moves on
+# both setup and empty Chat with animation enabled. Exclude system UI.
+cat > "$RUNNER_TEMP/CheckBrand.java" <<'JAVA'
+import java.io.File;
+import javax.imageio.ImageIO;
+class CheckBrand {
+    static boolean close(int pixel, int r, int g, int b) {
+        return Math.abs(((pixel >> 16) & 255)-r) < 22 &&
+            Math.abs(((pixel >> 8) & 255)-g) < 22 && Math.abs((pixel & 255)-b) < 22;
+    }
+    static void check(String name, double top, double bottom) throws Exception {
+        var a=ImageIO.read(new File("capture-check/"+name+".png"));
+        var b=ImageIO.read(new File("capture-check/"+name+"-motion.png"));
+        int warm=0, sage=0, changing=0;
+        for (int y=(int)(a.getHeight()*top); y<(int)(a.getHeight()*bottom); y++)
+            for (int x=a.getWidth()/12; x<a.getWidth()*11/12; x++) {
+                int before=a.getRGB(x,y), after=b.getRGB(x,y);
+                if (close(before,217,125,93)) warm++;
+                if (close(before,173,208,183)) sage++;
+                int delta=Math.abs(((before>>16)&255)-((after>>16)&255))
+                    +Math.abs(((before>>8)&255)-((after>>8)&255))
+                    +Math.abs((before&255)-(after&255));
+                if (delta>6) changing++;
+            }
+        System.out.println(name+" brand pixels terracotta="+warm+" sage="+sage+" moving="+changing);
+        if (warm<8 || sage<5 || changing<15)
+            throw new AssertionError("Approved brand or backdrop motion missing: "+name);
+    }
+    public static void main(String[] args) throws Exception {
+        check("welcome", .045, .28);
+        check("arrived", .19, .65);
+    }
+}
+JAVA
+java -Djava.awt.headless=true "$RUNNER_TEMP/CheckBrand.java"
 adb exec-out screencap -p > capture-check/chat.png
 # The encoder may emit a single frame if there are no display changes.
 # Resolve the control by accessibility label so this works at different densities.

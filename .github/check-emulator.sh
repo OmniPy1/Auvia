@@ -5,9 +5,22 @@ set -euo pipefail
 adb wait-for-device
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
-home=$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tr -d '\r' | tail -1)
+# On a fresh AOSP image sys.boot_completed can precede the SDK setup
+# activity's self-disable. Allow provisioning to finish; never skip app tests.
+home=""
+for attempt in $(seq 1 45); do
+    home=$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tr -d '\r' | tail -1)
+    [[ "$home" == com.android.launcher3/* ]] && break
+    if [[ "$home" == com.android.sdksetup/* ]]; then
+        if [[ "$attempt" == 1 ]]; then
+            adb shell am start -a android.intent.action.MAIN -c android.intent.category.HOME || true
+        fi
+    fi
+    sleep 2
+done
 if [[ "$home" != com.android.launcher3/* ]]; then
-    echo "Unexpected emulator home activity: $home" >&2
+    echo "Emulator provisioning never reached the launcher: $home" >&2
+    adb shell dumpsys activity activities | grep -E 'ResumedActivity|topResumedActivity' || true
     exit 1
 fi
 # Restart the cold-boot launcher, not the application under test. Do not

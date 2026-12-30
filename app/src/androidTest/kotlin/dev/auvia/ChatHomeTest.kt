@@ -8,6 +8,26 @@ import org.junit.Test
 class ChatHomeTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
 
+    @Test fun approvedBrandPaletteAndEmptyChatSurviveActivityRecreation() {
+        val vm = ui.runOnIdle { androidx.lifecycle.ViewModelProvider(ui.activity)[AuviaModel::class.java] }
+        ui.waitUntil(15000) { vm.loaded }
+        ui.runOnIdle {
+            val resources = ui.activity.resources
+            check(resources.getColor(R.color.brand_arc, ui.activity.theme) == 0xFFD97D5D.toInt())
+            check(resources.getColor(R.color.brand_wave, ui.activity.theme) == 0xFFADD0B7.toInt())
+            vm.finishIntro()
+            vm.open(privateChat = true)
+        }
+        ui.onNodeWithTag("home-backdrop").assertIsDisplayed()
+        ui.activityRule.scenario.recreate()
+        ui.waitUntil(15000) {
+            ui.onAllNodesWithTag("home-backdrop").fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onNodeWithTag("home-backdrop").assertIsDisplayed()
+        ui.onNodeWithTag("first-run").assertDoesNotExist()
+        ui.runOnIdle { vm.open() }
+    }
+
     @Test fun threeSeparateSuggestionsOnlyInsertDrafts() {
         val vm = ui.runOnIdle { androidx.lifecycle.ViewModelProvider(ui.activity)[AuviaModel::class.java] }
         ui.waitUntil(15000) { vm.loaded }

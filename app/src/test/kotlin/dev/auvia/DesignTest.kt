@@ -9,7 +9,7 @@ import org.junit.Test
 class DesignTest {
     @Test fun setupGivesArtworkRoomAndHandsOffUnderFullCover() {
         for (height in listOf(260f, 600f, 940f, 1600f)) {
-            assertTrue(setupBandDp(height) in 40f..minOf(128f, height * .18f))
+            assertTrue(setupBandDp(height) in 40f..minOf(146f, height * .21f))
         }
         for (reduced in listOf(false, true)) {
             assertEquals(0f, arrivalOpacity(0f, reduced), .001f)
@@ -55,6 +55,27 @@ class DesignTest {
         assertEquals(Appearance(), Appearance.decode(JSONObject().put("speed",0)
             .put("typePercent",999).put("radius",100).put("opacity",1).put("inset",0)))
         assertEquals(Appearance(), Appearance.decode(style.encode().put("version", 99)))
+    }
+
+    @Test fun approvedBackdropMotionReachesHomeBeforeReveal() {
+        assertTrue(SETUP_BACKDROP_CENTER > .5f)
+        assertTrue(SETUP_BACKDROP_CENTER + SETUP_BACKDROP_RADIUS <= 1f)
+        assertEquals(0f, arrivalTravel(.20f, false), .001f)
+        assertEquals(1f, arrivalTravel(.60f, false), .001f)
+        assertEquals(1f, arrivalTravel(0f, true), .001f)
+        var previous = 0f
+        for (step in 0..100) {
+            val position = arrivalTravel(step / 100f, false)
+            assertTrue(position in previous..1f)
+            previous = position
+        }
+        for (lane in 0..2) for (step in 0..64) {
+            val x = step / 64f
+            assertEquals(backdropWaveY(x, 0f, lane), backdropWaveY(x, 1f, lane), .001f)
+            assertTrue(backdropWaveY(x, .3f, lane) in -1f..1f)
+        }
+        assertTrue(kotlin.math.abs(backdropWaveY(.25f, 0f, 0) -
+            backdropWaveY(.25f, .25f, 0)) > .1f)
     }
 
     @Test fun setupBackdropFollowsMotionSetting() {

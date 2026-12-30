@@ -19,9 +19,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.style.TextAlign
@@ -135,17 +134,20 @@ internal fun Welcome(vm: AuviaModel) {
                 bloom.snapTo(1f)
             } else bloom.animateTo(1f, androidx.compose.animation.core.tween(ms * 2))
         }
-        val defaultInk = LocalStyle.current.finish == Finish.MIDNIGHT &&
-            vm.state.palette == Finish.MIDNIGHT.tint && !LocalStyle.current.highContrast
         val arrival = LocalArrivalTarget.current
-        val mark = Modifier.size(48.dp).graphicsLayer { alpha = bloom.value }
-        Canvas(if (arrival == null) mark else mark.onGloballyPositioned {
-            arrival.value = it.boundsInRoot().center
-        }) {
-            val r = size.minDimension / 2
-            val t = bloom.value
-            val ink = if (defaultInk) Color(0xFFD97D5D) else colors.primary
-            drawWelcomeMark(ink, center, r, t)
+        val turn = LocalBackdropTurn.current
+        val art = brandArtwork()
+        val highContrast = LocalStyle.current.highContrast
+        val mark = Modifier.fillMaxWidth().height(48.dp).testTag("home-backdrop")
+        Box(if (arrival == null) mark else mark.onGloballyPositioned {
+            val bounds = it.boundsInRoot()
+            arrival.value = BackdropAnchor(bounds.center, bounds.height / 2f, bounds.width)
+        }, contentAlignment = Alignment.Center) {
+            // The existing logo footprint stays put. The translucent wave has a larger
+            // layer behind it and may flow across the full empty conversation.
+            Canvas(Modifier.fillMaxWidth().requiredHeight(176.dp).graphicsLayer { alpha = bloom.value }) {
+                drawBrandArtwork(art, center, 24.dp.toPx(), size.width, turn?.value ?: 0f, highContrast)
+            }
         }
         Spacer(Modifier.height(12.dp))
         Text(greeting, Modifier.padding(horizontal = 18.dp).graphicsLayer {

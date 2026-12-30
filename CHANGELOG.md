@@ -1,5 +1,11 @@
 # Change history
 
+## 2026-12-29 · 0.14.7 private candidate (verification pending)
+
+Owner-approved Option B uses the original Auvia vector with terracotta arch and sage waveform bars. The launcher has no baked-in background; OS launchers may mask, theme or cache the icon. Setup, welcome, Home and startup share the vector and an animated terracotta-to-sage ribbon that carries through the measured setup-to-Home handoff. Reduced motion remains static. Added motion/palette tests and capture checks, and made the disposable emulator wait for initial SDK setup before testing. No app test is skipped. The source is a candidate, not a stable release.
+
+The preceding 0.14.6 work preserved the selected voice visual across voice/model choices and playback, expanded encrypted note-history export and the connector catalog, and added release evidence checks. Compilation, lint, packaging, signature and 274 JVM tests passed; Android instrumentation did not start because the emulator was still provisioning. See [verification](planning/VERIFICATION.md).
+
 ## 2026-12-28 · 0.12.0 private candidate
 
 Settings includes a Connectors directory. GitHub still uses the device-keystore connection. Open-Meteo and the device clock are available without an account. Drive, Gmail and Calendar stay not connected: this build has no OAuth client and does not pretend otherwise.
