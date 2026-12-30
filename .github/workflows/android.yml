@@ -87,12 +87,12 @@ jobs:
           disk-size: 3072M
           emulator-boot-timeout: 240
           disable-animations: true
+          profile: pixel_2
+          emulator-options: -no-window -gpu software -feature -Vulkan -no-snapshot -noaudio -no-boot-anim
           script: |
             mkdir -p capture-check
             bash .github/check-emulator.sh || { timeout -k 5s 15s adb exec-out screencap -p > capture-check/emulator-not-ready.png || true; exit 1; }
-            # A known phone viewport gives the rotated app enough dp for the adaptive rail.
-            timeout -k 5s 20s adb shell wm size 540x1080
-            timeout -k 5s 20s adb shell wm density 225
+            # The boot-time phone profile supplies a stable wide landscape viewport.
             timeout -k 5s 20s adb shell wm size
             timeout -k 5s 20s adb shell wm density
             gradle --no-daemon --console=plain :app:connectedReleaseAndroidTest || { timeout -k 5s 20s adb logcat -d -t 500 | grep -E 'auvia|FATAL|AndroidRuntime|DEBUG|avc: denied|ANR|launcher3|Quickstep' | tail -100; timeout -k 5s 20s adb shell dumpsys activity lastanr || true; timeout -k 5s 15s adb exec-out screencap -p > capture-check/instrumentation-failure.png || true; exit 1; }
