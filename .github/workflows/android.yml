@@ -1,7 +1,7 @@
 name: Android verification
 on:
   push:
-    branches: [main, fix/direct-provider-chat, feature/auvia-0.14]
+    branches: [main, fix/direct-provider-chat, feature/auvia-0.14, draft/auvia-0.19-marketplace]
     paths: ['app/**', 'scripts/**', '.github/check-*.sh', 'gradle/**', 'core/**', '*.kts', 'gradle.properties', '.github/workflows/android.yml']
   workflow_dispatch:
     inputs:
