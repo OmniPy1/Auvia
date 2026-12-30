@@ -28,7 +28,9 @@ class ShortcutSecurityTest {
                 assertEquals("bubble", ShortcutLaunch.read(ui.activity, signed)?.action)
                 signed.putExtra(BubbleService.DRAFT, "altered")
                 assertNull(ShortcutLaunch.read(ui.activity, signed))
-                ui.activity.startActivity(forged)
+                androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(ui.activity, forged)
+                assertEquals("", ui.activity.requestedAction)
+                assertEquals("", ui.activity.requestedDraft)
             }
             ui.waitForIdle()
             ui.runOnIdle {
@@ -36,7 +38,14 @@ class ShortcutSecurityTest {
                 assertEquals("", vm.draft)
                 assertFalse(vm.busy)
                 assertNull(vm.pending)
+                val valid = ShortcutLaunch.sign(ui.activity, Intent(ui.activity, MainActivity::class.java)
+                    .putExtra(ShortcutWidget.ACTION, "bubble")
+                    .putExtra(ShortcutWidget.PLACE, "CHAT")
+                    .putExtra(BubbleService.DRAFT, "authorized synthetic text"))
+                androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(ui.activity, valid)
             }
+            ui.waitUntil(10000) { ui.runOnIdle { vm.draft == "authorized synthetic text" } }
+            ui.runOnIdle { assertFalse(vm.busy); assertNull(vm.pending) }
         } finally { ui.runOnIdle { vm.open() } }
     }
 }

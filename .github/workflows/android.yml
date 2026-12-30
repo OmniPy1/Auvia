@@ -90,6 +90,11 @@ jobs:
           script: |
             mkdir -p capture-check
             bash .github/check-emulator.sh || { timeout -k 5s 15s adb exec-out screencap -p > capture-check/emulator-not-ready.png || true; exit 1; }
+            # A known phone viewport gives the rotated app enough dp for the adaptive rail.
+            timeout -k 5s 20s adb shell wm size 540x1080
+            timeout -k 5s 20s adb shell wm density 225
+            timeout -k 5s 20s adb shell wm size
+            timeout -k 5s 20s adb shell wm density
             gradle --no-daemon --console=plain :app:connectedReleaseAndroidTest || { timeout -k 5s 20s adb logcat -d -t 500 | grep -E 'auvia|FATAL|AndroidRuntime|DEBUG|avc: denied|ANR|launcher3|Quickstep' | tail -100; timeout -k 5s 20s adb shell dumpsys activity lastanr || true; timeout -k 5s 15s adb exec-out screencap -p > capture-check/instrumentation-failure.png || true; exit 1; }
       - name: Verify visual flow on a fresh emulator
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
