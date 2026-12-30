@@ -42,7 +42,8 @@ class DockPrefsTest {
         val old = JSONObject(saved.encode()).put("version",3).apply { remove("dock") }
         assertEquals(saved,Workspace.decode(old.toString()))
         assertEquals(saved, Workspace.decode(saved.encode()))
-        // Schema 12 stores note revision history; only unknown future schemas must be rejected.
-        assertTrue(runCatching { Workspace.decode(JSONObject(saved.encode()).put("version",13).toString()) }.isFailure)
+        // Only unknown future schemas must be rejected as the workspace evolves.
+        val future = JSONObject(saved.encode()).let { it.put("version", it.getInt("version") + 1) }
+        assertTrue(runCatching { Workspace.decode(future.toString()) }.isFailure)
     }
 }
