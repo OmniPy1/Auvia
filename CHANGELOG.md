@@ -1,5 +1,20 @@
 # Change history
 
+## 2026-12-30 · 0.20.0 release-hardening candidate (verification pending)
+
+- **Release hardening:** private release discovery selects the newest published personal version and requires exact GitHub asset byte count and SHA-256 in addition to same-package, same-signer and newer-APK checks. Downloads/copies are cancellable before installer commit, and Android still requires confirmation. A signed local APK remains the fallback. No owner certificate is generated or claimed by the candidate.
+- **Encrypted recovery:** a separate Verify encrypted backup action authenticates and decodes a copy without importing any text. Import reports completion only after the exact encrypted workspace save is confirmed; if it cannot be confirmed, a warning is shown. Project instructions and work history survive a project with no remaining chats, subject to explicit backup selections.
+- **Adaptive experience:** Android's remove-animations setting layers over the saved Auvia motion choice, including the setup/Home ribbon and voice visual. Narrow/landscape windows use the measured available space; the rail appears on suitable landscape and tablet windows. Right-to-left dock preview follows the selected position. Native GGUF request budgets account for reported thermal pressure and battery saver in addition to memory. No FPS, battery or thermal benchmark on physical hardware is claimed.
+- **Android shortcut integrity:** internal widget, tile and bubble launches carry a device-local authenticated payload. Unsigned or changed launch parameters cannot inject text, select a saved chat, invoke a model request, or open the camera. Existing widgets refresh on the next Auvia launch.
+
+## 0.19.0 marketplace and connected work candidate
+
+Eight featured GGUF repository listings, live searchable catalog discovery, exact reviewed size and digest checks, direct provider search/details/favorites, encrypted multi-server MCP registry, per-request cancellation, on-device specialist review and project work-product export. See the verification record for actual checks.
+
+## 0.18.0 project knowledge candidate
+
+Selected source-labeled file excerpts, scoped project search and explicit draft inclusion, editable work products with bounded revision history, and encrypted selective backup/restore. See the verification record for actual checks.
+
 ## 2026-12-29 · 0.14.7 private candidate (verification pending)
 
 Owner-approved Option B uses the original Auvia vector with terracotta arch and sage waveform bars. The launcher has no baked-in background; OS launchers may mask, theme or cache the icon. Setup, welcome, Home and startup share the vector and an animated terracotta-to-sage ribbon that carries through the measured setup-to-Home handoff. Reduced motion remains static. Added motion/palette tests and capture checks, and made the disposable emulator wait for initial SDK setup before testing. No app test is skipped. The source is a candidate, not a stable release.

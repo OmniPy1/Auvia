@@ -216,3 +216,7 @@ Adds bounded encrypted project knowledge (60 records total, 20 per project, 240,
 ## 0.19.0 · in development
 
 Marketplace source and remote-tool registry add nine JVM cases and one Android UI case. Run results, native compatibility for new model files, actual provider accounts, and physical phone tests are not yet verified.
+
+## 0.20.0 · development draft
+
+Adds nine app JVM cases and two Android installed-app cases for update integrity, backup recovery, adaptive layout, motion preference, native resource pacing and shortcut authorization. Actual checks are pending. No physical device, private account or owner-signed build is claimed.

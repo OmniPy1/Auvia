@@ -178,7 +178,7 @@ internal fun ProjectHub(vm: AuviaModel, chat: () -> Unit) {
                     else { vm.open(Conversation(folder = folder)); chat() }
                 }) { Text(if (folder.isNullOrEmpty()) "Start a project" else "New chat here") }
                 if (!folder.isNullOrEmpty()) {
-                    ProjectBrief(vm, folder, canChange && state.chats.any { it.folder == folder })
+                    ProjectBrief(vm, folder, canChange)
                     ProjectKnowledgePanel(vm, folder, canSwitch, chat)
                     Row(Modifier.horizontalScroll(rememberScrollState())) {
                         TextButton(enabled = canChange, onClick = { begin(ProjectAction.RENAME) }) { Text("Rename") }
@@ -324,7 +324,7 @@ private fun ProjectBrief(vm: AuviaModel, folder: String, enabled: Boolean) {
             scrollBody = true, text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(folder)
-                    Text("Used in regular on-device chat in this folder only. Responses may quote these details. Deleting the last chat clears the instructions.")
+                    Text("Used in regular on-device chat in this folder only. Responses may quote these details. Instructions stay while the project has chats or saved knowledge.")
                     OutlinedTextField(draft, { draft = it.take(2000) }, Modifier.fillMaxWidth(), minLines = 4,
                         label = { Text("Goals, facts and preferences") }, shape = fieldShape())
                     if (saved.isNotBlank()) TextButton(onClick = { draft = "" }) { Text("Clear text") }

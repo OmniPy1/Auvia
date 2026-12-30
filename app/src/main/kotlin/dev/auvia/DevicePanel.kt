@@ -48,8 +48,9 @@ internal enum class Guidance(val description: String) {
 
 internal data class LocalPace(val tokens: Int, val threads: Int)
 
-/** Shorter answers when memory is tight. More CPU threads when the phone has room. Never above 512 tokens. */
-internal fun localPace(totalRam: Long, freeRam: Long, lowMemory: Boolean, cores: Int): LocalPace {
+/** Reduce the actual native inference budget under memory, heat or power pressure. Never above 512 tokens. */
+internal fun localPace(totalRam: Long, freeRam: Long, lowMemory: Boolean, cores: Int,
+                       heat: Heat? = null, saver: Boolean = false): LocalPace {
     val low = lowMemory || freeRam in 1 until 1_200_000_000L
     val roomy = !low && totalRam >= 6_000_000_000L && freeRam >= 2_000_000_000L
     val safeCores = cores.coerceAtLeast(1)
@@ -58,7 +59,12 @@ internal fun localPace(totalRam: Long, freeRam: Long, lowMemory: Boolean, cores:
         roomy -> minOf(6, safeCores)
         else -> minOf(4, maxOf(2, safeCores - 1))
     }.coerceIn(1, 8)
-    return LocalPace(if (low) 256 else 512, threads)
+    return when {
+        heat != null && heat >= Heat.SEVERE -> LocalPace(128, 1)
+        heat == Heat.MODERATE || saver -> LocalPace(256, minOf(threads, 2))
+        heat == Heat.LIGHT -> LocalPace(if (low) 256 else 384, minOf(threads, 4))
+        else -> LocalPace(if (low) 256 else 512, threads)
+    }
 }
 
 internal fun localPace(context: Context): LocalPace {
@@ -67,8 +73,11 @@ internal fun localPace(context: Context): LocalPace {
             ActivityManager.MemoryInfo().also { manager.getMemoryInfo(it) }
         }
     }.getOrNull()
+    val power = context.getSystemService(PowerManager::class.java)
+    val heat = runCatching { readHeat(power) }.getOrNull()
+    val saver = runCatching { power?.isPowerSaveMode == true }.getOrDefault(false)
     return localPace(memory?.totalMem ?: 0L, memory?.availMem ?: 0L, memory?.lowMemory == true,
-        Runtime.getRuntime().availableProcessors())
+        Runtime.getRuntime().availableProcessors(), heat, saver)
 }
 internal fun guidance(s: DeviceSignals): Guidance = when {
     s.heat != null && s.heat >= Heat.SEVERE -> Guidance.COOL
@@ -126,7 +135,7 @@ private fun snapshot(context: Context, rate: Float?): DeviceSnapshot {
         "CPU" to "${Runtime.getRuntime().availableProcessors()} processors available to this app",
         "System RAM" to memory?.let { "${bytes(it.availMem)} available of ${bytes(it.totalMem)}" },
         "Local pace" to localPace(memory?.totalMem ?: 0L, memory?.availMem ?: 0L, memory?.lowMemory == true,
-            Runtime.getRuntime().availableProcessors()).let { "${it.threads} threads · ${it.tokens} tokens" },
+            Runtime.getRuntime().availableProcessors(), signals.heat, signals.saver == true).let { "${it.threads} threads · ${it.tokens} tokens" },
         "Storage" to free?.let { "${bytes(it)} available on app volume" },
         "Temperature status" to signals.heat?.label,
         "Battery" to signals.battery?.let { value ->
@@ -247,7 +256,7 @@ fun DevicePanel() {
                 }
                 loading = false
             }
-            Text("Local snapshot only. Auvia does not save or upload these readings. The advice does not change the selected model.")
+            Text("Local snapshot only. Auvia does not save or upload these readings. For GGUF chat, each request uses a smaller token and thread budget when Android reports heat, low memory or battery saver. The selected model stays unchanged.")
             current?.let { reading ->
                 Text("Measured at " + reading.timestamp, style = MaterialTheme.typography.labelLarge)
                 Text(reading.advice.description, color = MaterialTheme.colorScheme.primary)

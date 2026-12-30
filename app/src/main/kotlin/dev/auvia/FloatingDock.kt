@@ -203,8 +203,9 @@ private fun FloatingDock(wide: Boolean, page: Place, prefs: DockPrefs, onHover: 
         val slot = if (wide) maxWidth else maxWidth / count
         val label = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
         val measurer = rememberTextMeasurer()
+        val titles = LocalDockTitles.current
         val labels = prefs.labels && prefs.tabs.all {
-            measurer.measure(it.place.title, style = label, maxLines = 1).size.width + 6 <=
+            measurer.measure(titles[it.place] ?: it.place.title, style = label, maxLines = 1).size.width + 6 <=
                 constraints.maxWidth / (if (wide) 1 else count)
         }
         if (wide) {
@@ -324,7 +325,7 @@ private fun DockRow(page: Place, prefs: DockPrefs, labels: Boolean, prefix: Stri
             }
         }
         drag?.let { position ->
-            val dx = (((if (ms == 0) hover.toFloat() else position) + .5f) / tabs.size - .5f) * constraints.maxWidth
+            val dx = dockPreviewOffset(if (ms == 0) hover.toFloat() else position, tabs.size, constraints.maxWidth, rtl)
             val dy = with(androidx.compose.ui.platform.LocalDensity.current) {
                 (if (labels) 62.dp else 51.dp).roundToPx()
             }

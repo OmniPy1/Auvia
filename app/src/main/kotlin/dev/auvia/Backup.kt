@@ -82,6 +82,9 @@ internal fun Transfer.existingItems(current: Workspace): Set<Int> {
     }
 }
 
+internal fun verifiedBackupSummary(pack: WorkspacePack): String =
+    "Encrypted backup verified · ${pack.transfer.chats.size} chats · ${pack.transfer.notes.size} notes · ${pack.projectKnowledge.size} project items. Nothing was imported."
+
 internal fun verifyWrittenCopy(expected: ByteArray, input: InputStream): Boolean =
     expected.contentEquals(boundedBackupBytes(input))
 
@@ -187,6 +190,7 @@ fun BackupControls(vm: AuviaModel) {
     var expanded by remember { mutableIntStateOf(-1) }
     var reviewing by remember { mutableStateOf(false) }
     var running by remember { mutableStateOf(false) }
+    var verifyOnly by remember { mutableStateOf(false) }
     var warning by remember { mutableStateOf("") }
     var carried by remember { mutableStateOf<WorkspacePack?>(null) }
     var includeHistory by remember { mutableStateOf(false) }
@@ -207,6 +211,7 @@ fun BackupControls(vm: AuviaModel) {
         includeProjectHistory = false
         includeWorkspaceExtras = false
         exportWorkspace = null
+        verifyOnly = false
     }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val bytes = encrypted
@@ -225,7 +230,7 @@ fun BackupControls(vm: AuviaModel) {
                     catch (_: SecurityException) { false }
                     catch (_: IllegalArgumentException) { false }
                 }
-                vm.notice = if (verified) "Encrypted file matches the export. Test it with Import copies before removing the old app."
+                vm.notice = if (verified) "Encrypted file matches the export. Use Verify encrypted backup before removing the old app."
                     else "Could not verify the saved file. Keep this installation and retry with a different destination."
             } catch (_: Exception) {
                 vm.notice = "Could not finish writing. Discard any incomplete file."
@@ -235,6 +240,13 @@ fun BackupControls(vm: AuviaModel) {
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && uri.scheme == "content") {
             reset()
+            location = uri
+        }
+    }
+    val verifyPick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && uri.scheme == "content") {
+            reset()
+            verifyOnly = true
             location = uri
         }
     }
@@ -251,6 +263,7 @@ fun BackupControls(vm: AuviaModel) {
             source = Transfer(snapshot.chats, snapshot.notes, snapshot.noteHistoryRows())
         }) { Text("Choose items to export") }
     OutlinedButton(enabled = available, onClick = { pick.launch(arrayOf("*/*")) }) { Text("Import copies") }
+    OutlinedButton(enabled = available, onClick = { verifyPick.launch(arrayOf("*/*")) }) { Text("Verify encrypted backup") }
     if (source == null && location == null) return
     val importing = location != null
     val preview = source
@@ -268,11 +281,11 @@ fun BackupControls(vm: AuviaModel) {
         (importing || password == repeat))) && (preview == null || selected.isNotEmpty() || (extrasAvailable && includeWorkspaceExtras))
     ActionSheet(allowClose = !running, onDismissRequest = { if (!running) reset() },
 
-        title = { Text(if (importing) "Import as new copies" else "Export encrypted text") },
+        title = { Text(if (verifyOnly) "Verify encrypted backup" else if (importing) "Import as new copies" else "Export encrypted text") },
         text = {
             LazyColumn(Modifier.heightIn(max = 440.dp).enterPage(preview?.size ?: 0), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
-                    Text(if (importing) "Choose only trusted text. Old copies may include items you deleted. Nothing will be sent or run."
+                    Text(if (verifyOnly) "Enter the passphrase to check file integrity and readable contents. Nothing will be imported." else if (importing) "Choose only trusted text. Old copies may include items you deleted. Nothing will be sent or run."
                     else "Select up to 200 chats and 50 notes. The file limit is 4 MiB. Text can include sensitive information.")
                 }
                 if (extrasAvailable) item {
@@ -396,8 +409,16 @@ fun BackupControls(vm: AuviaModel) {
                             reviewing = false
                         } else {
                             vm.update(merged)
+                            val expected = vm.state
                             reset()
-                            vm.notice = "Copies added to this workspace. Check local save status."
+                            running = true
+                            vm.notice = "Saving imported copies locally…"
+                            scope.launch {
+                                try {
+                                    vm.notice = if (vm.awaitWorkspaceSaved(expected)) "Imported copies saved to this encrypted workspace."
+                                        else "Copies were added, but the exact save is not confirmed. Check local save status before removing the old app."
+                                } finally { running = false }
+                            }
                         }
                     }
                 } else {
@@ -407,6 +428,7 @@ fun BackupControls(vm: AuviaModel) {
                     warning = ""
                     running = true
                     val uri = location
+                    val checking = verifyOnly
                     scope.launch {
                         try {
                             if (uri != null) {
@@ -416,8 +438,13 @@ fun BackupControls(vm: AuviaModel) {
                                         openCopy(bytes, key)
                                     }
                                 }
-                                carried = opened
-                                source = opened.transfer
+                                if (checking) {
+                                    reset()
+                                    vm.notice = verifiedBackupSummary(opened)
+                                } else {
+                                    carried = opened
+                                    source = opened.transfer
+                                }
                             } else {
                                 val current = requireNotNull(preview)
                                 val subset = if (selected.isEmpty()) Transfer(emptyList(), emptyList()) else current.selected(selected)
@@ -445,7 +472,7 @@ fun BackupControls(vm: AuviaModel) {
             }) {
                 Text(when {
                     !importing -> "Choose destination"
-                    preview == null -> "Unlock"
+                    preview == null -> if (verifyOnly) "Verify file" else "Unlock"
                     reviewing -> "Add copies"
                     else -> "Review selection"
                 })

@@ -143,7 +143,7 @@ class ShortcutWidget : AppWidgetProvider() {
                 .putExtra(PLACE, place.name)
                 .putExtra(ACTION, action)
                 .putExtra(CHAT, chat)
-            return PendingIntent.getActivity(context, code, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            return PendingIntent.getActivity(context, code, ShortcutLaunch.sign(context, intent), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         }
 
         private fun refresh(context: Context, id: Int): PendingIntent {

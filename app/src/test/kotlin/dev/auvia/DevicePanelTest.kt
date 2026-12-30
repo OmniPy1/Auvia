@@ -50,4 +50,16 @@ class DevicePanelTest {
         assertEquals("Monday\nMorning brief at 8:00.\nPinned tea", writtenBrief("Monday", 8, listOf("Pinned tea")))
         assertEquals("The morning notification is off.", writtenBrief("", -1, emptyList()))
     }
+    @Test fun nativePaceReducesWorkUnderHeatAndBatterySaver() {
+        fun pace(heat: Heat?, saver: Boolean = false, cores: Int = 8) =
+            localPace(8_000_000_000L, 3_000_000_000L, false, cores, heat, saver)
+        assertEquals(LocalPace(512, 6), pace(Heat.NORMAL))
+        assertEquals(LocalPace(384, 4), pace(Heat.LIGHT))
+        assertEquals(LocalPace(256, 2), pace(Heat.MODERATE))
+        assertEquals(LocalPace(256, 2), pace(Heat.NORMAL, true))
+        assertEquals(LocalPace(128, 1), pace(Heat.SEVERE))
+        assertEquals(LocalPace(128, 1), pace(Heat.CRITICAL, true))
+        assertEquals(LocalPace(256, 1), pace(Heat.NORMAL, true, 1))
+    }
+
 }

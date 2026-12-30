@@ -124,4 +124,32 @@ class ChatHomeTest {
         }
     }
 
+    @Test fun expandedLandscapeUsesSideDockAndPreservesDraftAcrossRotation() {
+        val vm = ui.runOnIdle { androidx.lifecycle.ViewModelProvider(ui.activity)[AuviaModel::class.java] }
+        ui.waitUntil(15000) { vm.loaded }
+        val original = ui.runOnIdle { ui.activity.requestedOrientation }
+        try {
+            ui.runOnIdle {
+                vm.finishIntro()
+                vm.open(privateChat = true)
+                vm.draft = "Synthetic landscape draft"
+                ui.activity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            }
+            ui.waitUntil(20000) {
+                runCatching { ui.onAllNodesWithTag("adaptive-side-dock").fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
+            }
+            ui.onNodeWithTag("dock-CHAT").assertIsDisplayed().assertIsSelected()
+            ui.onNodeWithContentDescription("Message Auvia").assertIsDisplayed()
+            ui.runOnIdle { check(vm.draft == "Synthetic landscape draft") }
+        } finally {
+            ui.runOnIdle {
+                vm.open()
+                ui.activity.requestedOrientation = original
+            }
+            ui.waitUntil(20000) {
+                runCatching { ui.onAllNodesWithContentDescription("Message Auvia").fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
+            }
+        }
+    }
+
 }

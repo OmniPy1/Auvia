@@ -149,7 +149,7 @@ class BubbleService : Service() {
             .putExtra(ShortcutWidget.ACTION, action)
             .putExtra(ShortcutWidget.PLACE, Place.CHAT.name)
             .putExtra(DRAFT, draft.take(4000))
-        startActivity(intent)
+        startActivity(ShortcutLaunch.sign(this, intent))
         panel?.let { runCatching { window?.removeView(it) } }
         panel = null
     }

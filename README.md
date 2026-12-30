@@ -8,7 +8,7 @@ Intelligence without boundaries.
 
 Auvia is a native Android project for choosing models, managing personal knowledge, creating across media and supervising delegated tasks. A user should always know which account will act, what data will leave the device and how to stop the work.
 
-**Private Android 0.19.0 candidate · Verification pending**
+**Private Android 0.20.0 candidate · Verification pending**
 
 Last fully verified candidate: 0.17.0 (337 tests). Option B branding uses the transparent terracotta-and-sage Auvia logo on the launcher, startup, setup and empty chat, with a continuously flowing shared-motion backdrop.
 
@@ -44,3 +44,8 @@ The [planning baseline](https://github.com/OmniPy1/Auvia/tree/1189d83f478b6c3fc5
 
 - **Model marketplace:** eight featured public GGUF repositories and searchable Hugging Face discovery. Select a repository to inspect reported license, revision, quantization, file size and any published context or parameter count. Downloads require reviewed SHA-256, exact size, valid single-file GGUF, current device budget and an on-device load test. Search and viewing metadata send no chat or keys. Remote providers offer searchable account catalogs, descriptions and origin-bound favorites. Online weights are never installed locally. No verified performance claim is made for the featured models; unsupported, gated and image/adapter-only files are not directly installable.
 - **Connected work:** encrypted multi-server MCP registry (six HTTPS endpoints), explicit one-request approval and cancellation, bounded public tool results, local specialist runs bound to one model and current draft, and explicit project work-product saving from agent or workflow outputs. Remote requests may have reached the server even when cancelled locally.
+
+- **Release hardening:** private release discovery selects the newest published personal version and requires exact GitHub asset byte count and SHA-256 in addition to same-package, same-signer and newer-APK checks. Downloads/copies are cancellable before installer commit, and Android still requires confirmation. A signed local APK remains the fallback. No owner certificate is generated or claimed by the candidate.
+- **Encrypted recovery:** a separate Verify encrypted backup action authenticates and decodes a copy without importing any text. Import reports completion only after the exact encrypted workspace save is confirmed; if it cannot be confirmed, a warning is shown. Project instructions and work history survive a project with no remaining chats, subject to explicit backup selections.
+- **Adaptive experience:** Android's remove-animations setting layers over the saved Auvia motion choice, including the setup/Home ribbon and voice visual. Narrow/landscape windows use the measured available space; the rail appears on suitable landscape and tablet windows. Right-to-left dock preview follows the selected position. Native GGUF request budgets account for reported thermal pressure and battery saver in addition to memory. No FPS, battery or thermal benchmark on physical hardware is claimed.
+- **Android shortcut integrity:** internal widget, tile and bubble launches carry a device-local authenticated payload. Unsigned or changed launch parameters cannot inject text, select a saved chat, invoke a model request, or open the camera. Existing widgets refresh on the next Auvia launch.

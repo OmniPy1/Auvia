@@ -196,5 +196,21 @@ class PackBackupTest {
         assertTrue(runCatching { Transfer(emptyList(), listOf("one", "two"), listOf(row, row)) }.isFailure)
     }
 
+    @Test fun projectOnlyRecoveryRetainsInstructionsAndVerifiesWithoutImporting() {
+        val source = requireNotNull(Workspace(chats = listOf(Conversation(folder = "Research")),
+            projectBriefs = mapOf("Research" to "Private instructions"))
+            .newProjectWork("Research", "Saved work", "Private text", 1L)).copy(chats = emptyList())
+        val pack = source.toPack(Transfer(emptyList(), emptyList()))
+        val opened = openCopy(PackBackup.seal(pack, pass), pass)
+        val restored = opened.addTo(Workspace())
+        assertEquals(setOf("Research"), restored.knowledgeProjectNames())
+        assertEquals("Private instructions", restored.projectBriefs["Research"])
+        assertEquals(source.projectKnowledge, restored.projectKnowledge)
+        val summary = verifiedBackupSummary(opened)
+        assertTrue(summary.contains("0 chats · 0 notes · 1 project items"))
+        assertFalse(summary.contains("Private"))
+        assertTrue(summary.contains("Nothing was imported"))
+    }
+
 }
 

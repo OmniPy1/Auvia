@@ -195,7 +195,7 @@ private fun ApplyStyle(style: Appearance, scheme: ColorScheme, content: @Composa
         fun shape(fraction: Float) = RoundedCornerShape((style.corner * fraction).dp)
         Shapes(shape(.25f), shape(.45f), shape(.75f), shape(1f), shape(1.15f))
     }
-    CompositionLocalProvider(LocalStyle provides style) {
+    CompositionLocalProvider(LocalStyle provides effectiveAppearance(style, LocalSystemReducedMotion.current)) {
         MaterialTheme(colorScheme = scheme, shapes = shapes, typography = typography, content = content)
     }
 }
@@ -463,7 +463,8 @@ private fun StyleEditor(active: ThemeDraft, cancel: () -> Unit, apply: (ThemeDra
                                     }
                                 }
                                 Text("Navigation speed affects the icon and label transitions. Android also controls animation scaling.")
-                                MotionSample(options.reduceMotion)
+                                if (LocalSystemReducedMotion.current) Text("Android has disabled animations. Your Auvia preference is unchanged.", style = MaterialTheme.typography.bodySmall)
+                                MotionSample(options.reduceMotion || LocalSystemReducedMotion.current)
                             }
                             4 -> ThemeFiles(encoded) { encoded = it }
                             5 -> ThemeLibrary(draft) { encoded = it.encode() }

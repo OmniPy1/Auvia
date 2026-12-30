@@ -80,23 +80,49 @@ private const val PERSONAL_RELEASES = "https://api.github.com/repos/OmniPy1/Auvi
 private val personalReleaseTag = Regex("personal-v[0-9]+\\.[0-9]+\\.[0-9]+")
 private val personalAssetPath = Regex("/repos/OmniPy1/Auvia/releases/assets/[1-9][0-9]*")
 
-internal fun privateUpdateAssetUrl(raw: String): String? {
+internal data class PersonalVersion(val major: Int, val minor: Int, val patch: Int) : Comparable<PersonalVersion> {
+    override fun compareTo(other: PersonalVersion) = compareValuesBy(this, other, { it.major }, { it.minor }, { it.patch })
+}
+
+internal fun personalVersion(value: String): PersonalVersion? {
+    val parts = value.removePrefix("personal-v").split(".")
+    if (parts.size != 3 || parts.any { it.isEmpty() || it.length > 6 || it.any { c -> c !in '0'..'9' } }) return null
+    return PersonalVersion(parts[0].toInt(), parts[1].toInt(), parts[2].toInt())
+}
+
+internal data class PrivateUpdateAsset(val url: String, val version: PersonalVersion, val bytes: Long, val sha256: String) {
+    init {
+        require(privateUpdateAuthAllowed(url) && bytes in 1..UPDATE_LIMIT && sha256.matches(Regex("[a-f0-9]{64}")))
+    }
+}
+
+/** Select the newest published personal release, not whichever row the API happens to list first.
+ * A missing or ambiguous size/digest uses the separate, signer-checked manual APK path instead. */
+internal fun privateUpdateAsset(raw: String, after: PersonalVersion? = null): PrivateUpdateAsset? {
     val rows = JSONArray(raw)
     require(rows.length() <= 20)
-    for (i in 0 until rows.length()) {
-        val row = rows.getJSONObject(i)
-        if (row.optBoolean("draft") || row.optBoolean("prerelease") ||
-            !personalReleaseTag.matches(row.optString("tag_name"))) continue
-        val assets = row.optJSONArray("assets") ?: continue
-        for (j in 0 until minOf(assets.length(), 100)) {
-            val item = assets.optJSONObject(j) ?: continue
-            if (item.optString("name") != "Auvia.apk" || item.optString("state") != "uploaded") continue
-            val id = item.optLong("id", -1)
-            if (id > 0) return "$PERSONAL_RELEASES/assets/$id"
-        }
+    val releases = (0 until rows.length()).mapNotNull { index ->
+        val row = rows.getJSONObject(index)
+        val tag = row.optString("tag_name")
+        if (row.opt("draft") != false || row.opt("prerelease") != false || !personalReleaseTag.matches(tag)) return@mapNotNull null
+        val version = personalVersion(tag) ?: return@mapNotNull null
+        if (after != null && version <= after) return@mapNotNull null
+        version to row
     }
-    return null
+    val newest = releases.maxOfOrNull { it.first } ?: return null
+    val row = releases.singleOrNull { it.first == newest }?.second ?: return null
+    val assets = row.optJSONArray("assets") ?: return null
+    if (assets.length() > 100) return null
+    val candidates = (0 until assets.length()).mapNotNull { assets.optJSONObject(it) }
+        .filter { it.optString("name") == "Auvia.apk" && it.optString("state") == "uploaded" }
+    val item = candidates.singleOrNull() ?: return null
+    val id = (item.opt("id") as? Number)?.toLong()?.takeIf { it > 0 } ?: return null
+    val size = (item.opt("size") as? Number)?.toLong()?.takeIf { it in 1..UPDATE_LIMIT } ?: return null
+    val digest = (item.opt("digest") as? String)?.takeIf { it.matches(Regex("sha256:[a-f0-9]{64}")) } ?: return null
+    return PrivateUpdateAsset("$PERSONAL_RELEASES/assets/$id", newest, size, digest.removePrefix("sha256:"))
 }
+
+internal fun privateUpdateAssetUrl(raw: String): String? = privateUpdateAsset(raw)?.url
 
 /** Credentials are never forwarded to the release CDN or any redirected host. */
 internal fun privateUpdateAuthAllowed(url: String): Boolean {
@@ -116,8 +142,13 @@ class UpdateReceiver : BroadcastReceiver() {
         val target = confirm.component?.packageName ?: confirm.`package` ?: return
         val allowed = target == "android" || target.contains("packageinstaller") || target.contains("permissioncontroller")
         if (!allowed) return
+        val system = runCatching {
+            val info = context.packageManager.getApplicationInfo(target, 0)
+            info.flags and (android.content.pm.ApplicationInfo.FLAG_SYSTEM or android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+        }.getOrDefault(false)
+        if (!system) return
         confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(confirm)
+        runCatching { context.startActivity(confirm) }
     }
 }
 
@@ -140,23 +171,41 @@ internal fun readIdentity(context: Context, archive: String? = null): InstallIde
     return InstallIdentity(name, code, sha)
 }
 
-private fun copyLimited(input: java.io.InputStream, dest: File) {
-    dest.outputStream().use { out ->
-        val buffer = ByteArray(8192)
-        var total = 0L
-        while (true) {
-            val count = input.read(buffer)
-            if (count < 0) break
-            total += count
-            if (total > UPDATE_LIMIT) error("The file is larger than 180 MB. It was not installed.")
-            out.write(buffer, 0, count)
-        }
+/** Bound the whole transfer, check byte count and hash before handing anything to PackageInstaller. */
+internal suspend fun copyUpdateBytes(input: java.io.InputStream, out: java.io.OutputStream, expected: PrivateUpdateAsset? = null) {
+    val hash = MessageDigest.getInstance("SHA-256")
+    val buffer = ByteArray(128 * 1024)
+    val cap = expected?.bytes ?: UPDATE_LIMIT
+    var total = 0L
+    while (true) {
+        currentCoroutineContext().ensureActive()
+        val count = input.read(buffer)
+        if (count < 0) break
+        if (count == 0 || count > cap - total) error("The update exceeds the reviewed file size. Nothing was installed.")
+        total += count
+        hash.update(buffer, 0, count)
+        out.write(buffer, 0, count)
     }
+    currentCoroutineContext().ensureActive()
+    if (total == 0L || (expected != null && total != expected.bytes)) error("The update size did not match. Nothing was installed.")
+    val digest = hash.digest().joinToString("") { "%02x".format(it) }
+    if (expected != null && digest != expected.sha256) error("The update checksum did not match. Nothing was installed.")
 }
 
-private fun downloadUpdate(url: String, dest: File, token: String? = null) {
+private suspend fun copyLimited(input: java.io.InputStream, dest: File, expected: PrivateUpdateAsset? = null) =
+    dest.outputStream().use { copyUpdateBytes(input, it, expected) }
+
+private suspend fun <T> updateRequest(request: Request, consume: suspend (okhttp3.Response) -> T): T = coroutineScope {
+    networkPolicy.requireOnline()
+    val call = updateClient().newCall(request)
+    val task = async(Dispatchers.IO) { call.execute().use { consume(it) } }
+    try { task.await() } finally { call.cancel() }
+}
+
+private suspend fun downloadUpdate(url: String, dest: File, token: String? = null, expected: PrivateUpdateAsset? = null) {
     var current = url
     repeat(4) {
+        currentCoroutineContext().ensureActive()
         if (!updateHostAllowed(current)) error("The download address was not accepted.")
         val request = Request.Builder().url(current)
             .header("User-Agent", "Auvia/" + BuildConfig.VERSION_NAME + " (private Android)")
@@ -166,22 +215,24 @@ private fun downloadUpdate(url: String, dest: File, token: String? = null) {
             request.header("Authorization", "Bearer " + token)
                 .header("X-GitHub-Api-Version", "2026-03-10")
         }
-        val response = updateClient().newCall(request.build()).execute()
-        response.use {
-            if (it.code in 300..399) {
-                current = nextUpdateUrl(current, it.header("Location")) ?: error("The download redirect was not accepted.")
-                return@use
+        val redirect = updateRequest(request.build()) { response ->
+            if (response.code in 300..399) {
+                nextUpdateUrl(current, response.header("Location")) ?: error("The download redirect was not accepted.")
+            } else {
+                if (!response.isSuccessful) error("No update file was downloaded.")
+                val body = response.body ?: error("No update file was downloaded.")
+                copyLimited(body.byteStream(), dest, expected)
+                null
             }
-            if (!it.isSuccessful) error("No update file was downloaded.")
-            val body = it.body ?: error("No update file was downloaded.")
-            copyLimited(body.byteStream(), dest)
-            return
         }
+        if (redirect == null) return
+        current = redirect
     }
     error("The download did not finish.")
 }
 
-private fun commitUpdate(context: Context, file: File) {
+private suspend fun commitUpdate(context: Context, file: File) {
+    currentCoroutineContext().ensureActive()
     val installed = readIdentity(context) ?: error("This install could not be read. Nothing was changed.")
     val incoming = readIdentity(context, file.path) ?: error("This file is not an installable app.")
     updateDecision(installed, incoming)?.let { error(it) }
@@ -194,13 +245,14 @@ private fun commitUpdate(context: Context, file: File) {
         installer.openSession(sessionId).use { session ->
             file.inputStream().use { input ->
                 session.openWrite("auvia.apk", 0, file.length()).use { out ->
-                    input.copyTo(out)
+                    copyUpdateBytes(input, out)
                     session.fsync(out)
                 }
             }
             val callback = Intent(context, UpdateReceiver::class.java).setPackage(context.packageName)
             val pending = PendingIntent.getBroadcast(context, sessionId, callback,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
+            currentCoroutineContext().ensureActive()
             session.commit(pending.intentSender)
             committed = true
         }
@@ -209,33 +261,34 @@ private fun commitUpdate(context: Context, file: File) {
     }
 }
 
-internal fun installPrivateUpdate(context: Context, token: String) {
+internal suspend fun installPrivateUpdate(context: Context, token: String) {
     require(context.packageName == "dev.auvia.personal" && isFineGrained(token))
     val request = Request.Builder().url("$PERSONAL_RELEASES?per_page=10")
         .header("Authorization", "Bearer " + token)
         .header("Accept", "application/vnd.github+json")
         .header("User-Agent", "Auvia/" + BuildConfig.VERSION_NAME + " (private Android)")
         .header("X-GitHub-Api-Version", "2026-03-10").build()
-    val raw = updateClient().newCall(request).execute().use {
+    val raw = updateRequest(request) {
         if (!it.isSuccessful) error("Cannot read private Auvia releases. Check the account's repository access and Contents: read permission.")
         val bytes = it.peekBody(1024 * 1024 + 1L).bytes()
         check(bytes.size <= 1024 * 1024)
         String(bytes, Charsets.UTF_8)
     }
-    val url = privateUpdateAssetUrl(raw) ?: error("No signed personal update has been published yet.")
+    val current = personalVersion(BuildConfig.VERSION_NAME) ?: error("This version cannot check automatic updates; choose a signed APK.")
+    val asset = privateUpdateAsset(raw, current) ?: error("No newer personal release with a verified size and checksum was found. You can choose a signed APK instead.")
     val dest = File.createTempFile("auvia-update-", ".apk", context.cacheDir)
     try {
-        downloadUpdate(url, dest, token)
+        downloadUpdate(asset.url, dest, token, asset)
         commitUpdate(context, dest)
     } finally { dest.delete() }
 }
 
-internal fun installFromGitHub(context: Context) {
+internal suspend fun installFromGitHub(context: Context) {
     val request = Request.Builder().url("https://api.github.com/repos/OmniPy1/Auvia/releases?per_page=5")
         .header("Accept", "application/vnd.github+json")
         .header("User-Agent", "Auvia/" + BuildConfig.VERSION_NAME + " (private Android)")
         .header("X-GitHub-Api-Version", "2026-03-10").build()
-    val raw = updateClient().newCall(request).execute().use {
+    val raw = updateRequest(request) {
         if (it.code == 404) error("No public release list was found. This repository is private, so choose an update file instead.")
         if (!it.isSuccessful) error("The release list could not be read. Choose an update file instead.")
         val bytes = it.peekBody(1024 * 1024 + 1).bytes()
@@ -243,15 +296,15 @@ internal fun installFromGitHub(context: Context) {
         String(bytes, Charsets.UTF_8)
     }
     val url = releaseApkUrl(raw) ?: error("The latest public releases do not include an APK. Choose an update file instead.")
-    val dest = File(context.cacheDir, "update.apk")
+    val dest = File.createTempFile("auvia-update-", ".apk", context.cacheDir)
     try {
         downloadUpdate(url, dest)
         commitUpdate(context, dest)
     } finally { dest.delete() }
 }
 
-internal fun installLocal(context: Context, uri: Uri) {
-    val dest = File(context.cacheDir, "update.apk")
+internal suspend fun installLocal(context: Context, uri: Uri) {
+    val dest = File.createTempFile("auvia-update-", ".apk", context.cacheDir)
     try {
         context.contentResolver.openInputStream(uri).use { input ->
             copyLimited(requireNotNull(input), dest)
@@ -266,6 +319,7 @@ internal fun UpdateActions(vm: AuviaModel) {
     val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf("") }
     var working by remember { mutableStateOf(false) }
+    var job by remember { mutableStateOf<Job?>(null) }
     val personal = context.packageName == "dev.auvia.personal"
     val accounts = vm.github
     LaunchedEffect(personal) { if (personal) accounts.load() }
@@ -284,16 +338,17 @@ internal fun UpdateActions(vm: AuviaModel) {
         if (working || !allowed()) return
         working = true
         message = ""
-        scope.launch {
+        job = scope.launch {
             try {
                 withContext(Dispatchers.IO) { block() }
                 message = "Confirm the Android prompt. This updates the same app and keeps chats."
             } catch (cancelled: CancellationException) {
+                message = "Cancelled before completion. If Android already shows an installer prompt, dismiss it to keep this version."
                 throw cancelled
             } catch (error: Exception) {
                 message = error.message?.takeIf { it.isNotBlank() && it.length < 200 }
                     ?: "The update was not installed. This app was left as it is."
-            } finally { working = false }
+            } finally { working = false; job = null }
         }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -321,6 +376,7 @@ internal fun UpdateActions(vm: AuviaModel) {
             if (networkPolicy.offline) Text("Offline mode blocks private release checks. A local signed APK still works.",
                 style = MaterialTheme.typography.bodySmall)
         }
+        if (working) TextButton(onClick = { job?.cancel() }) { Text("Cancel update request") }
         if (message.isNotBlank()) Text(message, style = MaterialTheme.typography.bodySmall)
     }
 }

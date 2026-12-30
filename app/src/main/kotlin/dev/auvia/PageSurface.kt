@@ -90,7 +90,7 @@ internal fun PageSurface(page: Place, dock: DockPrefs, hover: Shortcut?, enabled
             }
         }.offset {
             val offset = if (ms == 0) 0f else if (drag == 0f) settle else drag
-            IntOffset((if (rtl) -offset else offset).roundToInt(), 0)
+            IntOffset(offset.roundToInt(), 0)
         }.then(face)) {
         val background = if (page == Place.CHAT) colors.surfaceContainerLow else colors.surface
         Box(Modifier.fillMaxSize().padding(horizontal = dock.margin.dp).drawWithContent {

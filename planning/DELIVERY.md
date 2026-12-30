@@ -1,16 +1,20 @@
 # What remains for private daily use
 
-**December 27, 2026** · Private Android candidate · [Current features](../PREVIEW.md) · [Executed checks](VERIFICATION.md) · [All 29 sections](DIRECTIVE-AUDIT.md)
+**Updated December 30, 2026** · Private Android candidate · [Current features](../PREVIEW.md) · [Executed checks](VERIFICATION.md) · [All 29 sections](DIRECTIVE-AUDIT.md)
 
 The order below is **PROPOSED**. The underlying requirements remain approved. This queue groups related user journeys so each can be tested in one focused change. A partial capability never closes its entire row. Keep the [72 original gates](ACCEPTANCE-CRITERIA.md) and the expanded directive together.
 
-## 0.10 daily-use checks
+## Current private release scope
+
+The 0.18–0.20 candidates address project knowledge, marketplace discovery, reviewed connected work and release hardening. Verify the exact source and CI evidence in [VERIFICATION.md](VERIFICATION.md). The user elected a new personal package, `dev.auvia.personal`, with encrypted migration from older installs. Owner signing credentials and physical phone/tablet acceptance remain separate requirements; the ephemeral-signed candidates and the unsigned owner handoff are not durable owner installs. Online routes are direct providers only; the historical OpenRouter references below are superseded. No public marketplace service, hosted backend or account registration was authorized.
+
+## 0.10 daily-use checks (historical, superseded where noted)
 
 See the [product review](PRODUCT-REVIEW.md) for the proposed order of work. Start on an actual phone with a fresh install. Verify permissions, expiry and drafts under each case.
 
 | Check | Required evidence |
 | --- | --- |
-| Key-only online chat | Paste a restricted OpenRouter inference key in Models. Check account discovery, choose a free model, inspect the prompt and approve a single synthetic message. Restart and recheck the stored selection and cost. Remove and revoke the key. |
+| Key-only online chat | Use a restricted direct-provider API key in Models. Check the provider catalog, costs, review the prompt and approve one synthetic message. Restart and recheck the stored selection and cost. Remove and revoke the key. |
 | Speech | Use a regular blank chat, speak and wait for final text. Try a longer pause, interrupted audio, denied microphone, a draft already in progress, an attachment and a temporary chat. Confirm no silent external send. |
 | Weather | Ask for weather without a city. Deny location and enter a city. Then allow approximate access and check an actual nearby forecast, including timestamp. Repeat offline and with a named place. Confirm no extra GPS request or chat content in the lookup. |
 | Browser handoff | Preview a synthetic news query, cancel, then choose to open it in the browser. Confirm the draft remains and no web answer was added by Auvia. |
@@ -57,7 +61,7 @@ Prove a complete conversation on the target phone before investing in new provid
 | --- | --- | --- |
 | 1 · High · Installation and core loop | Temporary signing, API 35 emulator, threaded text and device-specific speech | Establish protected Auvia-only signing and update continuity. Verify fresh install, draft, reply, stop, theme, dictation, speak, edit, export, cold start and an upgrade on OnePlus 15 with Android 17 and OxygenOS. Repeat on a tablet and verify offline failure and recovery. |
 | 2 · Critical · Identity, permissions and data | Single workspace, isolated GitHub token store, manual notes and selective transfers | Register real provider clients. Verify Google, Microsoft, GitHub and AI-provider account binding, expiry and revocation. Partition projects, files, memory, indexes, tasks and results. Test denied scopes, wrong-account attempts, deletion propagation and restore after revocation. Prove consent, independent policy, context filtering and account audit events. |
-| 3 · High · Models, chat and voice | Local GGUF, Nano, OpenRouter and three server protocols, small exact-match benchmark and model-specific offline voices | Validate local runtime and model licenses, resource limits, download integrity and rollback. Exercise provider adapters, capability and budget routing, explicit fallback, multimodal attachments, citations, math and long context. Test offline voice packs, streaming, interruption, profiles, audio focus and Bluetooth. |
+| 3 · High · Models, chat and voice | Local GGUF, Nano, direct providers and separate server protocols, small exact-match benchmark and model-specific offline voices | Validate local runtime and model licenses, resource limits, download integrity and rollback. Exercise provider adapters, capability and budget routing, explicit fallback, multimodal attachments, citations, math and long context. Test offline voice packs, streaming, interruption, profiles, audio focus and Bluetooth. |
 | 4 · Critical · Tools and automation | User-approved local roles, bounded skills, metadata-only GitHub client and local review queue | Isolate each tool and child agent. Verify signed extension updates, publisher trust, MCP and connector admission. Test swarm delegation, limits, action previews, approval expiry, cancellation, evidence, rollback and reconciliation of uncertain effects. Keep browser and computer operations scoped to supported interfaces. |
 | 5 · Critical · Durable work and recovery | Local draft checks and exported text copies | Select hosting region and spending ceiling before provisioning. Test job leases, idempotency, revocation, checkpoints, notifications, emergency stop, interrupted sync, conflicts, device loss, force-stop, reboot and restoration without resurrecting deleted data. |
 | 6 · High · Shared product experience | Folder projects, notes, command center, local text studios, draft workflows, searchable settings, ten presets and named themes | Complete projects, knowledge graph, cross-workspace search, dashboards, collaboration, marketplace lifecycle and each creative, coding, research, document and media workflow. Verify provenance, permissions, accessible controls, playback and state continuity across every handoff. |

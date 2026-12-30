@@ -62,7 +62,7 @@ internal fun ModelGuide(vm: AuviaModel, voice: () -> Unit) {
     Text(if (vm.localOnly) vm.localName else vm.model,style = MaterialTheme.typography.titleMedium)
     when {
         vm.localOnly && vm.state.autoLocalModel -> Text("Chooses a ready on-device model for each request. Manual model preferences are retained.")
-        vm.localOnly && vm.state.weightId.isNotEmpty() -> Text("Offline text chat · CPU · up to 4,096 tokens. Answers use up to 512 tokens, or 256 when memory is tight, and more CPU threads when the phone has room. Chat stays on this device.")
+        vm.localOnly && vm.state.weightId.isNotEmpty() -> Text("Offline text chat · CPU · up to 4,096 tokens. Answers use up to 512 tokens. Available memory, thermal status and battery saver reduce the native token and thread budget when needed. Chat stays on this device.")
         vm.localOnly -> Text("On-device text generation for short questions, summaries and rewrites. Auvia checks readiness and can request the Android download where offered.")
         vm.state.provider.direct -> Text(vm.descriptions[vm.model] ?: "Direct text chat. Model access and charges depend on your provider account.")
         else -> {

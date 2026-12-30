@@ -362,7 +362,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     fun update(snapshot: Workspace) {
         if (!loaded) return
         saveDraft?.cancel()
-        val current = snapshot.chats.map { it.folder }.toSet()
+        val current = snapshot.knowledgeProjectNames()
         state = snapshot.copy(localOnly = snapshot.localOnly || networkPolicy.offline,
             projectBriefs = snapshot.projectBriefs.filterKeys { it in current })
         storage = "Saving locally…"
@@ -373,6 +373,12 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     fun flush() {
         if (saveDraft?.isActive == true) update(state)
     }
+
+    /** Do not report imported copies as durable until the exact queued workspace has saved. */
+    internal suspend fun awaitWorkspaceSaved(expected: Workspace): Boolean = withTimeoutOrNull(15_000L) {
+        while (state == expected && storage == "Saving locally…") delay(50)
+        state == expected && storage.isEmpty()
+    } ?: false
 
     internal fun enforceOfflineMode() {
         if (!networkPolicy.offline) return

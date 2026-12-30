@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 
 class MainActivity : ComponentActivity() {
+    companion object { private val refreshedShortcuts = java.util.concurrent.atomic.AtomicBoolean(false) }
     private val vm: AuviaModel by viewModels()
     private var privacyLocked by mutableStateOf(false)
     private var credentialOpen = false
@@ -98,27 +99,34 @@ class MainActivity : ComponentActivity() {
     var requestedDraft by mutableStateOf("")
         private set
     private fun readPlace(intent: android.content.Intent?) {
-        requestedPlace = intent?.getStringExtra(ShortcutWidget.PLACE)?.let { name ->
-            Place.entries.firstOrNull { it.name == name }
+        val fields = ShortcutLaunch.read(this, intent)
+        requestedPlace = fields?.place?.let { name -> Place.entries.firstOrNull { it.name == name } }
+        requestedAction = fields?.action.orEmpty()
+        requestedChat = fields?.chat.orEmpty()
+        requestedDraft = fields?.draft.orEmpty()
+        runCatching {
+            intent?.removeExtra(ShortcutWidget.PLACE)
+            intent?.removeExtra(ShortcutWidget.ACTION)
+            intent?.removeExtra(ShortcutWidget.CHAT)
+            intent?.removeExtra(BubbleService.DRAFT)
+            intent?.removeExtra(ShortcutLaunch.SIGNATURE)
         }
-        requestedAction = intent?.getStringExtra(ShortcutWidget.ACTION).orEmpty()
-        requestedChat = intent?.getStringExtra(ShortcutWidget.CHAT).orEmpty()
-        requestedDraft = intent?.getStringExtra(BubbleService.DRAFT).orEmpty()
-        intent?.removeExtra(ShortcutWidget.PLACE)
-        intent?.removeExtra(ShortcutWidget.ACTION)
-        intent?.removeExtra(ShortcutWidget.CHAT)
-        intent?.removeExtra(BubbleService.DRAFT)
     }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         readPlace(intent)
+        if (refreshedShortcuts.compareAndSet(false, true)) ShortcutWidget.refreshPrivacy(this)
         privacyLocked = PrivacySettings.locked(this)
         refreshScreenProtection()
         setContent {
-            if (privacyLocked) AuviaTheme(vm.state) { LockedAuvia(privacyError) { authenticate() } }
-            else SetupHost(vm) {
-                WorkspaceScreen(vm, requestedPlace, requestedAction, requestedChat, requestedDraft) { clearWidgetRequest() }
+            val reduced = rememberSystemReducedMotion()
+            CompositionLocalProvider(LocalSystemReducedMotion provides reduced) {
+                if (privacyLocked) AuviaTheme(vm.state) { LockedAuvia(privacyError) { authenticate() } }
+                else SetupHost(vm) {
+                    WorkspaceScreen(vm, requestedPlace, requestedAction, requestedChat, requestedDraft) { clearWidgetRequest() }
+                }
             }
         }
     }
@@ -241,16 +249,17 @@ private fun WorkspaceScreen(vm: AuviaModel, requested: Place?, action: String, c
         Surface(Modifier.fillMaxSize()) {
             BoxWithConstraints(Modifier.safeDrawingPadding().imePadding()) {
                 val showDock = vm.loaded && !(state.dock.fullChat && page == Place.CHAT)
-                val wide = maxWidth >= 680.dp
+                val layout = adaptiveLayout(maxWidth.value, maxHeight.value,
+                    LocalDensity.current.fontScale * state.appearance.typePercent / 100f, page == Place.CHAT)
+                val wide = layout.rail
                 val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-                val compact = maxHeight < 410.dp || maxWidth < 360.dp ||
-                    LocalDensity.current.fontScale * state.appearance.typePercent > 125f
+                val compact = layout.compact
                 Row(Modifier.fillMaxSize()) {
-                    if (wide && showDock) Box(Modifier.align(Alignment.CenterVertically)) {
+                    if (wide && showDock) Box(Modifier.align(Alignment.CenterVertically).testTag("adaptive-side-dock")) {
                         FloatingDock(true, page, state.dock, onHover = { hover = it }) { open(it) }
                     }
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Column(Modifier.weight(1f).widthIn(max = 760.dp).fillMaxWidth()) {
+                        Column(Modifier.weight(1f).widthIn(max = layout.contentWidth.dp).fillMaxWidth()) {
                             WorkspaceHeader(vm, page, compact, back = { open(if (fromStudio) Place.STUDIO else Place.CHAT) },
                                 library = { drawer(it) }, open = { open(it) }, find = {
                                     searching = true

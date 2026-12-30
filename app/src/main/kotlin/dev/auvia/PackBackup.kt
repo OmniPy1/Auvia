@@ -60,7 +60,7 @@ internal data class WorkspacePack(
             current
         } else transfer.addTo(current)
         if (!hasWorkspaceExtras()) return base
-        val folders = base.chats.map { it.folder }.filter { it.isNotBlank() }.toSet()
+        val folders = (base.knowledgeProjectNames() + projectKnowledge.map { it.project }).filter { it.isNotBlank() }.toSet()
         val mergedBriefs = current.projectBriefs + briefs.filterKeys { it !in current.projectBriefs && it in folders }
         val mergedFacts = current.facts + facts.filter { incoming -> current.facts.none { it.id == incoming.id || it.sameScopedFact(incoming) } }
         require(mergedFacts.size <= FACT_CAP)

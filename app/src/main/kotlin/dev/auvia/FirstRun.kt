@@ -121,7 +121,7 @@ internal fun SetupHost(vm: AuviaModel, workspace: @Composable () -> Unit) {
     val progress = remember { Animatable(if (opening && vm.introduced) .55f else 0f) }
     val target = remember { mutableStateOf<BackdropAnchor?>(null) }
     val source = remember { mutableStateOf<BackdropAnchor?>(null) }
-    val ms = vm.state.appearance.transitionMs
+    val ms = effectiveAppearance(vm.state.appearance, LocalSystemReducedMotion.current).transitionMs
     val cycle = setupCycleMs(ms)
     // One clock remains alive across setup, arrival and Home. Reduced motion is static.
     val turn: State<Float> = if (cycle > 0) rememberInfiniteTransition(label = "Auvia backdrop").animateFloat(

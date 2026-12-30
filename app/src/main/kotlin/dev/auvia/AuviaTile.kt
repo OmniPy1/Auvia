@@ -11,6 +11,7 @@ class AuviaTile : TileService() {
         val open = Runnable {
             val intent = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra(ShortcutWidget.ACTION, "ask")
+                .let { ShortcutLaunch.sign(this, it) }
             if (Build.VERSION.SDK_INT >= 34) startActivityAndCollapse(
                 PendingIntent.getActivity(this, 917, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             ) else openLegacy(intent)
