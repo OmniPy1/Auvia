@@ -24,8 +24,8 @@ internal data class ConnectorEntry(
 
 internal fun connectorCatalog() = listOf(
     ConnectorEntry("github", "GitHub", "Development",
-        "Fine-grained token stored in the device keystore. Lists your account and repositories. No writes.",
-        ConnectorKind.ACCOUNT, "read:user, public repository metadata"),
+        "Direct account verification, repository and code reads, issues, pull requests, branches, commits and Actions with exact request review.",
+        ConnectorKind.ACCOUNT, "Repository-scoped fine-grained permissions, selected per operation"),
     ConnectorEntry("google", "Google", "Account",
         "Opens Google’s account popup on this device. Drive, Gmail and Calendar use that sign-in. No server is involved.",
         ConnectorKind.ACCOUNT, "email, profile, drive.readonly, gmail.readonly, calendar.readonly"),

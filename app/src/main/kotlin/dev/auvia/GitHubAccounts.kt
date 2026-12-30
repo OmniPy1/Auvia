@@ -136,6 +136,20 @@ class GitHubAccounts(app: Application, private val scope: CoroutineScope) {
         }
     }
 
+    internal suspend fun executeDev(plan: GitPlan, stillAllowed: () -> Boolean): GitActionResult {
+        require(validGitPlan(plan) && stillAllowed())
+        fun tokenFrom(raw: String?): String {
+            val row = JSONObject(raw ?: "{}").getJSONObject(plan.account.id.toString())
+            check(row.getString("login") == plan.account.login)
+            return row.getString("token").also { require(isFineGrained(it)) }
+        }
+        val token = tokenFrom(vault.read())
+        val client = GitDevClient()
+        client.verify(plan.account, token)
+        check(stillAllowed() && token == tokenFrom(vault.read()))
+        return client.execute(plan, token)
+    }
+
     fun close() = http.dispatcher.cancelAll()
 }
 
@@ -154,7 +168,7 @@ internal fun GitHubControls(vm: AuviaModel) {
         if (open) service.load()
     }) { Text(if (open) "Close accounts" else "Manage connections") }
     if (!open) return
-    Text("Private preview for personal use. Create a short-lived fine-grained token with read-only repository metadata for selected repositories. Add Contents: read for OmniPy1/Auvia only if you want private update checks. Never enter it in chat. Auvia contacts GitHub directly and stores the token encrypted on this device.")
+    Text("Private preview for personal use. Create a short-lived fine-grained token for only the repositories and operations you intend to use. Start read-only, grant write permission only if needed. Never enter it in chat. Auvia contacts GitHub directly and stores the token encrypted on this device.")
     TextButton(onClick = {
         runCatching { openOnline { context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/settings/personal-access-tokens"))) } }
             .onFailure { vm.notice = if (networkPolicy.offline) OFFLINE_NOTICE else "Open GitHub Settings to create or revoke your fine-grained token." }
@@ -181,4 +195,5 @@ internal fun GitHubControls(vm: AuviaModel) {
         target = null
     }) { Text(target?.let { "Reconnect @" + it.login } ?: "Verify and connect") }
     if (target != null) TextButton(onClick = { target = null; token = "" }) { Text("Cancel reconnection") }
+    GitHubDevPanel(vm)
 }

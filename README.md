@@ -8,13 +8,15 @@ Intelligence without boundaries.
 
 Auvia is a native Android project for choosing models, managing personal knowledge, creating across media and supervising delegated tasks. A user should always know which account will act, what data will leave the device and how to stop the work.
 
-**Private Android 0.20.0 candidate · Verification pending**
+**Private Android 0.21.0 candidate · Verification pending**
 
-Last fully verified candidate: 0.17.0 (337 tests). Option B branding uses the transparent terracotta-and-sage Auvia logo on the launcher, startup, setup and empty chat, with a continuously flowing shared-motion backdrop.
+Last independently verified candidate: 0.19.0 (355 tests; run 52812072553). 0.20.0 is under repair verification. Option B branding uses the transparent terracotta-and-sage Auvia logo on the launcher, startup, setup and empty chat, with a continuously flowing shared-motion backdrop.
 
 [Product review and 16 prioritized updates](planning/PRODUCT-REVIEW.md) · [Verification record](planning/VERIFICATION.md)
 
 Tap the magnifier for conversation search. Drag across the icons to preview a destination and lift to switch. Open **Settings → Personal → Navigation & layout** to change the shortcuts, feedback, starting tab or full-screen chat.
+
+For GitHub developer tools, open Studio → System → GitHub → Manage connections. Choose a scoped account and repository, review the exact operation, and approve each request. Read code and logs, prepare a diagnosis draft, and explicitly submit file commits, branches, issues, pull requests or workflow dispatches. Provider permissions and live account checks still apply.
 
 For online chat, tap the model name or icon → **Online models**. Choose a direct provider and securely save your own API key. Optional local or Open WebUI servers are separate. For a live forecast, ask “What's the weather?” and choose a city or approximate location. See [live lookups](MODEL-GUIDE.md#live-lookups).
 

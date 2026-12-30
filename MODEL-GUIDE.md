@@ -1,10 +1,10 @@
-# Models, voices and files · private candidate 0.11.0
+# Models, voices and files · private candidate 0.21.0
 
 Start at **Studio → AI tools → Models**. Use the layers or cloud icon in the composer to switch or reopen model settings. Auvia starts in on-device mode. Each remote send asks for review. Never enter a key in a message, a file for analysis, an issue or a screenshot.
 
 ## Start here for no-account chat
 
-1. Tap the model beside **+** in Chat. Choose **Download or import**. The first screen has no form to fill out.
+1. Tap the model beside **+** in Chat. Choose **Download or import**. Use the model marketplace to search curated and compatible discovered sources and review size, license and RAM needs.
 2. Choose **Regular** for everyday and coding options, or **Uncensored** for the two Dolphin entries. Start small if storage or RAM is tight. Tap **Download**, review the size, source and license, then **Download and use**. Keep the app open. Data charges may apply. The host and its delivery network see the file request and IP address. No conversation or API key is attached.
 3. Already have weights? Choose **Import GGUF** and select a trusted single-file text model on the phone. A cloud-backed file picker can require internet. Auvia does not fetch an online catalog to read a local file. Imports have no independent publisher verification.
 4. Auvia checks the GGUF header, computes SHA-256, compares catalog downloads to a pinned digest and runs a short prompt evaluation. After success choose **Chat offline**. Turn on airplane mode, ask a short question, then relaunch to verify the choice. Use the composer to switch among installed models. An unavailable model never triggers cloud inference.
@@ -12,7 +12,7 @@ Start at **Studio → AI tools → Models**. Use the layers or cloud icon in the
 
 ### Download sources reviewed December 27, 2026
 
-All six use Q4_K_M. Sizes are approximate decimal MB. Links point to the individual file and checksum. The runtime and app are separate from the model licenses. Check publisher terms for your intended use.
+These six original curated examples use Q4_K_M; the marketplace also supports compatible additional catalog results. Sizes are approximate decimal MB. Links point to the individual file and checksum. The runtime and app are separate from the model licenses. Check publisher terms for your intended use.
 
 | Model | Suggested use | MB | Terms |
 | --- | --- | --- | --- |
@@ -35,7 +35,7 @@ The isolated CPU service receives a read-only descriptor and a text prompt. It l
 | --- | --- | --- | --- |
 | Local GGUF | None | Import from storage or download once. No server, subscription or inference fee. | Text, including reviewed excerpts. Speech uses Android or the optional neural pack. |
 | Gemini Nano | None | Tap Gemini Nano in the picker or Check availability in Models. One tap requests the system download when offered. No hosted inference fee. | Text, including reviewed notes and file excerpts. Android decides availability. |
-| OpenRouter | OpenRouter API key, even on free entries | Public catalog can be browsed without a key. A personal key enables account discovery and inference. Choose Free, Paid or All. | Text only through this adapter. Models appear under publisher IDs. A direct subscription with another company does not supply a key for this route. |
+| Direct providers | Your own provider API key | Choose a supported route, verify the account, browse available model IDs or enter a supported ID. Provider pricing and quotas apply. | Reviewed prompts using the selected adapter; capabilities vary. |
 | Open WebUI | API key for your own server | Enter the trusted HTTPS origin and the session key. List server models. The server controls charges, permissions and onward requests. | Text and approved whole files using search over the server’s index. |
 | Ollama | This adapter sends no key | Host a trusted server behind appropriate private network access with HTTPS and install models there. Hosting and forwarded models can cost money. | Streamed text from a compatible installed model. |
 | Remote llama.cpp | This adapter sends no key | Configure a compatible HTTPS server and model outside Auvia. No automatic installation. Access and fees depend on the operator. | Single-choice chat text with streamed completion events. |
@@ -46,25 +46,13 @@ The server fields take an HTTPS origin only, without a path, password or query. 
 
 ## Find a model
 
-1. Tap the model in Chat → **Online models**. Choose **Get an OpenRouter key** to create an inference key with a spending limit. Paste it in the masked field and tap **Connect and load models**. Auvia [checks the key](https://openrouter.ai/docs/api/api-reference/api-keys/get-current-key) before saving it encrypted and loading your account catalog. No custom URL or installed model name is needed. Keys issued by other vendors are incompatible. Never share your key in chat. Removing a saved key does not revoke it at [OpenRouter](https://openrouter.ai/settings/keys).
-2. Choose **Free**, **Paid** or **All**. Search or swipe the publisher filters. Tap a model to return to chat. **Browse without a key** loads only public listings. Use **Refresh my models** after account changes. On restart Auvia refreshes missing prices before showing the outgoing prompt. A listing is not a guarantee of capacity, quota or credit. **Advanced connections** is optional and switching connection types clears the connection fields.
-3. Return to Models and open **Model details and voice** for the description, context capacity and provider parameters when published. **Apply instructions** saves a model-specific style locally. The style is included in future requests to that model, even in temporary chats. Review it before sending. Removing the text clears it. Only settings with actual controls are adjustable. The model’s advertised context can exceed Auvia’s current text limit of 12,000 characters.
-4. A row with zero listed input, output and request charges appears in Free. Other known rates appear in Paid. Remote approval shows rates, the destination and the exact prompt. OpenRouter requests include the displayed prompt and completion rate limits, a request-price ceiling, no provider fallback and up to 2,048 output tokens. These controls do not establish an account spending cap. Set a cap on the provider key. Quotas, other services, data costs and changes to availability can still apply.
-5. Search for **openrouter/free** to find the automatic route if listed. Check rates first. Selection may vary between calls. For consistent behavior choose a particular model instead. Recheck the listing after restarting the app before sending.
-6. **Uncensored matches** searches listing language and names such as Dolphin Llama 3 and Dolphin Mistral. **Regular / unknown** includes unmarked entries. These labels describe metadata. No behavior, anonymity, licensing permission or lack of host moderation is guaranteed. Check the model card and operator rules.
+1. Open the model marketplace from Studio or the composer; choose Offline or Online. Search and filter the curated models and eligible discovered files. Review the exact artifact, license, download size, device memory and digest information. Files must pass GGUF checks and the inference probe before use.
+2. For cloud chat choose a supported direct provider and enter that provider's key in its masked settings field. A ChatGPT or other consumer subscription is not automatically an API account. Refresh available models where supported, or enter a supported model ID. Review the exact sending destination, prompt and cost information. Pricing and quota availability may change; unknown costs are not zero.
+3. Choose a particular model and route or review the router recommendation. No silent provider fallback. Model instructions are local preferences and become part of a future reviewed prompt.
 
-### Public listing check · December 27, 2026
+## GitHub developer tools
 
-The [public catalog](https://openrouter.ai/api/v1/models) returned 496 distinct IDs including aliases. Its 94 batch-only listings lacked a chat endpoint, and nine other entries had dynamic pricing. The remaining 393 text chat candidates included 15 with zero listed text and request rates and 378 with paid rates. Counts can change. This was an independent check of the public listing, with no private keys, model execution or user-account access. The app fetches current metadata instead of packaging this snapshot.
-
-| Example at review | What to try | Access |
-| --- | --- | --- |
-| `google/gemma-4-31b-it:free` | General text instructions and explanations | OpenRouter key · free listing |
-| `liquid/lfm-3-1.7b:free` | Structured text or short extraction tasks | OpenRouter key · free listing |
-| `openrouter/free` | Automatically choose among available free providers and models | OpenRouter key · variable selection |
-| `thedrummer/cydonia-24b-v4.1` | Creative writing, described as uncensored | OpenRouter key · paid listing |
-| `cognitivecomputations/dolphin-mistral-24b-venice-edition` | Instruction following, described as uncensored | OpenRouter key · paid listing |
-| `dolphin-llama3` and `dolphin-mistral` | Alternative self-hosted model families | Ollama server with installed weights · no key sent by this adapter |
+Open Studio → System → GitHub → Manage connections. Create a short-lived fine-grained GitHub token restricted to your selected repositories and needed permissions. Verify the account and choose the exact repository. Read-only operation is the default. To commit a text file replacement, first read the file and review its full contents and exact SHA. Review the complete replacement text, branch and commit message. For issues, PRs and workflow dispatches, review the fields and the destination before sending once. Auvia does not automatically execute AI advice, retry writes or share a token with a model. After any interrupted write, independently inspect the repository or run list before considering a retry.
 
 ## Give a model a voice
 
@@ -98,8 +86,7 @@ The chat waveform opens a foreground voice session. In Voice settings choose **V
 ## Live lookups
 
 - Standalone requests for your current time or date use the device clock and time zone. Asking for the weather can open the lookup even before an offline model is installed.
-- For a sourced answer in chat, load the OpenRouter catalog, choose a **Web tools** model and ask a short explicit search question. Review the actual question. **Approve paid web answer** requests one [OpenRouter web search](https://openrouter.ai/docs/guides/features/server-tools/web-search) using Perplexity. Only the question and search instructions are included. A model may refuse a tool call or omit citations. Failed attempts can still cost money. Auvia requires a completed reply, exactly one reported search and usable HTTPS citations. Tap the source count and inspect the URL before opening it.
-- The free-only filter blocks this paid web action even with a free text model. It applies to listed OpenRouter text and request prices, not third-party charges or another service. Star up to 50 catalog favorites. Only models still in the loaded catalog appear.
+- For sourced context use an supported direct search-capable model or configure the optional Brave Search key in Providers; review the exact outgoing question and the resulting sources. Free-only mode is conservative and is not an account spending cap.
 
 Ask “What's the weather?” with the waveform, or type “Will it rain in Iowa City tomorrow?” and tap send. English weather questions use a separate lookup before model selection. No inference key, model download or AI credits are needed. A location question can open a network confirmation even in on-device mode. Cancel keeps the question. **Ask model instead** follows the ordinary chat path and may lack live data.
 
@@ -125,6 +112,5 @@ Whole-file transfers stream from the document provider with a bounded buffer and
 Reviewed December 27, 2026. Test each actual account and installed version before relying on it.
 
 - [Gemini Nano](https://developers.google.com/ml-kit/genai/prompt/android/get-started), [Android voice quality and latency](https://developer.android.com/reference/android/speech/tts/Voice), [speech data installation](https://developer.android.com/reference/android/speech/tts/TextToSpeech.Engine)
-- [OpenRouter catalog and filters](https://openrouter.ai/docs/api/api-reference/models/get-models), [authentication](https://openrouter.ai/docs/api/reference/authentication), [free routing](https://openrouter.ai/docs/guides/routing/routers/free-models-router), [price limits](https://openrouter.ai/docs/guides/routing/provider-selection), [streaming](https://openrouter.ai/docs/api/reference/streaming)
 - [Open WebUI file indexing](https://docs.openwebui.com/reference/api/files-and-knowledge/), [chat and retrieval](https://docs.openwebui.com/reference/api/completions/)
 - [Ollama model metadata](https://docs.ollama.com/api/tags), [Dolphin Llama 3](https://ollama.com/library/dolphin-llama3), [Dolphin Mistral](https://ollama.com/library/dolphin-mistral), [llama.cpp server](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)

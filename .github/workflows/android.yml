@@ -1,7 +1,7 @@
 name: Android verification
 on:
   push:
-    branches: [main, fix/direct-provider-chat, feature/auvia-0.14, draft/auvia-0.19-marketplace, draft/auvia-0.20-hardening]
+    branches: [main, fix/direct-provider-chat, feature/auvia-0.14, draft/auvia-0.19-marketplace, draft/auvia-0.20-hardening, draft/auvia-0.21-github]
     paths: ['app/**', 'scripts/**', '.github/check-*.sh', 'gradle/**', 'core/**', '*.kts', 'gradle.properties', '.github/workflows/android.yml']
   workflow_dispatch:
     inputs:
@@ -131,8 +131,8 @@ jobs:
           # 0.14.8 baseline plus continuity and routing regressions.
           # Deliberate suite reductions should be reviewed alongside this gate.
           suites = {"core/build/test-results": 15,
-                    "app/build/test-results": 304,
-                    "app/build/outputs/androidTest-results": 47}
+                    "app/build/test-results": 312,
+                    "app/build/outputs/androidTest-results": 48}
           report = {}
           ok = True
           for root, minimum in suites.items():

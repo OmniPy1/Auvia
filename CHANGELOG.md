@@ -1,5 +1,10 @@
 # Change history
 
+## 2026-12-30 · 0.21.0 GitHub developer candidate (verification pending)
+
+- Adds reviewed direct repository reads, text file commits, branch creation, issue changes, PR creation, Actions lists/logs/dispatch. Fine-grained scoped token, no automatic write retries or token sharing with AI. A user can edit a read result before inserting it into a diagnosis draft.
+- 0.20 repair: the initial run 52814528725 assembled and passed lint/JVM but failed two emulator tests. Repair uses a deterministic landscape viewport and tests authenticated intent delivery without launching a duplicate activity. No verification claim until the repair passes.
+
 ## 2026-12-30 · 0.20.0 release-hardening candidate (verification pending)
 
 - **Release hardening:** private release discovery selects the newest published personal version and requires exact GitHub asset byte count and SHA-256 in addition to same-package, same-signer and newer-APK checks. Downloads/copies are cancellable before installer commit, and Android still requires confirmation. A signed local APK remains the fallback. No owner certificate is generated or claimed by the candidate.

@@ -1,10 +1,12 @@
-# Auvia · private Android candidate 0.20.0 (verification pending)
+# Auvia · private Android candidate 0.21.0 (verification pending)
 
 **Development in progress** · [Build evidence](planning/VERIFICATION.md) · [Remaining milestones](planning/DELIVERY.md) · [Full directive](planning/DIRECTIVE-AUDIT.md)
 
 The table describes source behavior. For executed checks and limitations, use the linked evidence. Use synthetic data during evaluation.
 
 ## Current candidate
+
+- **GitHub developer tools:** reviewed direct read/write requests, exact existing file SHA for replacements, and manually reviewed AI-diagnosis drafts. Live provider access still needs an account and appropriate grants.
 
 - **Release hardening:** private release discovery selects the newest published personal version and requires exact GitHub asset byte count and SHA-256 in addition to same-package, same-signer and newer-APK checks. Downloads/copies are cancellable before installer commit, and Android still requires confirmation. A signed local APK remains the fallback. No owner certificate is generated or claimed by the candidate.
 - **Encrypted recovery:** a separate Verify encrypted backup action authenticates and decodes a copy without importing any text. Import reports completion only after the exact encrypted workspace save is confirmed; if it cannot be confirmed, a warning is shown. Project instructions and work history survive a project with no remaining chats, subject to explicit backup selections.
@@ -35,7 +37,7 @@ The table describes source behavior. For executed checks and limitations, use th
 
 ## Install and build
 
-Download **Auvia-candidate** from the [private workflow](https://github.com/OmniPy1/Auvia/actions/workflows/android.yml) for the verified source commit. The archive expires after seven days. Check both files against SHA256SUMS. The app uses the release build type, package `dev.auvia.candidate180`, minimum API 26, target 35. It installs alongside previous candidates; the new ID is separate from the original `dev.auvia`. Look for the version under **Studio → System**. Use different synthetic drafts to identify the two installs.
+Download **Auvia-candidate** from the [private workflow](https://github.com/OmniPy1/Auvia/actions/workflows/android.yml) for the verified source commit. The archive retention is shown on the workflow run. Check both files against SHA256SUMS. The app uses the release build type, package `dev.auvia.candidate210`, minimum API 26, target 35. It installs alongside previous candidates; the new ID is separate from the original `dev.auvia`. Look for the version under **Studio → System**. Use different synthetic drafts to identify the two installs.
 
 **Protect your work.** Keep the previous install. Use **Studio → System → Backups** there and import the encrypted copy here. Verify regular conversations, drafts and notes before removing anything. Encrypted packs can include selected chats, drafts, notes, optional note revision history, memory, project instructions, local text skills and appearance/voice/layout when present; settings restore only onto original defaults. Profile photos, credentials, account grants, downloaded model/voice files and workflows are not included. Use Appearance Studio’s separate file transfer for individual themes. Each CI run generates a disposable candidate key. Another candidate signed with a different key cannot update this install in place. Uninstalling erases local data.
 
@@ -125,7 +127,7 @@ Open **Chat → + → Files → Photos** to choose an image, or **Camera** to ta
 | Agent Studio | Define up to 12 roles. Select one to four for sequential local calls, optionally synthesize. One to five calls, three-minute timeout. | One model. No tools, remote effects or delegated account rights. Results are transient unless saved to notes. |
 | Model benchmark | Review four fixed synthetic prompts and compare exact matches and elapsed time to the last full session run | Requires a ready local model. No general accuracy claim or invented scores. |
 | Labs and Activity | Test and transfer constrained text recipes. Review and undo foreground edits. Queue one local WorkManager check with a receipt bound to the chat, recipe and draft. | No arbitrary code. A job cannot send or apply text. Android may defer work. A force-stop can prevent execution until relaunch. |
-| GitHub | Optional personal fine-grained token. Verify numeric identity, reconnect the same account, list up to 30 recent repository names or remove a connection | Use short-lived metadata-only access to selected repos. Enter only in the in-app GitHub field. Auvia does not inspect all token grants. Tokens use a separate encrypted field and key. Revoke at GitHub separately. No model access or repository writes. |
+| GitHub | Verify a fine-grained token; choose one account and repo; read code and Actions logs; review and execute scoped file commits, branches, issues, PRs and dispatches | Each request has explicit review and provider permission checks. A model never receives the token. Diagnosis excerpts require a separate review before entering chat. No retries of writes; check GitHub after uncertain outcomes. |
 | Encrypted copies | Selected regular chats including drafts and notes. Up to 200 chats, 50 notes and 4 MiB per file. Passphrase required. Authenticated decryption before import. | Restore adds new copies. Optional memory, project instructions, local text skills, appearance and note history are supported; no credentials, account grants or executable code. Archives survive deletion. Protect the file and review old text before importing. No reset or automatic sync. |
 
 ## References
