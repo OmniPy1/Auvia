@@ -192,6 +192,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     internal val profile = LocalProfile(application, viewModelScope)
     internal var foreground by mutableStateOf(false)
     val github = GitHubAccounts(application, viewModelScope)
+    internal val connectorRegistry = ConnectorRegistry(application)
     val benchmark = BenchmarkSession()
     fun startBenchmark() {
         if (!loaded || busy || importing || listing || probing || benchmark.running ||
@@ -611,6 +612,24 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         private set
     var teamBusy by mutableStateOf(false)
         private set
+
+    internal suspend fun selectConnectorTools(goal: String, choices: List<ToolChoice>): List<String> {
+        val prompt = requireNotNull(connectorPlanningPrompt(goal,choices))
+        check(loaded && foreground && localOnly && localStatus == "Ready" && !busy && !temporary &&
+            !importing && !probing && !voice.capturing && attachment == null)
+        val target = deviceRequest("",goal)
+        val id = ++epoch
+        stopVoice()
+        busy = true
+        work = currentCoroutineContext()[Job]
+        try {
+            val answer = withTimeout(90000L) { engines.infer(target.copy(prompt = prompt),true,null) }
+            check(epoch == id && foreground && localOnly && !temporary && deviceRequest("",goal) == target)
+            return requireNotNull(parseConnectorProposal(answer,choices))
+        } finally {
+            if (epoch == id) { busy = false; work = null }
+        }
+    }
 
     fun clearTeam() {
         if (!teamBusy) {

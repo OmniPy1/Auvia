@@ -1,10 +1,12 @@
-# Auvia · private Android candidate 0.21.0 (verification pending)
+# Auvia · private Android candidate 0.22.0 (verification pending)
 
 **Development in progress** · [Build evidence](planning/VERIFICATION.md) · [Remaining milestones](planning/DELIVERY.md) · [Full directive](planning/DIRECTIVE-AUDIT.md)
 
 The table describes source behavior. For executed checks and limitations, use the linked evidence. Use synthetic data during evaluation.
 
 ## Current candidate
+
+- **Connector marketplace:** editable public HTTPS API endpoint configurations, GitLab/Notion/Slack starter templates, separate encrypted scoped credentials, explicit reviewed write permissions, up to five sequential native GitHub/custom API steps, optional local AI tool choice, bounded response excerpts, cancellation, and encrypted receipt history with manual uncertainty reconciliation. Google OAuth registration and live account permissions remain external prerequisites. Remote MCP continues to support separately reviewed calls; it is not yet a workflow step. No server or autonomous actions.
 
 - **GitHub developer tools:** reviewed direct read/write requests, exact existing file SHA for replacements, and manually reviewed AI-diagnosis drafts. Live provider access still needs an account and appropriate grants.
 
@@ -37,7 +39,7 @@ The table describes source behavior. For executed checks and limitations, use th
 
 ## Install and build
 
-Download **Auvia-candidate** from the [private workflow](https://github.com/OmniPy1/Auvia/actions/workflows/android.yml) for the verified source commit. The archive retention is shown on the workflow run. Check both files against SHA256SUMS. The app uses the release build type, package `dev.auvia.candidate210`, minimum API 26, target 35. It installs alongside previous candidates; the new ID is separate from the original `dev.auvia`. Look for the version under **Studio → System**. Use different synthetic drafts to identify the two installs.
+Download **Auvia-candidate** from the [private workflow](https://github.com/OmniPy1/Auvia/actions/workflows/android.yml) for the verified source commit. The archive retention is shown on the workflow run. Check both files against SHA256SUMS. The app uses the release build type, package `dev.auvia.candidate220`, minimum API 26, target 35. It installs alongside previous candidates; the new ID is separate from the original `dev.auvia`. Look for the version under **Studio → System**. Use different synthetic drafts to identify the two installs.
 
 **Protect your work.** Keep the previous install. Use **Studio → System → Backups** there and import the encrypted copy here. Verify regular conversations, drafts and notes before removing anything. Encrypted packs can include selected chats, drafts, notes, optional note revision history, memory, project instructions, local text skills and appearance/voice/layout when present; settings restore only onto original defaults. Profile photos, credentials, account grants, downloaded model/voice files and workflows are not included. Use Appearance Studio’s separate file transfer for individual themes. Each CI run generates a disposable candidate key. Another candidate signed with a different key cannot update this install in place. Uninstalling erases local data.
 

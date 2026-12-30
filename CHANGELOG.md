@@ -1,5 +1,11 @@
 # Change history
 
+## 2026-12-30 · 0.22.0 connector marketplace candidate (verification pending)
+
+- Search and configure custom public HTTPS JSON endpoints, with scoped credentials and explicit non-GET permissions; starter GitLab public projects, Notion identity and Slack identity configurations. No request is sent at installation.
+- Build up to five sequential GitHub/API steps, optionally ask the current ready local model for a restricted tool-ID sequence, fill fields manually, approve each exact action. No automatic previous-result forwarding or write replay.
+- Encrypted metadata-only execution history, cancellation, unresolved-write blocking and manual verified-outcome reconciliation. Generic HTTP acceptance is not proof of a business effect. Native Google reads and manually reviewed MCP remain separate; arbitrary service/OAuth support is not claimed.
+
 ## 2026-12-30 · 0.21.0 GitHub developer candidate (verification pending)
 
 - Adds reviewed direct repository reads, text file commits, branch creation, issue changes, PR creation, Actions lists/logs/dispatch. Fine-grained scoped token, no automatic write retries or token sharing with AI. A user can edit a read result before inserting it into a diagnosis draft.

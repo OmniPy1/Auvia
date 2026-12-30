@@ -8,13 +8,15 @@ Intelligence without boundaries.
 
 Auvia is a native Android project for choosing models, managing personal knowledge, creating across media and supervising delegated tasks. A user should always know which account will act, what data will leave the device and how to stop the work.
 
-**Private Android 0.21.0 candidate · Verification pending**
+**Private Android 0.22.0 candidate · Verification pending**
 
 Last independently verified candidate: 0.19.0 (355 tests; run 52812072553). 0.20.0 is under repair verification. Option B branding uses the transparent terracotta-and-sage Auvia logo on the launcher, startup, setup and empty chat, with a continuously flowing shared-motion backdrop.
 
 [Product review and 16 prioritized updates](planning/PRODUCT-REVIEW.md) · [Verification record](planning/VERIFICATION.md)
 
 Tap the magnifier for conversation search. Drag across the icons to preview a destination and lift to switch. Open **Settings → Personal → Navigation & layout** to change the shortcuts, feedback, starting tab or full-screen chat.
+
+Open Studio → Connectors to search built-in connectors, install endpoint configurations, or build a bounded approved workflow. The on-device model can propose tool choices, not run them. Every action requires exact review; the encrypted history records outcomes and flags interrupted writes for reconciliation. Custom endpoints support HTTPS JSON GET/POST/PUT/PATCH with optional bearer or supported key headers; not arbitrary OAuth, file uploads, or every API protocol. Remote MCP and Google read-only controls remain separate.
 
 For GitHub developer tools, open Studio → System → GitHub → Manage connections. Choose a scoped account and repository, review the exact operation, and approve each request. Read code and logs, prepare a diagnosis draft, and explicitly submit file commits, branches, issues, pull requests or workflow dispatches. Provider permissions and live account checks still apply.
 

@@ -1,4 +1,4 @@
-# Models, voices and files · private candidate 0.21.0
+# Models, voices and files · private candidate 0.22.0
 
 Start at **Studio → AI tools → Models**. Use the layers or cloud icon in the composer to switch or reopen model settings. Auvia starts in on-device mode. Each remote send asks for review. Never enter a key in a message, a file for analysis, an issue or a screenshot.
 
@@ -49,6 +49,12 @@ The server fields take an HTTPS origin only, without a path, password or query. 
 1. Open the model marketplace from Studio or the composer; choose Offline or Online. Search and filter the curated models and eligible discovered files. Review the exact artifact, license, download size, device memory and digest information. Files must pass GGUF checks and the inference probe before use.
 2. For cloud chat choose a supported direct provider and enter that provider's key in its masked settings field. A ChatGPT or other consumer subscription is not automatically an API account. Refresh available models where supported, or enter a supported model ID. Review the exact sending destination, prompt and cost information. Pricing and quota availability may change; unknown costs are not zero.
 3. Choose a particular model and route or review the router recommendation. No silent provider fallback. Model instructions are local preferences and become part of a future reviewed prompt.
+
+## Connector marketplace and workflows
+
+Search the built-in directory and installed custom APIs. Under Install direct API connectors, select a documented starter connector or add a trusted public HTTPS endpoint. Use only a narrowly scoped provider credential; select its supported header method (Bearer, X-API-Key or GitLab PRIVATE-TOKEN). Never include credentials in endpoint query strings, names, request bodies or chat. Installation saves configuration only; the first reviewed action actually contacts the provider. Non-GET operations require a separate local write grant. Revoking writes or disconnecting prevents further use; revoke credentials at the provider too.
+
+Build a connector workflow with up to five native GitHub or configured API actions. With a ready local model, enter a goal and request suggested tools. Auvia validates the returned IDs against the local allowlist and never runs that proposal automatically. Enter the actual fields, review the exact account, repository or HTTPS endpoint, method and body, and execute one action at a time. Inspect response excerpts; no result is automatically transferred to another service. Cancellation may not undo a write. The encrypted execution history retains metadata only and blocks further workflow calls after an uncertain write until you independently verify whether it was applied. This is not arbitrary OAuth, file transfer or universal API compatibility. Existing Google and MCP tools remain independently reviewed.
 
 ## GitHub developer tools
 

@@ -107,6 +107,7 @@ internal fun ConnectorsDirectory(vm: AuviaModel, go: (Place) -> Unit) {
             AuviaChip(category == name, { vm.google.clearRead(); category = name }, name)
         }
     }
+    ConnectorMarketPanel(vm, query, go)
     if (shown.isEmpty()) Text("No matching connectors")
     shown.forEach { entry ->
         Surface(

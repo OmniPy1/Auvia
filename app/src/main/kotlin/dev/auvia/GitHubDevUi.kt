@@ -104,7 +104,9 @@ internal fun GitHubDevPanel(vm: AuviaModel) {
                 reviewed = null; result = null; evidence = null; status = ""; running = true
                 job = scope.launch {
                     try {
-                        val reply = service.executeDev(approved) { ready(approved) }
+                        vm.connectorRegistry.load()
+                        val receipt = vm.connectorRegistry.execute(ConnectorStep(git = approved),service) { ready(approved) }
+                        val reply = GitActionResult(receipt.http,receipt.excerpt,receipt.truncated)
                         result = approved to reply
                         status = if (reply.accepted) "GitHub returned HTTP " + reply.status else
                             "GitHub returned HTTP " + reply.status + ". For a write, check GitHub before retrying."
@@ -112,7 +114,7 @@ internal fun GitHubDevPanel(vm: AuviaModel) {
                         status = "Cancelled locally. If this was a write, check GitHub before retrying."
                         throw e
                     } catch (_: Exception) {
-                        status = if (approved.operation.write) "Outcome uncertain. Check GitHub before retrying. No automatic retry was made."
+                        status = if (approved.operation.write) "Outcome uncertain or history blocked. Check GitHub and Connector execution history before retrying. No automatic retry was made."
                             else "Request could not be completed. Verify account, permissions and connectivity."
                     } finally { running = false; job = null }
                 }
