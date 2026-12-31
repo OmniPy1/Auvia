@@ -35,12 +35,10 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import kotlin.math.sin
 import android.provider.Settings
 import android.net.Uri
@@ -681,11 +679,12 @@ private fun SpeakerDeck(names: List<String>, selected: Int, sample: VoicePrefs, 
                         preview: (Int) -> Unit, select: (Int) -> Unit) {
     val pager = rememberPagerState(initialPage = selected.coerceAtLeast(0)) { names.size }
     val scope = rememberCoroutineScope()
-    val reduced = LocalStyle.current.reduceMotion
+    val motionMs = LocalStyle.current.transitionMs
+    val reduced = motionMs == 0
     val colors = MaterialTheme.colorScheme
     LaunchedEffect(selected) {
         if (selected < 0 || selected == pager.currentPage) return@LaunchedEffect
-        if (reduced) pager.scrollToPage(selected) else pager.animateScrollToPage(selected)
+        if (reduced) pager.scrollToPage(selected) else pager.animateScrollToPage(selected, animationSpec = tween(motionDuration(motionMs, MotionKind.VOICE), easing = motionSettle))
     }
     val dragging by pager.interactionSource.collectIsDraggedAsState()
     var dragOrigin by remember { mutableIntStateOf(-1) }
@@ -711,23 +710,23 @@ private fun SpeakerDeck(names: List<String>, selected: Int, sample: VoicePrefs, 
                 selected == page -> 1f
                 active -> .55f
                 else -> .16f
-            }, if (reduced) snap() else spring(dampingRatio = .82f, stiffness = Spring.StiffnessMediumLow),
+            }, if (reduced) snap() else tween(motionMs, easing = motionSubtle),
                 label = "Voice ring")
             Surface(Modifier.size(edge).graphicsLayer {
                 val delta = pager.currentPage - page + pager.currentPageOffsetFraction
                 val distance = delta.absoluteValue.coerceAtMost(1f)
                 if (!reduced) {
-                    val scale = 1f - distance * .18f
+                    val scale = 1f - distance * .06f
                     scaleX = scale
                     scaleY = scale
-                    translationY = distance * 14.dp.toPx()
+                    translationY = distance * 3.dp.toPx()
                 }
                 alpha = 1f - .22f * distance
             }.softTap(onClickLabel = if (active) "Preview voice" else "Center and preview voice") {
                 if (active) preview(page)
                 else scope.launch {
                     if (voice.previewing) voice.stop()
-                    if (reduced) pager.scrollToPage(page) else pager.animateScrollToPage(page)
+                    if (reduced) pager.scrollToPage(page) else pager.animateScrollToPage(page, animationSpec = tween(motionDuration(motionMs, MotionKind.VOICE), easing = motionSettle))
                     if (pager.settledPage == page) preview(page)
                 }
             }, shape = RoundedCornerShape(20), color = colors.surfaceContainer,
@@ -772,7 +771,7 @@ private fun SpeakerDeck(names: List<String>, selected: Int, sample: VoicePrefs, 
         repeat(count) {
             val here = it + first == page
             val grow by animateFloatAsState(if (here) 1f else 0f,
-                if (reduced) snap() else spring(dampingRatio = .8f, stiffness = Spring.StiffnessMedium),
+                if (reduced) snap() else tween((motionMs * 3 / 4).coerceAtLeast(1), easing = motionImmediate),
                 label = "Voice page")
             Box(Modifier.size(width = (6 + 10 * grow).dp, height = 6.dp)
                 .background(colors.onSurface.copy(alpha = .24f + .76f * grow), CircleShape))
@@ -781,8 +780,10 @@ private fun SpeakerDeck(names: List<String>, selected: Int, sample: VoicePrefs, 
     val detail = names[page].substringAfter(" · ")
     AnimatedContent(detail, Modifier.fillMaxWidth(), transitionSpec = {
         if (reduced) fadeIn(snap()) togetherWith fadeOut(snap())
-        else (fadeIn(tween(180)) + slideInVertically { it / 5 }) togetherWith
-            (fadeOut(tween(120)) + slideOutVertically { -it / 5 })
+        else (fadeIn(tween(motionMs, easing = motionSubtle)) +
+            slideInVertically(tween(motionMs, easing = motionSubtle)) { it / 5 }) togetherWith
+            (fadeOut(tween((motionMs * 2 / 3).coerceAtLeast(1), easing = motionImmediate)) +
+                slideOutVertically(tween((motionMs * 2 / 3).coerceAtLeast(1), easing = motionImmediate)) { -it / 5 })
     }, label = "Voice detail") { line ->
         Text(line, Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
             color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)

@@ -742,7 +742,7 @@ private fun Notes(vm: AuviaModel, list: LazyListState, openChat: () -> Unit) {
             SearchPill(search, { search = it.take(160) }, "Search notes")
         }
         itemsIndexed(notes) { i, note ->
-            if (note.contains(search, ignoreCase = true)) Box(Modifier.enterPage("note-$i")) { AuviaPanel {
+            if (note.contains(search, ignoreCase = true)) Box(Modifier.fillMaxWidth()) { AuviaPanel {
                 SelectionContainer { Text(note) }
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
                     TextButton(enabled = !vm.busy && vm.draft.length + note.length < 12000, onClick = {
@@ -780,10 +780,10 @@ private fun Notes(vm: AuviaModel, list: LazyListState, openChat: () -> Unit) {
 private fun ActivityLog(vm: AuviaModel, list: LazyListState, openChat: () -> Unit) {
     LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(vm.state.dock.gap.dp),
         contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { Box(Modifier.enterPage("forecast")) { ForecastCard(openChat) } }
-        item { Box(Modifier.enterPage("skills")) { AuviaPanel { BackgroundSkills(vm) } } }
+        item { Box(Modifier.fillMaxWidth()) { ForecastCard(openChat) } }
+        item { Box(Modifier.fillMaxWidth()) { AuviaPanel { BackgroundSkills(vm) } } }
         item {
-            Box(Modifier.enterPage("events")) {
+            Box(Modifier.fillMaxWidth()) {
             AuviaPanel {
                 Text(if (vm.benchmark.running) vm.benchmark.status else if (vm.teamBusy) "On-device team" else if (vm.busy) "Generating an answer" else "No active request")
                 TeamResults(vm)

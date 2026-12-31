@@ -154,7 +154,7 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
     }
     val onlineDestination = onlineTool || (!vm.localOnly && (route == null || route.path == TurnPath.MODEL))
     val reviewFirst = onlineDestination || route?.path in setOf(TurnPath.PHONE, TurnPath.REMINDER, TurnPath.MEMORY)
-    Surface(Modifier.fillMaxWidth().animateContentSize(tween(ms)),
+    Surface(Modifier.fillMaxWidth().animateContentSize(tween(if (ms == 0) 0 else (ms * 3 / 4).coerceAtLeast(1), easing = motionSettle)),
         color = colors.surfaceContainer,
         shape = if (dock.fieldRadius < 0) RoundedCornerShape(if (expandedLayout) 28.dp else 32.dp) else fieldShape(),
         border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = if (typing) .62f else .22f))) {
@@ -165,7 +165,7 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
                     Box(Modifier.size(40.dp).background(colors.onSurface.copy(alpha = .075f), CircleShape),
                         contentAlignment = Alignment.Center) {
                         val rotation = androidx.compose.animation.core.animateFloatAsState(
-                            if (menu) 45f else 0f, tween(ms), label = "Add menu")
+                            if (menu) 45f else 0f, tween(ms, easing = motionImmediate), label = "Add menu")
                         Icon(Icons.Rounded.Add, "Add or use a tool",
                             Modifier.graphicsLayer { rotationZ = rotation.value },
                             tint = colors.onSurface.copy(alpha = if (canEdit) .9f else .4f))
@@ -419,7 +419,7 @@ internal fun ConversationLibrary(vm: AuviaModel, close: () -> Unit, go: (Place) 
             slide = end
             finished()
         } else motion = scope.launch {
-            animate(slide, end, animationSpec = tween(if (end == 0f) ms else ms * 3 / 2)) { value, _ ->
+            animate(slide, end, animationSpec = tween(if (end == 0f) ms else ms * 3 / 2, easing = motionSettle)) { value, _ ->
                 slide = value
             }
             finished()

@@ -118,7 +118,7 @@ internal fun StudioHome(vm: AuviaModel, list: LazyListState, go: (Place) -> Unit
 @Composable
 internal fun PreferenceRow(title: String, subtitle: String, mark: Mark, modifier: Modifier = Modifier, open: () -> Unit) {
     val style = LocalStyle.current
-    Row(modifier.fillMaxWidth().enterPage(title).softTap(role = Role.Button, onClick = open)
+    Row(modifier.fillMaxWidth().softTap(role = Role.Button, onClick = open)
         .heightIn(min = 60.dp).padding(horizontal = style.padding.dp, vertical = (LocalDock.current.gap * .78f).dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Icon(mark.vector, null, Modifier.size(21.dp), tint = MaterialTheme.colorScheme.onSurface)
