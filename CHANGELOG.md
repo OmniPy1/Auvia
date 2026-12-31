@@ -1,6 +1,6 @@
 # Change history
 
-## 2026-12-30 · 0.24.0 Android assistant candidate (verification pending)
+## 2026-12-30 · 0.24.0 Android assistant candidate (398 tests passed)
 
 - Register Android's Share target for one plain-text item or supported content-URI image. Review and edit text before adding it to the exact active draft or open the existing screenshot/image review; no automatic inference, upload, tool execution, external link access or persistent URI grant. Reject unsupported/multiple inputs and changed drafts. This is the first cross-app assistant integration, not live MediaProjection or background screen monitoring.
 - Bind remote MCP request review to the exact server URL, protocol, session, method, request ID, body and selected tool descriptor, with a two-minute local expiry and checks before dispatch. Reject missing reviewable input schemas; no token exposure or auto retry. Server-side schema and real service authorization remain required. Sequential MCP workflow execution remains open.

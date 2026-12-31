@@ -2,7 +2,7 @@
 
 ## Current verified sequence · December 30, 2026
 
-All runs listed below completed successfully with zero failures or skips in their recorded suites. This sequence includes every requested version from 0.14.7 through 0.23.0. Each independently verified candidate passed its applicable required release checks; no older failure has been relabeled a success.
+All runs listed below completed successfully with zero failures or skips in their recorded suites. This sequence includes every requested version from 0.14.7 through 0.24.0. Each independently verified candidate passed its applicable required release checks; no older failure has been relabeled a success.
 
 | Version | Exact successful workflow run | Core JVM | App JVM | Installed Android | Total |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -18,6 +18,7 @@ All runs listed below completed successfully with zero failures or skips in thei
 | 0.22.0 | [52862751534](https://github.com/OmniPy1/Auvia/actions/runs/52862751534) | 15 | 319 | 50 | **384** |
 
 | 0.23.0 | [52874700748](https://github.com/OmniPy1/Auvia/actions/runs/52874700748) | 15 | 326 | 51 | **392** |
+| 0.24.0 | [52882522931](https://github.com/OmniPy1/Auvia/actions/runs/52882522931) | 15 | 329 | 54 | **398** |
 
 ### Latest release evidence
 
@@ -29,6 +30,9 @@ All runs listed below completed successfully with zero failures or skips in thei
 | 0.21.0 | `1cf1033fc48bacceacea73057338ea9f94b52a4a` | [18286664559](https://github.com/OmniPy1/Auvia/actions/runs/52860082399/artifacts/18286664559) | `ef169258b00715eca17080ba7092948928ebb1f883c34cfbcf84c218220f3ea0` | [18287047519](https://github.com/OmniPy1/Auvia/actions/runs/52860082399/artifacts/18287047519) |
 | 0.22.0 | `5667ab60e0ef8091423e0f98126f73b7e6c57240` | [18288173724](https://github.com/OmniPy1/Auvia/actions/runs/52862751534/artifacts/18288173724) | `2f6eea8273da72462c7b8855b8d4afdb4285ac0d0b639f3f3227b63c5b47a521` | [18288544510](https://github.com/OmniPy1/Auvia/actions/runs/52862751534/artifacts/18288544510) |
 | 0.23.0 | `3d3df6572f01b6484a4304396e34167a16a8f4ef` | [18295287090](https://github.com/OmniPy1/Auvia/actions/runs/52874700748/artifacts/18295287090) | `31877235e1fd24a9e84d16a5d98c0312357730cabd4b5570b1108a0e2ebaf713` | [18293544762](https://github.com/OmniPy1/Auvia/actions/runs/52874700748/artifacts/18293544762) |
+| 0.24.0 | `a1ec6992470a3bddd258b8e7b849867af233cf4a` | [18297960170](https://github.com/OmniPy1/Auvia/actions/runs/52882522931/artifacts/18297960170) | `f36c3462d0fbc481cbcfb2edf4ca87570fedddd4eeccd9164dbdb77cfd72a791` | [18297445440](https://github.com/OmniPy1/Auvia/actions/runs/52882522931/artifacts/18297445440) |
+
+0.24.0 passed all mandatory release checks, including 398 executed tests, lint, signature/package, installed Android suite, visual capture and unsigned personal assembly. The new Share review tests and MCP request binding cases passed. This does not establish live screen capture, full remote MCP workflow execution, physical-device or live external account acceptance. The exact verified source was fast-forward promoted.
 
 0.23.0 passed full release lint, assembly, Android instrumentation, moving-pixel visual flow, signature/package and unsigned personal assembly. The final run includes the workspace-save repair and the four-widget drawable regression; the two preceding 0.23 builds also passed (52869579353 and 52874180965). The older duplicate 0.22 run 52868886899 failed a workspace cleanup wait; the exact cause of that timeout is not established. The strengthened persistence test and shared widget artwork test passed. The exact 0.23 source was fast-forward promoted. Physical-device launcher refresh, stable signer and combined cross-provider catalog access remain open.
 
