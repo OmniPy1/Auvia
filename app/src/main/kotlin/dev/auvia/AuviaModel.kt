@@ -614,6 +614,16 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
 
     internal val supportsThinkingEffort get() = !localOnly && nativeReasoning(state.provider, model.trim())
 
+    internal fun chooseSavedProvider(route: Route) {
+        if (!loaded || networkPolicy.offline || state.freeOnly || busy || listing || keyBusy ||
+            importing || pictureBusy || voice.capturing || deviceModels.installing ||
+            !route.direct || state.directModels[route.name].isNullOrBlank() || state.provider == route) return
+        clearContinuity()
+        dismiss()
+        if (localOnly) update(state.copy(localOnly = false))
+        switchProtocol(route)
+    }
+
     internal fun setReasoning(level: ReasoningLevel) {
         if (!loaded || busy || listing || keyBusy || importing || pictureBusy || voice.capturing ||
             level == state.reasoning) return

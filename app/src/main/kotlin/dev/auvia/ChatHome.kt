@@ -102,9 +102,21 @@ internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modi
                     if (filtered.size > 60) Text("Search to narrow the model list.", style = MaterialTheme.typography.bodySmall)
                     if (filtered.isEmpty()) Text("No matching models.", style = MaterialTheme.typography.bodySmall)
                 }
+                val saved = Route.entries.filter { it != vm.state.provider && it.direct &&
+                    !vm.state.directModels[it.name].isNullOrBlank() }
+                if (saved.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    Text("Saved providers", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    saved.forEach { route ->
+                        ModelChoice(vm.state.directModels.getValue(route.name), route.label + " · Saved model",
+                            false, ready && !networkPolicy.offline && !vm.state.freeOnly) {
+                            vm.chooseSavedProvider(route)
+                        }
+                    }
+                }
                 TextButton(enabled = ready, onClick = { open = false; configure() }) { Text("Model settings") }
             }
-            Button(onClick = { open = false }, modifier = Modifier.fillMaxWidth()) { Text("Done") }
+            SheetDoneButton({ open = false })
         }
     }
 }

@@ -159,6 +159,12 @@ internal fun AuviaSheet(onDismissRequest: () -> Unit, allowClose: Boolean = true
 }
 
 @Composable
+internal fun SheetDoneButton(close: () -> Unit) {
+    val hide = LocalCloseSheet.current
+    Button(onClick = { if (hide == null) close() else hide(close) }, modifier = Modifier.fillMaxWidth()) { Text("Done") }
+}
+
+@Composable
 internal fun SheetHeader(close: () -> Unit, description: String = "Close", enabled: Boolean = true, animateClose: Boolean = true,
                          title: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
