@@ -8,9 +8,9 @@ Intelligence without boundaries.
 
 Auvia is a native Android project for choosing models, managing personal knowledge, creating across media and supervising delegated tasks. A user should always know which account will act, what data will leave the device and how to stop the work.
 
-**Private Android 0.22.0 · Verified candidate**
+**Private Android 0.23.0 · Verified candidate**
 
-Last independently verified candidate: 0.22.0 (384 tests; [run 52862751534](https://github.com/OmniPy1/Auvia/actions/runs/52862751534)). All requested versions 0.14.7–0.22.0 passed in order. [Candidate archive](https://github.com/OmniPy1/Auvia/actions/runs/52862751534/artifacts/18288173724). Option B branding uses the transparent terracotta-and-sage Auvia logo on the launcher, startup, setup and empty chat, with a continuously flowing shared-motion backdrop.
+Last independently verified candidate: 0.23.0 (392 tests; [run 52874700748](https://github.com/OmniPy1/Auvia/actions/runs/52874700748)). All requested versions 0.14.7–0.23.0 passed in order. [Candidate archive](https://github.com/OmniPy1/Auvia/actions/runs/52874700748/artifacts/18295287090). Option B branding uses the transparent terracotta-and-sage Auvia logo on the launcher, startup, setup, empty chat and all widget sizes, with a continuously flowing shared-motion backdrop on setup and Home.
 
 [Two-stage development workflow](planning/DEVELOPMENT-WORKFLOW.md) · [Product review and 16 prioritized updates](planning/PRODUCT-REVIEW.md) · [Verification record](planning/VERIFICATION.md)
 
