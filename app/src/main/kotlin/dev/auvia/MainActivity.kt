@@ -165,6 +165,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun onPause() {
         motionMeter.stop()
+        if (LiveCall.cameraMode && LiveCall.ticket != null) LiveCall.end()
         vm.foreground = false
         if (vm.teamBusy) vm.stop()
         super.onPause()
@@ -177,6 +178,8 @@ class MainActivity : ComponentActivity() {
     }
     override fun onStop() {
         if (PrivacySettings.locked(this) && !credentialOpen) {
+            LiveCall.end()
+            vm.livePanel = false
             privacyLocked = true
             vm.androidShare = null
             vm.foreground = false
@@ -191,6 +194,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun WorkspaceScreen(vm: AuviaModel, requested: Place?, action: String, chatId: String, bubbleDraft: String, clearRequest: () -> Unit) {
     val state = vm.state
+    if (Build.VERSION.SDK_INT >= 34 && vm.livePanel) LivePanel(vm)
+    vm.liveCommand?.let { action -> PhoneActions(vm, action) { vm.liveCommand = null } }
     var page by rememberSaveable { mutableStateOf(state.dock.start) }
     var initialized by rememberSaveable { mutableStateOf(false) }
     var library by rememberSaveable { mutableStateOf(false) }

@@ -1,0 +1,305 @@
+package dev.auvia
+
+import android.app.*
+import android.content.*
+import android.content.pm.ServiceInfo
+import android.graphics.*
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.*
+import android.view.WindowManager
+import androidx.compose.runtime.*
+import kotlinx.coroutines.*
+import okhttp3.OkHttpClient
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okio.ByteString
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.TimeUnit
+
+internal object LiveCall {
+    var ticket by mutableStateOf<String?>(null)
+    var status by mutableStateOf("")
+    var caption by mutableStateOf("")
+    var spoken by mutableStateOf("")
+    var muted by mutableStateOf(false)
+    var paused by mutableStateOf(false)
+    @Volatile var cameraSink: ((ByteArray) -> Unit)? = null
+    var cameraMode by mutableStateOf(false)
+    var control: ((String) -> Unit)? = null
+    fun end() {
+        cameraSink = null
+        control?.invoke("end")
+        ticket = null
+        caption = ""
+        spoken = ""
+    }
+}
+
+@android.annotation.TargetApi(34)
+class ScreenReviewService : Service() {
+    private val main = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val frames = HandlerThread("Auvia screen frames")
+    private val pointer by lazy { LivePointer(this) }
+    private var projection: MediaProjection? = null
+    private var display: VirtualDisplay? = null
+    private var reader: ImageReader? = null
+    @Volatile private var audio: LiveDuplex? = null
+    private var ticket: String? = null
+    @Volatile private var socket: WebSocket? = null
+    @Volatile private var ended = false
+    @Volatile private var ready = false
+    @Volatile private var pause = false
+    @Volatile private var generation = 0
+    private var started = false
+    private var cameraMode = false
+    private var receiverAdded = false
+    private val lock = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = finish("Screen locked. Session ended.")
+    }
+    private val callback = object : MediaProjection.Callback() {
+        override fun onStop() = finish("Sharing stopped.")
+        override fun onCapturedContentResize(width: Int, height: Int) {
+            if (!ended && display != null && width > 0 && height > 0)
+                runCatching { attach(width, height) }.onFailure { finish("Screen size changed. Start a new session.") }
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent == null || ended) { stopSelf(); return START_NOT_STICKY }
+        if (started) {
+            if (intent.getStringExtra("ticket") == ticket && intent.action != "start") action(intent.action.orEmpty())
+            return START_NOT_STICKY
+        }
+        ticket = intent.getStringExtra("ticket")
+        if (intent.action != "start" || ticket == null || ticket != LiveCall.ticket) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        started = true
+        try {
+            val notifications = requireNotNull(getSystemService(NotificationManager::class.java))
+            notifications.createNotificationChannel(NotificationChannel("auvia_live", "Auvia Live", NotificationManager.IMPORTANCE_LOW))
+            check(notifications.areNotificationsEnabled() && requireNotNull(notifications.getNotificationChannel("auvia_live")).importance > 0)
+            LiveCall.muted = false
+            LiveCall.paused = false
+            cameraMode = intent.getBooleanExtra("camera", false)
+            LiveCall.control = ::action
+            notifyCall()
+            check(allowed())
+            registerReceiver(lock, IntentFilter(Intent.ACTION_SCREEN_OFF), Context.RECEIVER_NOT_EXPORTED)
+            receiverAdded = true
+            if (cameraMode) {
+                LiveCall.cameraSink = { jpeg -> if (ready && !pause) send(true, jpeg) }
+            } else {
+            val grant = requireNotNull(intent.getParcelableExtra("grant", Intent::class.java))
+            val manager = requireNotNull(getSystemService(MediaProjectionManager::class.java))
+            projection = requireNotNull(manager.getMediaProjection(Activity.RESULT_OK, grant))
+            projection?.registerCallback(callback, main)
+            frames.start()
+            val bounds = requireNotNull(getSystemService(WindowManager::class.java)).maximumWindowMetrics.bounds
+            attach(bounds.width(), bounds.height())
+            if (intent.getBooleanExtra("pointer", false)) pointer.show()
+            }
+            LiveCall.status = "Connecting to Gemini Live…"
+            main.postDelayed({ if (!ready) finish("Gemini Live did not connect.") }, 20000)
+            main.postDelayed({ finish("Three-minute session limit reached.") }, 180000)
+            scope.launch {
+                try {
+                    val key = requireNotNull(ProviderKeys(applicationContext).read(Route.GEMINI, Route.GEMINI.fixedOrigin))
+                    if (!ended && allowed()) connect(key) else finish("Connection unavailable.")
+                } catch (_: Exception) { finish("Check your Gemini key and connection.") }
+            }
+        } catch (_: Exception) { finish("Unable to share. Check microphone, notification and screen access.") }
+        return START_NOT_STICKY
+    }
+
+    private fun allowed() = !ended && !networkPolicy.offline &&
+        getSystemService(KeyguardManager::class.java)?.isDeviceLocked == false &&
+        getSystemService(PowerManager::class.java)?.isInteractive == true
+
+    private fun notifyCall() {
+        fun command(name: String) = PendingIntent.getService(this, name.hashCode(),
+            Intent(this, ScreenReviewService::class.java).setAction(name).putExtra("ticket", ticket),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val source = if (cameraMode) "Camera" else "Screen"
+        val notification = Notification.Builder(this, "auvia_live")
+            .setSmallIcon(android.R.drawable.ic_menu_view).setOngoing(true).setOnlyAlertOnce(true)
+            .setContentTitle("Auvia Live · Google Gemini")
+            .setContentText((if (pause) "$source paused" else "$source shared") +
+                (if (LiveCall.muted) " · Mic muted" else " · Mic on"))
+            .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE))
+            .addAction(android.R.drawable.ic_btn_speak_now, if (LiveCall.muted) "Unmute" else "Mute", command("mute"))
+            .addAction(android.R.drawable.ic_media_pause, if (pause) "Resume" else "Pause", command("pause"))
+            .addAction(android.R.drawable.ic_delete, "End", command("end"))
+            .setDeleteIntent(command("end")).build()
+        startForeground(8042, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
+            (if (cameraMode) 0 else ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION))
+    }
+
+    private fun action(name: String) {
+        when (name) {
+            "mute" -> { LiveCall.muted = !LiveCall.muted; audio?.muted = LiveCall.muted }
+            "pause" -> {
+                pause = !pause
+                generation++
+                LiveCall.paused = pause
+            }
+            else -> { finish("Session ended."); return }
+        }
+        runCatching { notifyCall() }.onFailure { finish("Sharing controls unavailable.") }
+    }
+
+    private fun attach(width: Int, height: Int) {
+        val (w,h) = projectionSize(width,height)
+        if (reader?.width == w && reader?.height == h) return
+        generation++
+        val next = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3)
+        val old = reader
+        reader = next
+        var after = 0L
+        next.setOnImageAvailableListener({ source ->
+            try {
+                source.acquireLatestImage()?.use { image ->
+                    val now = SystemClock.elapsedRealtime()
+                    if (now < after || !ready || pause || !allowed()) return@use
+                    val token = generation
+                    after = now + 1050
+                    val plane = image.planes.first()
+                    check(plane.pixelStride == 4)
+                    val pixels = packedRgba(plane.buffer, w, h, plane.rowStride)
+                    val frame = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                    try {
+                        frame.copyPixelsFromBuffer(pixels)
+                        val canvas = Canvas(frame)
+                        val ink = Paint(Paint.ANTI_ALIAS_FLAG)
+                        pointer.point?.let { (x,y) ->
+                            ink.color = Color.rgb(255, 171, 123)
+                            ink.strokeWidth = 5f
+                            ink.style = Paint.Style.STROKE
+                            canvas.drawCircle(x*w, y*h, minOf(w,h)*.04f, ink)
+                        }
+                        ink.style = Paint.Style.FILL
+                        ink.color = Color.BLACK
+                        canvas.drawRect(0f, 0f, w.toFloat(), h*.12f, ink)
+                        canvas.drawRect(0f, h*.94f, w.toFloat(), h.toFloat(), ink)
+                        val bytes = ByteArrayOutputStream()
+                        check(frame.compress(Bitmap.CompressFormat.JPEG, 70, bytes))
+                        if (token == generation && !pause && currentFrame(SystemClock.elapsedRealtime(), now))
+                            send(true, bytes.toByteArray(), token)
+                    } finally { frame.recycle() }
+                }
+            } catch (_: Exception) { main.post { if (reader === source) finish("Screen capture stopped.") } }
+        }, Handler(frames.looper))
+        val dpi = resources.displayMetrics.densityDpi
+        val existing = display
+        if (existing == null) display = requireNotNull(projection?.createVirtualDisplay("Auvia Live", w, h, dpi,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, next.surface, null, main))
+        else { existing.resize(w,h,dpi); existing.surface = next.surface }
+        old?.close()
+    }
+
+    private fun send(video: Boolean, bytes: ByteArray, token: Int = generation) {
+        if (!allowed()) { main.post { finish("Screen locked or offline.") }; return }
+        val ws = socket ?: return
+        if (!ready || (video && (pause || token != generation)) || (!video && audio?.muted != false)) return
+        val packet = LiveWire.packet(video, bytes)
+        if (ended || (video && (pause || token != generation)) || (!video && audio?.muted != false)) return
+        if (ws.queueSize() > 512000 || !ws.send(packet))
+            main.post { finish("Connection too slow. Session stopped.") }
+    }
+
+    private fun connect(key: String) {
+        val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+            .retryOnConnectionFailure(false).pingInterval(15, TimeUnit.SECONDS).build()
+        val request = okhttp3.Request.Builder()
+            .url("wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent")
+            .header("x-goog-api-key", key).build()
+        socket = client.newWebSocket(request, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                if (allowed()) webSocket.send(LiveWire.setup()) else webSocket.cancel()
+            }
+            override fun onMessage(webSocket: WebSocket, bytes: ByteString) = onMessage(webSocket, bytes.utf8())
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                if (ended) return
+                try {
+                    val data = JSONObject(text)
+                    if (data.has("error") || data.has("goAway")) { main.post { finish("Gemini ended the session.") }; return }
+                    if (data.has("setupComplete")) main.post {
+                        if (ended || ready) return@post
+                        try {
+                            val duplex = LiveDuplex(applicationContext) { main.post { finish("Audio stopped.") } }
+                            audio = duplex
+                            duplex.muted = LiveCall.muted
+                            duplex.start { send(false, it) }
+                            ready = true
+                            LiveCall.status = "Live with Gemini"
+                        } catch (_: Exception) { finish("Microphone or playback unavailable.") }
+                    }
+                    val content = data.optJSONObject("serverContent") ?: return
+                    val interrupted = content.optBoolean("interrupted")
+                    val chunks = if (interrupted) emptyList() else LiveWire.audio(content)
+                    val said = content.optJSONObject("inputTranscription")?.optString("text").orEmpty()
+                    val heard = content.optJSONObject("outputTranscription")?.optString("text").orEmpty()
+                    main.post {
+                        if (ended) return@post
+                        if (interrupted) runCatching { audio?.interrupt() }
+                        for (chunk in chunks) audio?.enqueue(chunk)
+                        if (said.isNotEmpty()) {
+                            if (newTurn) { LiveCall.spoken = ""; LiveCall.caption = ""; newTurn = false }
+                            LiveCall.spoken = (LiveCall.spoken + said).takeLast(1500)
+                        }
+                        if (heard.isNotEmpty()) LiveCall.caption = (LiveCall.caption + heard).takeLast(1500)
+                        if (content.optBoolean("turnComplete") || interrupted) newTurn = true
+                    }
+                } catch (_: Exception) { main.post { finish("Unexpected Gemini response.") } }
+            }
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                main.post { finish("Live connection failed. Check Gemini access, quota and network.") }
+            }
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                main.post { finish("Gemini disconnected.") }
+            }
+        })
+    }
+
+    private var newTurn = true
+    private fun finish(message: String) {
+        if (ended) return
+        ended = true
+        ready = false
+        generation++
+        main.removeCallbacksAndMessages(null)
+        scope.cancel()
+        socket?.cancel()
+        socket = null
+        runCatching { audio?.close() }
+        if (started) pointer.remove()
+        runCatching { projection?.unregisterCallback(callback) }
+        runCatching { display?.release() }
+        runCatching { reader?.close() }
+        runCatching { projection?.stop() }
+        if (receiverAdded) runCatching { unregisterReceiver(lock) }
+        if (frames.isAlive) frames.quitSafely()
+        if (started && LiveCall.ticket == ticket) {
+            LiveCall.cameraSink = null
+            LiveCall.control = null
+            LiveCall.ticket = null
+            LiveCall.status = message
+            LiveCall.spoken = ""
+            LiveCall.caption = ""
+        }
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+    override fun onTaskRemoved(rootIntent: Intent?) { finish("Session closed.") }
+    override fun onDestroy() { finish("Session ended."); super.onDestroy() }
+}

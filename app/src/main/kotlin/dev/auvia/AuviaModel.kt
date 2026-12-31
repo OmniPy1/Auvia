@@ -401,8 +401,18 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         state == expected && storage.isEmpty()
     } ?: false
 
+    internal var livePanel by mutableStateOf(false)
+    internal var liveCommand by mutableStateOf<PhoneDraft?>(null)
+    internal fun reviewLiveCommand(words: String) {
+        if (busy || importing || !foreground || temporary || draft.isNotBlank() || attachment != null) return
+        val command = livePhoneCommand(words) ?: return
+        clearContinuity()
+        liveCommand = command
+    }
+
     internal fun enforceOfflineMode() {
         if (!networkPolicy.offline) return
+        LiveCall.end()
         stop()
         voice.cancelPack()
         deviceModels.cancel()
@@ -1695,6 +1705,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     fun read(text: String) = voice.read(applyPronunciations(spokenText(text), state.voice.pronunciations), effectiveVoice())
     fun stopVoice() = voice.stop()
     override fun onCleared() {
+        LiveCall.end()
         scans.discard()
         github.close()
         engines.close()

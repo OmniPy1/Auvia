@@ -100,6 +100,13 @@ internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modi
                                 Icon(Icons.Rounded.ChevronRight, null)
                             }
                         }
+                        if (android.os.Build.VERSION.SDK_INT >= 34 && !vm.temporary && !vm.voice.sessionVisible) {
+                            TextButton(enabled = ready, onClick = {
+                                open = false
+                                vm.stopVoice()
+                                vm.livePanel = true
+                            }) { Text("Auvia Live · Screen or camera") }
+                        }
                         if (vm.draft.isNotBlank()) ContextReview(vm)
                     } else {
                         Text("On this phone", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)

@@ -315,6 +315,10 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit, configureModels: () ->
                         Text("Choose a model or change thinking before resuming.",
                             style = MaterialTheme.typography.bodySmall)
                         ChatModelMenu(vm, { endSession(); configureModels() }, Modifier, showLabel = true)
+                        if (android.os.Build.VERSION.SDK_INT >= 34) TextButton(onClick = {
+                            endSession()
+                            vm.livePanel = true
+                        }) { Text("Auvia Live · Screen or camera") }
                         if (!vm.localOnly) Text(vm.state.provider.label + " · " + vm.serverHost +
                             " · Online requests may cost money.", style = MaterialTheme.typography.bodySmall)
                     }
