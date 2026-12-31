@@ -148,6 +148,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     internal var pictureBusy by mutableStateOf(false)
         private set
     internal var captureRequest by mutableStateOf("")
+    internal var androidShare by mutableStateOf<AndroidShare?>(null)
     internal fun reviewPicture(model: String, prompt: String) {
         if (pictureBusy) return
         if (!imageReady) {

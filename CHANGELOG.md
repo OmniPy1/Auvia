@@ -1,5 +1,11 @@
 # Change history
 
+## 2026-12-30 · 0.24.0 Android assistant candidate (verification pending)
+
+- Register Android's Share target for one plain-text item or supported content-URI image. Review and edit text before adding it to the exact active draft or open the existing screenshot/image review; no automatic inference, upload, tool execution, external link access or persistent URI grant. Reject unsupported/multiple inputs and changed drafts. This is the first cross-app assistant integration, not live MediaProjection or background screen monitoring.
+- Bind remote MCP request review to the exact server URL, protocol, session, method, request ID, body and selected tool descriptor, with a two-minute local expiry and checks before dispatch. Reject missing reviewable input schemas; no token exposure or auto retry. Server-side schema and real service authorization remain required. Sequential MCP workflow execution remains open.
+- Add three Android share regression tests and three MCP review JVM tests. Keep all full release gates. Broader original 0.24 requirements, remaining earlier milestone gaps and the final 1.0.0 contract remain active.
+
 ## 2026-12-30 · 0.23.0 model discovery candidate (392 tests passed)
 
 - Use the same transparent Option B terracotta-and-sage `brand_foreground` vector on all four widget layouts, including their launcher preview, with corrected icon sizing and explicit package-update refresh. An Android test compares the actual inflated widget drawable pixels against the shared artwork. Widget buttons and outer card remain unchanged; launcher-specific cache behavior requires a physical-device check.

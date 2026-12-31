@@ -108,6 +108,7 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
         }
     }
     val scans = scanActions(vm)
+    AndroidShareReview(vm, scans)
     val anyFile = anyFilePicker(vm)
     val mediaFile = anyFilePicker(vm, mediaOnly = true)
     val choosePdf = pdfPicker(vm)

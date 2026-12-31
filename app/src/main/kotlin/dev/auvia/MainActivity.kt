@@ -113,10 +113,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun receiveAndroidShare(intent: android.content.Intent?) {
+        if (intent?.action != android.content.Intent.ACTION_SEND) return
+        val share = decodeAndroidShare(intent)
+        if (share == null) vm.notice = "Unsupported or unavailable Android share. Choose one plain-text item or supported image."
+        else if (vm.androidShare == null) vm.androidShare = share
+        else vm.notice = "A share is already waiting for review. Discard it before sharing again."
+        // Do not replace the launcher intent or replay a payload on recreation.
+        runCatching {
+            intent.removeExtra(android.content.Intent.EXTRA_TEXT)
+            intent.removeExtra(android.content.Intent.EXTRA_STREAM)
+            intent.clipData = null
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         readPlace(intent)
+        if (savedInstanceState == null) receiveAndroidShare(intent)
         if (refreshedShortcuts.compareAndSet(false, true)) ShortcutWidget.refreshPrivacy(this)
         privacyLocked = PrivacySettings.locked(this)
         refreshScreenProtection()
@@ -135,6 +150,7 @@ class MainActivity : ComponentActivity() {
         // Consume each incoming shortcut once. Keep the original launch intent so an
         // external sender cannot replace the activity's identity or replay extras on recreation.
         readPlace(intent)
+        receiveAndroidShare(intent)
     }
     internal fun enforceOfflineMode() = vm.enforceOfflineMode()
     override fun onResume() {
@@ -156,6 +172,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         if (PrivacySettings.locked(this) && !credentialOpen) {
             privacyLocked = true
+            vm.androidShare = null
             vm.foreground = false
             vm.stop()
         }
@@ -217,6 +234,13 @@ private fun WorkspaceScreen(vm: AuviaModel, requested: Place?, action: String, c
         }
         initialized = true
         clearRequest()
+    }
+    LaunchedEffect(vm.androidShare, vm.loaded, vm.foreground, vm.busy, vm.importing) {
+        if (vm.androidShare != null && vm.loaded && vm.foreground && !vm.busy && !vm.importing) {
+            page = Place.CHAT
+            library = false
+            initialized = true
+        }
     }
     var fromStudio by rememberSaveable { mutableStateOf(false) }
     var travel by remember { mutableIntStateOf(0) }

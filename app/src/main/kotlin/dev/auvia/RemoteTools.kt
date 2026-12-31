@@ -124,6 +124,7 @@ internal fun RemoteTools(vm: AuviaModel) {
     var choice by remember { mutableStateOf("") }
     var args by remember { mutableStateOf("{}") }
     var review by remember { mutableStateOf("") }
+    var boundReview by remember { mutableStateOf<McpReviewedRequest?>(null) }
     fun reset() {
         session = ""
         version = PROTOCOL
@@ -134,6 +135,7 @@ internal fun RemoteTools(vm: AuviaModel) {
         output = null
         showSchema = false
         reviewStage = null
+        boundReview = null
         choice = ""
         args = "{}"
         stage = Stage.START
@@ -152,7 +154,10 @@ internal fun RemoteTools(vm: AuviaModel) {
         finally { working = false }
     }
     LaunchedEffect(vm.foreground, networkPolicy.offline) {
-        if (!vm.foreground || networkPolicy.offline) requestJob?.cancel()
+        if (!vm.foreground || networkPolicy.offline) {
+            requestJob?.cancel()
+            review = ""; reviewStage = null; boundReview = null
+        }
     }
     val enabled = !working && !vm.busy && !vm.listing && !vm.importing
     val onlineEnabled = enabled && vm.foreground && !networkPolicy.offline
@@ -172,6 +177,10 @@ internal fun RemoteTools(vm: AuviaModel) {
                     status = "Choose a tool and enter a JSON object."
                     return
                 }
+                if (chosen.schema.isBlank()) {
+                    status = "No reviewable input schema. Refresh the tool catalog or use a supported server."
+                    return
+                }
                 val missing = missingMcpArguments(chosen, params)
                 if (missing.isNotEmpty()) {
                     status = "Missing required arguments: " + missing.joinToString(", ")
@@ -183,6 +192,8 @@ internal fun RemoteTools(vm: AuviaModel) {
         }
         reviewStage = sendStage
         review = body.toString()
+        boundReview = McpReviewedRequest(address, version, session, sendStage.method, id, review,
+            selectedTool.takeIf { sendStage == Stage.CALL }, android.os.SystemClock.elapsedRealtime())
     }
     HorizontalDivider()
     Text("Remote MCP tools", style = MaterialTheme.typography.titleMedium)
@@ -300,10 +311,14 @@ internal fun RemoteTools(vm: AuviaModel) {
     }
     if (requestJob != null) TextButton(onClick = { requestJob?.cancel() }) { Text("Cancel remote request") }
     if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall)
-    if (review.isNotBlank()) ActionSheet(onDismissRequest = { review = ""; reviewStage = null }, scrollBody = true,
+    if (review.isNotBlank()) ActionSheet(onDismissRequest = { review = ""; reviewStage = null; boundReview = null }, scrollBody = true,
         title = { Text("Review MCP request") }, text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(address)
+                Text(boundReview?.address.orEmpty())
+                boundReview?.tool?.let { tool ->
+                    Text("Reviewed tool · " + tool.name)
+                    SelectionContainer { Text(tool.schema, style = MaterialTheme.typography.bodySmall) }
+                }
                 Text("Sends one request with the saved token if present. A tool call may change data or cost money.")
                 Text(review)
             }
@@ -311,18 +326,28 @@ internal fun RemoteTools(vm: AuviaModel) {
             Button(enabled = onlineEnabled, onClick = {
                 val approved = review
                 val sendStage = reviewStage ?: return@Button
-                val approvedAddress = address
-                val approvedVersion = version
-                val approvedSession = session
+                val bound = boundReview ?: return@Button
+                if (!bound.matches(address, version, session, sendStage.method, id, approved,
+                        selectedTool.takeIf { sendStage == Stage.CALL }, android.os.SystemClock.elapsedRealtime()) ||
+                    !bound.matchesArgs(args)) {
+                    review = ""; reviewStage = null; boundReview = null
+                    status = "The MCP review expired or changed. Review this exact request again."
+                    return@Button
+                }
+                val approvedAddress = bound.address
+                val approvedVersion = bound.version
+                val approvedSession = bound.session
                 review = ""
                 reviewStage = null
+                boundReview = null
                 if (sendStage == Stage.CALL) output = null
                 working = true
                 status = "Waiting for server…"
                 requestJob = scope.launch {
                     try {
                         val record = McpRegistry.parse(requireNotNull(vault.read())).single { it.url == approvedAddress }
-                        require(vm.foreground && !networkPolicy.offline && address == approvedAddress && version == approvedVersion && session == approvedSession)
+                        require(vm.foreground && !networkPolicy.offline && bound.matches(address, version, session,
+                            sendStage.method, id, approved, selectedTool.takeIf { sendStage == Stage.CALL }, android.os.SystemClock.elapsedRealtime()) && bound.matchesArgs(args))
                         val reply = mcpPost(approvedAddress, record.token, sendStage, approved, approvedVersion, approvedSession)
                         ensureActive()
                         require(vm.foreground && !networkPolicy.offline && address == approvedAddress && session == approvedSession)
@@ -366,6 +391,6 @@ internal fun RemoteTools(vm: AuviaModel) {
                     finally { working = false; requestJob = null }
                 }
             }) { Text("Send once") }
-        }, dismissButton = { TextButton(onClick = { review = ""; reviewStage = null }) { Text("Cancel") } })
+        }, dismissButton = { TextButton(onClick = { review = ""; reviewStage = null; boundReview = null }) { Text("Cancel") } })
 }
 

@@ -111,7 +111,7 @@ internal fun recognizeImage(bytes: ByteArray): String {
     }
 }
 
-internal class ScanActions(val photos: () -> Unit, val camera: () -> Unit, val screenshots: () -> Unit)
+internal class ScanActions(val photos: () -> Unit, val camera: () -> Unit, val screenshots: () -> Unit, val sharedImage: (Uri) -> Unit)
 
 private data class ScanApproval(val photo: ByteArray, val route: Route, val host: String, val model: String, val target: ScanTarget)
 
@@ -312,6 +312,7 @@ internal fun scanActions(vm: AuviaModel): ScanActions {
     return ScanActions(
         { start("photo") { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
         { start("photo") { camera.launch(session.createCapture()) } },
-        { start("screenshot") { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } }
+        { start("screenshot") { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
+        { uri -> start("screenshot") { read(uri) } }
     )
 }
