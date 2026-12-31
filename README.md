@@ -8,9 +8,9 @@ Intelligence without boundaries.
 
 Auvia is a native Android project for choosing models, managing personal knowledge, creating across media and supervising delegated tasks. A user should always know which account will act, what data will leave the device and how to stop the work.
 
-**Private Android 0.24.0 · Verified candidate**
+**Private Android 0.25.0 · Verified candidate**
 
-Last independently verified candidate: 0.24.0 (398 tests; [run 52882522931](https://github.com/OmniPy1/Auvia/actions/runs/52882522931)). All requested versions 0.14.7–0.24.0 passed in order. [Candidate archive](https://github.com/OmniPy1/Auvia/actions/runs/52882522931/artifacts/18297960170). Android's Share target reviews text and supported content-URI images before insertion; MCP approvals are bound to one server, session, tool schema and request. Live capture, sequential MCP workflows and other original milestones remain open. Option B branding is shared across launcher, startup, setup, empty chat and all widget sizes.
+Last independently verified candidate: 0.25.0 (404 tests; [run 52887460674](https://github.com/OmniPy1/Auvia/actions/runs/52887460674)). All requested versions 0.14.7–0.25.0 passed in order. [Candidate archive](https://github.com/OmniPy1/Auvia/actions/runs/52887460674/artifacts/18299645354). One-time encrypted direct Wi-Fi chat/note exchange has explicit review and non-overwriting merge; persistent full sync and physical-device verification remain open. Option B branding is shared across launcher, startup, setup, empty chat and widgets.
 
 [Owner-approved 1.0.0 completion contract](planning/RELEASE-1.0.0.md) · [Two-stage development workflow](planning/DEVELOPMENT-WORKFLOW.md) · [Product review and 16 prioritized updates](planning/PRODUCT-REVIEW.md) · [Verification record](planning/VERIFICATION.md)
 

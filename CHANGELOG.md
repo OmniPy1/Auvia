@@ -1,10 +1,10 @@
 # Change history
 
-## 2026-12-30 · 0.25.0 direct Wi-Fi synchronization candidate (verification pending)
+## 2026-12-30 · 0.25.0 direct Wi-Fi synchronization candidate (404 tests passed)
 
 - In Backups, start a one-time paired session between two Auvia devices on the same private IPv4 Wi-Fi subnet. Authenticate both peers with a random 128-bit one-time code and fresh challenges; encrypt the explicitly selected chat/note text with the existing AES-GCM backup codec and authenticate direction-bound frames. No DNS, public addresses, cloud server, credentials or unattended background listener. Strict offline mode closes the active session.
 - Review incoming items before keeping them. Exclude existing exact text copies and preserve changed versions separately, with no overwrite, deletion or automatic import. No implied persistent pairing, device-history tracking, deletion propagation or database identity synchronization.
-- Six new JVM tests check private network address restrictions, replay/direction binding, a real local socket exchange with encrypted payloads, wrong-code rejection, conflict-copy/deduplication and strict-offline cancellation. Full Android release verification still required; actual OnePlus/tablet Wi-Fi acceptance, full data scope and conflict-aware continuous sync remain open.
+- Six new JVM tests check private network address restrictions, replay/direction binding, a real local socket exchange with encrypted payloads, wrong-code rejection, conflict-copy/deduplication and strict-offline cancellation. Full Android candidate verification passed (run 52887460674); actual OnePlus/tablet Wi-Fi acceptance, full data scope and conflict-aware continuous sync remain open.
 
 ## 2026-12-30 · 0.24.0 Android assistant candidate (398 tests passed)
 

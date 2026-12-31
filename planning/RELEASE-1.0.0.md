@@ -2,7 +2,7 @@
 
 **December 30, 2026 · Authoritative numbered roadmap and acceptance requirement.**
 
-The owner requires the final 1.0.0 version to deliver **all previously approved features, tweaks, modifications, animations, integrations and reliability requirements fully, not partially**. This restores the owner's original numbered roadmap (as supplied in the screenshot) without removing additions implemented during intervening development. The latest verified build is 0.24.0, but a passing candidate is not proof of complete feature scope. Earlier partial features remain open and must be completed before stable 1.0.0.
+The owner requires the final 1.0.0 version to deliver **all previously approved features, tweaks, modifications, animations, integrations and reliability requirements fully, not partially**. This restores the owner's original numbered roadmap (as supplied in the screenshot) without removing additions implemented during intervening development. The latest verified build is 0.25.0, but a passing candidate is not proof of complete feature scope. Earlier partial features remain open and must be completed before stable 1.0.0.
 
 ## Numbered roadmap and carryover
 
@@ -19,7 +19,7 @@ The owner requires the final 1.0.0 version to deliver **all previously approved 
 | 0.22.0 | Advanced agents, Swarm and automation | Candidate verified with connected-work additions; bounded parallel/sequential/hierarchical worker teams, approval, durable scheduling, checkpoint/stop/resume, scoped tool actions, logs and uncertain-outcome recovery. |
 | 0.23.0 | Interactive creation studios | Candidate verified (392 tests) with model marketplace/persistence/widget improvements; complete requested interactive creation workflows, editable documents/code/data/media, versioned work products, real outputs and independently verified exports. |
 | 0.24.0 | Android assistant and live screen intelligence | Candidate verified (398 tests): Android Share review and exact single-request MCP approval. Explicit platform-supported live screen capture/analysis, additional Android actions, accessibility, sequential MCP workflows and live-account verification remain open. |
-| 0.25.0 | Cross-device synchronization | Upcoming: opt-in encrypted, authenticated device synchronization with conflict handling, revocation, recovery, offline continuity and actual OnePlus/tablet transfer checks. Preserve device-first storage; no hosted Auvia server or unapproved account registration. Manual backup alone is not synchronization. |
+| 0.25.0 | Cross-device synchronization | Candidate verified (404 tests): opt-in authenticated encrypted direct Wi-Fi chat/note transfer and reviewed non-overwriting merge; persistent pairing, revocation, full data sync, recovery, offline continuity and actual OnePlus/tablet transfer checks remain open. Preserve device-first storage; no hosted Auvia server or unapproved account registration. Manual backup alone is not synchronization. |
 | 0.26.0 | Performance, security, animations and design refinements | Upcoming: adaptive performance, measured hardware behavior, battery/thermal limits, accessible responsive layouts, cohesive Option B art and motion on every surface, global voice animation, startup/setup transition, privacy/security hardening, and regression fixes. |
 | 1.0.0 | Complete verified stable release | Blocked until every approved requirement and all acceptance gates below are independently verified. |
 
