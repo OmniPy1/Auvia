@@ -298,7 +298,14 @@ internal fun catalogEndpoint(origin: String, route: Route): HttpUrl {
 
 internal fun chatPayload(request: Request): JSONObject {
     val payload = JSONObject().put("model", request.model).put("stream", true)
-    request.nativeEffort?.let { payload.put("reasoning_effort", it) }
+    request.nativeEffort?.let { effort ->
+        when (request.route) {
+            Route.ANTHROPIC -> payload.put("thinking", JSONObject().put("type", "adaptive"))
+                .put("output_config", JSONObject().put("effort", effort))
+            Route.GROQ -> payload.put("reasoning_effort", effort).put("include_reasoning", false)
+            else -> payload.put("reasoning_effort", effort)
+        }
+    }
     if (request.route == Route.PERPLEXITY) {
         require(request.model.startsWith("perplexity/"))
         return payload.put("input", request.prompt).put("store", false)
@@ -306,7 +313,7 @@ internal fun chatPayload(request: Request): JSONObject {
     }
     payload.put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", request.prompt)))
     if (request.route in setOf(Route.ANTHROPIC, Route.COHERE, Route.FIREWORKS, Route.CEREBRAS)) {
-        payload.put("max_tokens", 2048)
+        payload.put("max_tokens", if (request.route == Route.ANTHROPIC && request.nativeEffort != null) 8192 else 2048)
     }
     return payload
 }

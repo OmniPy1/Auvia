@@ -56,12 +56,16 @@ enum class ReasoningLevel(val label: String, val effort: String?) {
     }
 }
 
-// Conservative support list for the direct OpenAI Chat Completions endpoint.
-// Unknown models and other endpoints receive response-depth guidance only.
-fun nativeReasoning(route: Route, model: String): Boolean = route == Route.OPENAI &&
-    model in setOf("gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-sol",
+// Conservative protocol/model allowlist. Unknown models and other endpoints receive
+// response-depth guidance rather than unsupported parameters.
+fun nativeReasoning(route: Route, model: String): Boolean = when (route) {
+    Route.OPENAI -> model in setOf("gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-sol",
         "gpt-6-astra", "gpt-5.5", "gpt-5.4", "gpt-5", "gpt-5-mini", "gpt-5-nano",
         "o3", "o3-mini", "o4-mini")
+    Route.GROQ -> model in setOf("openai/gpt-oss-20b", "openai/gpt-oss-120b")
+    Route.ANTHROPIC -> model in setOf("claude-opus-4-6", "claude-sonnet-4-6")
+    else -> false
+}
 
 fun responseDepthStyle(style: String, level: ReasoningLevel, route: Route, model: String): String =
     listOf(style, if (nativeReasoning(route, model)) "" else level.depthInstruction)

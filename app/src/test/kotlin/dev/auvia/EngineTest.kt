@@ -19,6 +19,15 @@ class EngineTest {
         assertFalse(chatPayload(req.copy(model = "gpt-4o")).has("reasoning_effort"))
         assertFalse(chatPayload(req.copy(route = Route.CUSTOM)).has("reasoning_effort"))
         assertFalse(chatPayload(req.copy(reasoning = ReasoningLevel.DEFAULT)).has("reasoning_effort"))
+        val groq = chatPayload(req.copy(route = Route.GROQ, model = "openai/gpt-oss-20b"))
+        assertEquals("high", groq.getString("reasoning_effort"))
+        assertFalse(groq.getBoolean("include_reasoning"))
+        val claude = chatPayload(req.copy(route = Route.ANTHROPIC, model = "claude-sonnet-4-6"))
+        assertFalse(claude.has("reasoning_effort"))
+        assertEquals("high", claude.getJSONObject("output_config").getString("effort"))
+        assertEquals("adaptive", claude.getJSONObject("thinking").getString("type"))
+        assertEquals(8192, claude.getInt("max_tokens"))
+        assertFalse(chatPayload(req.copy(route = Route.ANTHROPIC, model = "claude-3-haiku")).has("thinking"))
     }
     @Test fun acceptsCompleteMessage() {
         assertEquals("Welcome", parseReply("""{"done":true,"message":{"role":"assistant","content":"Welcome"}}"""))

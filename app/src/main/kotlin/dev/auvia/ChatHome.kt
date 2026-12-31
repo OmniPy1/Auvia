@@ -8,6 +8,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.tween
@@ -51,72 +57,107 @@ internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modi
             }
         }
         ComposerMenu(open, { open = false }) {
+            var browse by rememberSaveable(vm.chat.id) { mutableStateOf(false) }
+            val motion = LocalStyle.current.transitionMs
+            val layoutDirection = LocalLayoutDirection.current
             SheetHeader({ open = false }, "Close model picker") {
-                Text("Choose a model")
+                Text(if (browse) "Choose a model" else "Model and thinking")
             }
-            Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState())) {
-                ReasoningControl(vm, current, ready)
-                Spacer(Modifier.height(16.dp))
-                Text("On this phone", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                ModelChoice("Download or import", "Free offline models · No account or key", false, ready) {
-                    open = false
-                    vm.setLocal(true)
-                    configure()
-                }
-                ModelChoice("Auto · on device", "Choose a ready local model for each request",
-                    vm.localOnly && vm.state.autoLocalModel, ready) {
-                    vm.useAutoDevice(true)
-                }
-                vm.deviceModels.installed.forEach { model ->
-                    ModelChoice(model.name, "Offline · " + model.mb + " MB", vm.localOnly && !vm.state.autoLocalModel && vm.state.weightId == model.id, ready) {
-                        vm.useDevice(model.id)
-                    }
-                }
-                ModelChoice("Gemini Nano", "Android AICore · " + vm.availability, vm.localOnly && !vm.state.autoLocalModel && vm.state.weightId.isEmpty(), ready) {
-                    vm.useDevice("")
-                    if (vm.availability != "Ready") { open = false; vm.checkDevice(false); configure() }
-                }
-                Spacer(Modifier.height(12.dp))
-                Text("Online", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                ModelChoice("Online models", "Direct providers · Bring your own key",
-                    false, ready && !networkPolicy.offline) {
-                    open = false
-                    vm.setLocal(false)
-                    configure()
-                }
-                if (networkPolicy.offline) Text("Strict offline mode is on.", style = MaterialTheme.typography.bodySmall)
-                val choices = (listOf(vm.model) + vm.models).filter(String::isNotBlank).distinct()
-                if (choices.isNotEmpty() && (!vm.state.provider.direct || vm.hasKey)) {
-                    var query by remember(vm.state.provider) { mutableStateOf("") }
-                    if (choices.size > 8) OutlinedTextField(query, { query = it.take(128) },
-                        Modifier.fillMaxWidth(), singleLine = true,
-                        label = { Text("Search available models") })
-                    val filtered = choices.filter { it.contains(query.trim(), ignoreCase = true) }
-                    filtered.take(60).forEach { name ->
-                        ModelChoice(name, vm.state.provider.label, !vm.localOnly && vm.model == name,
-                            ready && !networkPolicy.offline && (!vm.state.provider.direct || !vm.state.freeOnly)) {
+            androidx.compose.animation.AnimatedContent(
+                targetState = browse, modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
+                transitionSpec = {
+                    val direction = (if (targetState) 1 else -1) * if (layoutDirection == LayoutDirection.Rtl) -1 else 1
+                    (androidx.compose.animation.slideInHorizontally(tween(motion, easing = motionSettle)) { direction * it / 5 } +
+                        androidx.compose.animation.fadeIn(tween(motion)) togetherWith
+                        androidx.compose.animation.slideOutHorizontally(tween(motion, easing = motionSettle)) { -direction * it / 5 } +
+                        androidx.compose.animation.fadeOut(tween(motion)))
+                        .using(androidx.compose.animation.SizeTransform(clip = true) { _, _ ->
+                            tween(motion, easing = motionSettle)
+                        })
+                }, label = "Model picker page"
+            ) { showModels ->
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    if (!showModels) {
+                        ReasoningControl(vm, current, ready)
+                        Spacer(Modifier.height(10.dp))
+                        Surface(onClick = { browse = true }, enabled = ready,
+                            shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.fillMaxWidth().testTag("chat-browse-models")) {
+                            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(if (vm.localOnly) Icons.Rounded.Layers else Icons.Rounded.CloudQueue, null,
+                                    tint = MaterialTheme.colorScheme.primary)
+                                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                    Text("Browse models", style = MaterialTheme.typography.titleSmall)
+                                    Text(if (vm.localOnly) "Installed and connected models" else vm.state.provider.label,
+                                        style = MaterialTheme.typography.bodySmall)
+                                }
+                                Icon(Icons.Rounded.ChevronRight, null)
+                            }
+                        }
+                    } else {
+                        Text("On this phone", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        ModelChoice("Download or import", "Free offline models · No account or key", false, ready) {
+                            open = false
+                            vm.setLocal(true)
+                            configure()
+                        }
+                        ModelChoice("Auto · on device", "Choose a ready local model for each request",
+                            vm.localOnly && vm.state.autoLocalModel, ready) {
+                            vm.useAutoDevice(true)
+                        }
+                        vm.deviceModels.installed.forEach { model ->
+                            ModelChoice(model.name, "Offline · " + model.mb + " MB", vm.localOnly && !vm.state.autoLocalModel && vm.state.weightId == model.id, ready) {
+                                vm.useDevice(model.id)
+                            }
+                        }
+                        ModelChoice("Gemini Nano", "Android AICore · " + vm.availability, vm.localOnly && !vm.state.autoLocalModel && vm.state.weightId.isEmpty(), ready) {
+                            vm.useDevice("")
+                            if (vm.availability != "Ready") { open = false; vm.checkDevice(false); configure() }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Text("Online", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        ModelChoice("Online models", "Direct providers · Bring your own key",
+                            false, ready && !networkPolicy.offline) {
+                            open = false
                             vm.setLocal(false)
-                            if (!vm.localOnly) vm.chooseModel(name)
+                            configure()
                         }
-                    }
-                    if (filtered.size > 60) Text("Search to narrow the model list.", style = MaterialTheme.typography.bodySmall)
-                    if (filtered.isEmpty()) Text("No matching models.", style = MaterialTheme.typography.bodySmall)
-                }
-                val saved = Route.entries.filter { it != vm.state.provider && it.direct &&
-                    !vm.state.directModels[it.name].isNullOrBlank() }
-                if (saved.isNotEmpty()) {
-                    Spacer(Modifier.height(12.dp))
-                    Text("Saved providers", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                    saved.forEach { route ->
-                        ModelChoice(vm.state.directModels.getValue(route.name), route.label + " · Saved model",
-                            false, ready && !networkPolicy.offline && !vm.state.freeOnly) {
-                            vm.chooseSavedProvider(route)
+                        if (networkPolicy.offline) Text("Strict offline mode is on.", style = MaterialTheme.typography.bodySmall)
+                        val choices = (listOf(vm.model) + vm.models).filter(String::isNotBlank).distinct()
+                        if (choices.isNotEmpty() && (!vm.state.provider.direct || vm.hasKey)) {
+                            var query by remember(vm.state.provider) { mutableStateOf("") }
+                            if (choices.size > 8) OutlinedTextField(query, { query = it.take(128) },
+                                Modifier.fillMaxWidth(), singleLine = true,
+                                label = { Text("Search available models") })
+                            val filtered = choices.filter { it.contains(query.trim(), ignoreCase = true) }
+                            filtered.take(60).forEach { name ->
+                                ModelChoice(name, vm.state.provider.label, !vm.localOnly && vm.model == name,
+                                    ready && !networkPolicy.offline && (!vm.state.provider.direct || !vm.state.freeOnly)) {
+                                    vm.setLocal(false)
+                                    if (!vm.localOnly) vm.chooseModel(name)
+                                }
+                            }
+                            if (filtered.size > 60) Text("Search to narrow the model list.", style = MaterialTheme.typography.bodySmall)
+                            if (filtered.isEmpty()) Text("No matching models.", style = MaterialTheme.typography.bodySmall)
                         }
+                        val saved = Route.entries.filter { it != vm.state.provider && it.direct &&
+                            !vm.state.directModels[it.name].isNullOrBlank() }
+                        if (saved.isNotEmpty()) {
+                            Spacer(Modifier.height(12.dp))
+                            Text("Saved providers", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                            saved.forEach { route ->
+                                ModelChoice(vm.state.directModels.getValue(route.name), route.label + " · Saved model",
+                                    false, ready && !networkPolicy.offline && !vm.state.freeOnly) {
+                                    vm.chooseSavedProvider(route)
+                                }
+                            }
+                        }
+                        TextButton(enabled = ready, onClick = { open = false; configure() }) { Text("Model settings") }
                     }
                 }
-                TextButton(enabled = ready, onClick = { open = false; configure() }) { Text("Model settings") }
             }
-            SheetDoneButton({ open = false })
+            if (browse) Button(onClick = { browse = false }, modifier = Modifier.fillMaxWidth()) { Text("Done") }
+            else SheetDoneButton({ open = false })
         }
     }
 }
@@ -137,13 +178,9 @@ private fun ReasoningControl(vm: AuviaModel, current: String, enabled: Boolean) 
             Text(if (vm.supportsThinkingEffort) "Thinking effort" else "Answer depth",
                 color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
             Text(preview.label, style = MaterialTheme.typography.headlineSmall, color = colors.primary)
-            Slider(value = position, onValueChange = { position = it },
-                onValueChangeFinished = { vm.setReasoning(levels[position.roundToInt().coerceIn(0, levels.lastIndex)]) },
-                enabled = enabled, valueRange = 0f..levels.lastIndex.toFloat(), steps = levels.size - 2,
-                modifier = Modifier.fillMaxWidth().testTag("chat-reasoning-slider")
-                    .semantics { stateDescription = preview.label },
-                colors = SliderDefaults.colors(thumbColor = colors.primary, activeTrackColor = colors.primary,
-                    inactiveTrackColor = colors.outlineVariant))
+            ReasoningPill(position, levels.size, preview.label, enabled,
+                change = { position = it },
+                commit = { vm.setReasoning(levels[position.roundToInt().coerceIn(0, levels.lastIndex)]) })
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 levels.forEach { level ->
                     val tint by androidx.compose.animation.animateColorAsState(
@@ -177,6 +214,68 @@ private fun ReasoningControl(vm: AuviaModel, current: String, enabled: Boolean) 
                 "This model has no verified native effort control here. Auvia guides the answer using instructions; device and model limits still apply.",
                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
+    }
+}
+
+// Keep Material's touch, keyboard, RTL and accessibility slider behavior.
+// The local track is drawn in Auvia's theme. Only the draw layer animates as you drag.
+@Composable
+private fun ReasoningPill(position: Float, count: Int, label: String, enabled: Boolean,
+                          change: (Float) -> Unit, commit: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val motion = LocalStyle.current.transitionMs
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val fraction = androidx.compose.animation.core.animateFloatAsState(
+        (position / (count - 1)).coerceIn(0f, 1f),
+        tween(if (motion == 0) 0 else (motion / 2).coerceIn(60, 160), easing = motionSettle),
+        label = "Reasoning pill position")
+    val alpha = if (enabled) 1f else .45f
+    val fillBrush = remember(colors.tertiaryContainer, colors.primaryContainer, rtl) {
+        val stops = listOf(colors.tertiaryContainer, colors.primaryContainer)
+        Brush.horizontalGradient(if (rtl) stops.asReversed() else stops)
+    }
+    Box(Modifier.fillMaxWidth().height(56.dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.matchParentSize()) {
+            val height = 48.dp.toPx().coerceAtMost(size.height)
+            val top = (size.height - height) / 2f
+            val radius = height / 2f
+            val inset = 24.dp.toPx().coerceAtMost(size.width / 2)
+            val span = (size.width - 2 * inset).coerceAtLeast(0f)
+            fun xAt(f: Float) = inset + span * if (rtl) 1f - f else f
+            val x = xAt(fraction.value)
+            val startX = xAt(0f)
+            drawRoundRect(colors.surfaceContainerLowest.copy(alpha = alpha),
+                Offset(0f, top), Size(size.width, height), CornerRadius(radius))
+            val fillInset = 4.dp.toPx()
+            val thumbRadius = 17.dp.toPx().coerceAtMost(radius - fillInset)
+            val left = (minOf(startX, x) - thumbRadius - fillInset).coerceAtLeast(fillInset)
+            val right = (maxOf(startX, x) + thumbRadius + fillInset).coerceAtMost(size.width - fillInset)
+            if (right > left) drawRoundRect(
+                fillBrush,
+                Offset(left, top + fillInset), Size(right - left, height - 2 * fillInset),
+                CornerRadius(radius - fillInset), alpha = alpha)
+            repeat(count) { index ->
+                val tick = xAt(index.toFloat() / (count - 1))
+                drawCircle(colors.onSurfaceVariant.copy(alpha = .46f * alpha), 2.5.dp.toPx(), Offset(tick, center.y))
+            }
+            drawCircle(colors.primary.copy(alpha = alpha), thumbRadius, Offset(x, center.y))
+            // Auvia's small waveform detail distinguishes the moving thumb.
+            listOf(7f, 13f, 7f).forEachIndexed { index, line ->
+                val dx = (index - 1) * 4.dp.toPx()
+                val half = line.dp.toPx() / 2
+                drawLine(colors.onPrimary.copy(alpha = alpha), Offset(x + dx, center.y - half),
+                    Offset(x + dx, center.y + half), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
+            }
+        }
+        Slider(value = position, onValueChange = change, onValueChangeFinished = commit, enabled = enabled,
+            valueRange = 0f..(count - 1).toFloat(), steps = count - 2,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).testTag("chat-reasoning-slider")
+                .semantics { stateDescription = label },
+            colors = SliderDefaults.colors(thumbColor = Color.Transparent, activeTrackColor = Color.Transparent,
+                inactiveTrackColor = Color.Transparent, activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent,
+                disabledThumbColor = Color.Transparent, disabledActiveTrackColor = Color.Transparent,
+                disabledInactiveTrackColor = Color.Transparent, disabledActiveTickColor = Color.Transparent,
+                disabledInactiveTickColor = Color.Transparent))
     }
 }
 

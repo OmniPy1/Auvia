@@ -32,6 +32,7 @@ class OnlineTest {
         ui.onNodeWithText("Cancel").performClick()
         ui.runOnIdle { vm.open() }
         ui.onNodeWithContentDescription("Choose model").performClick()
+        ui.onNodeWithTag("chat-browse-models").performClick()
         ui.onNodeWithText("Online models").performScrollTo().performClick()
         ui.onNodeWithContentDescription("Choose provider").performScrollTo().performClick()
         ui.onNodeWithText("Groq").performScrollTo().performClick()

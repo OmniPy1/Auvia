@@ -27,6 +27,7 @@ class OfflinePickerTest {
         val digest = "270cba1bd5109f42d03350f60406024560464db173c0e387d91f0426d3bd256d"
         try {
             ui.onNodeWithContentDescription("Choose model").performClick()
+            ui.onNodeWithTag("chat-browse-models").performClick()
             ui.onNodeWithText("Download or import").performScrollTo().performClick()
             ui.onNodeWithText("Uncensored").performScrollTo().performClick()
             ui.onNodeWithText("Dolphin 3.0 1B").assertExists()
@@ -52,6 +53,7 @@ class OfflinePickerTest {
             modelButton.assertIsDisplayed().assert(
                 SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "tiny-stories"))
             modelButton.performClick()
+            ui.onNodeWithTag("chat-browse-models").performClick()
             ui.onNodeWithText("tiny-stories").performScrollTo().assertIsDisplayed()
                 .assert(hasContentDescription("Selected"))
             ui.onNodeWithContentDescription("Close model picker").performClick()
@@ -87,7 +89,11 @@ class OfflinePickerTest {
             ui.runOnIdle { networkPolicy.setOffline(true); vm.useDevice("") }
             ui.onNodeWithContentDescription("Choose model").performClick()
             ui.onNodeWithText("Answer depth").assertExists()
-            ui.onNodeWithTag("chat-reasoning-deep").performScrollTo().performClick()
+            ui.onNodeWithTag("chat-reasoning-slider").performScrollTo().performTouchInput {
+                swipe(centerLeft + androidx.compose.ui.geometry.Offset(6f, 0f),
+                    centerRight - androidx.compose.ui.geometry.Offset(6f, 0f), durationMillis = 450)
+            }
+            ui.waitUntil(5000) { vm.state.reasoning == ReasoningLevel.DEEP }
             ui.runOnIdle {
                 assertEquals(ReasoningLevel.DEEP, vm.state.reasoning)
                 assertTrue(vm.localOnly)
@@ -110,6 +116,7 @@ class OfflinePickerTest {
         try {
             ui.runOnIdle { networkPolicy.setOffline(true); vm.useDevice("") }
             ui.onNodeWithContentDescription("Choose model").performClick()
+            ui.onNodeWithTag("chat-browse-models").performClick()
             ui.onNodeWithText("Download or import").performScrollTo().performClick()
             ui.onNodeWithText("Explore more offline models").performScrollTo().performClick()
             ui.onNodeWithText("Offline model marketplace").assertExists()
