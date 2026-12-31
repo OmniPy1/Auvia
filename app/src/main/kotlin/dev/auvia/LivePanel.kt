@@ -100,8 +100,11 @@ internal fun LivePanel(vm: AuviaModel) {
                     }
                     Text("Separate Gemini Live call · 3 minutes maximum. Google receives microphone audio and about one " +
                         (if (camera) "camera" else "screen") + " image per second. API charges and Google’s data policies apply. No chat history is added.")
-                    if (camera) Text("Leaving Auvia ends a camera call.") else
-                    Text("Choose one app in Android’s picker when possible. For the whole screen, hide notifications and avoid passwords or private messages. The top 12% and bottom 6% are masked. Other sensitive details may still be visible.")
+                    if (camera) {
+                        Text("Leaving Auvia ends a camera call.")
+                    } else {
+                        Text("Choose one app in Android’s picker when possible. For the whole screen, hide notifications and avoid passwords or private messages. The top 12% and bottom 6% are masked. Other sensitive details may still be visible.")
+                    }
                     Text("Use the notification to mute, pause sharing or end. Pause stops new images. End stops the call. Return here to review spoken alarms, calendar events or message drafts. Auvia cannot tap other apps.")
                     if (!available) Text("Choose Google Gemini in Online models, save a key with Live access, allow unverified charges and remove any attachment. Local and other models stay separate.")
                     else {

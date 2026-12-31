@@ -99,14 +99,12 @@ class ScreenReviewService : Service() {
             if (cameraMode) {
                 LiveCall.cameraSink = { jpeg -> if (ready && !pause) send(true, jpeg) }
             } else {
-            val grant = requireNotNull(intent.getParcelableExtra("grant", Intent::class.java))
-            val manager = requireNotNull(getSystemService(MediaProjectionManager::class.java))
-            projection = requireNotNull(manager.getMediaProjection(Activity.RESULT_OK, grant))
-            projection?.registerCallback(callback, main)
-            frames.start()
-            val bounds = requireNotNull(getSystemService(WindowManager::class.java)).maximumWindowMetrics.bounds
-            attach(bounds.width(), bounds.height())
-            if (intent.getBooleanExtra("pointer", false)) pointer.show()
+                val grant = requireNotNull(intent.getParcelableExtra("grant", Intent::class.java))
+                val manager = requireNotNull(getSystemService(MediaProjectionManager::class.java))
+                projection = requireNotNull(manager.getMediaProjection(Activity.RESULT_OK, grant))
+                projection?.registerCallback(callback, main)
+                frames.start()
+                if (intent.getBooleanExtra("pointer", false)) pointer.show()
             }
             LiveCall.status = "Connecting to Gemini Live…"
             main.postDelayed({ if (!ready) finish("Gemini Live did not connect.") }, 20000)
@@ -241,6 +239,10 @@ class ScreenReviewService : Service() {
                             duplex.muted = LiveCall.muted
                             duplex.start { send(false, it) }
                             ready = true
+                            if (!cameraMode) {
+                                val bounds = requireNotNull(getSystemService(WindowManager::class.java)).maximumWindowMetrics.bounds
+                                attach(bounds.width(), bounds.height())
+                            }
                             LiveCall.status = "Live with Gemini"
                         } catch (_: Exception) { finish("Microphone or playback unavailable.") }
                     }

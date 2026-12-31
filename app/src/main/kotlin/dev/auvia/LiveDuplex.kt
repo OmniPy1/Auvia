@@ -43,8 +43,6 @@ internal class LiveDuplex(private val context: Context, private val failed: () -
             .build()
         speaker = track
         track.play()
-        mic.startRecording()
-        check(mic.recordingState == AudioRecord.RECORDSTATE_RECORDING)
         output = thread(name = "Auvia live playback") {
             try {
                 while (!closed) {
@@ -62,6 +60,15 @@ internal class LiveDuplex(private val context: Context, private val failed: () -
             val data = ByteArray(1280)
             try {
                 while (!closed) {
+                    if (muted) {
+                        if (mic.recordingState == AudioRecord.RECORDSTATE_RECORDING) mic.stop()
+                        Thread.sleep(40)
+                        continue
+                    }
+                    if (mic.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                        mic.startRecording()
+                        check(mic.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+                    }
                     val n = mic.read(data, 0, data.size)
                     check(n > 0)
                     if (!closed && !muted) send(data.copyOf(n))
