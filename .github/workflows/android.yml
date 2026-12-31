@@ -1,8 +1,8 @@
 name: Android verification
 on:
   push:
-    branches: [main, fix/direct-provider-chat, feature/auvia-0.14, draft/auvia-0.19-marketplace, draft/auvia-0.20-hardening, draft/auvia-0.21-github, draft/auvia-0.22-connectors]
-    paths: ['app/**', 'scripts/**', '.github/check-*.sh', 'gradle/**', 'core/**', '*.kts', 'gradle.properties', '.github/workflows/android.yml']
+    branches: [main, fix/direct-provider-chat, feature/auvia-0.14, 'draft/auvia-*']
+    paths: ['app/**', 'scripts/**', '.github/check-*.sh', '.github/check-promotion.py', '.github/test_promotion.py', 'gradle/**', 'core/**', '*.kts', 'gradle.properties', '.github/workflows/android.yml']
   workflow_dispatch:
     inputs:
       stable:
@@ -22,8 +22,28 @@ concurrency:
   group: android-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  candidate:
+  promotion-check:
     if: github.event.repository.private == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      reused: ${{ steps.evidence.outputs.reused }}
+      source_run: ${{ steps.evidence.outputs.source_run }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Test exact-source promotion rules
+        run: python3 .github/test_promotion.py
+      - name: Check for already verified identical candidate source
+        id: evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/check-promotion.py
+  candidate:
+    needs: promotion-check
+    # A failed or missing lookup never authorizes skipping full verification.
+    if: ${{ !cancelled() && github.event.repository.private == true && needs.promotion-check.outputs.reused != 'true' }}
     env:
       ORG_GRADLE_PROJECT_auviaCandidate: 'true'
     runs-on: ubuntu-latest
