@@ -128,9 +128,22 @@ internal fun GitHubDevPanel(vm: AuviaModel) {
     if (status.isNotBlank()) Text(status)
     result?.let { (approved, reply) ->
         Text(if (reply.truncated) "Response excerpt (truncated)" else "GitHub response", style = MaterialTheme.typography.titleSmall)
+        val links = remember(approved, reply) {
+            if (reply.accepted && !reply.truncated) gitRunLinks(approved.operation, reply.excerpt) else emptyList()
+        }
+        links.forEach { link ->
+            Text(link.label, style = MaterialTheme.typography.bodyMedium)
+            TextButton(enabled = !running && account == approved.account && repo.trim() == approved.repo,
+                onClick = {
+                    operation = link.next
+                    fields = mapOf(GitField.ID to link.id)
+                    reset()
+                    status = "Review the next read before sending it."
+                }) { Text(if (link.next == GitOperation.JOBS) "Prepare job list" else "Prepare log request") }
+        }
         SelectionContainer { Text(reply.excerpt, style = MaterialTheme.typography.bodySmall) }
         if (reply.accepted && !approved.operation.write) TextButton(enabled = !vm.busy && !vm.temporary && vm.attachment == null,
-            onClick = { evidence = reply.excerpt.take(6000) }) { Text("Prepare AI diagnosis") }
+            onClick = { evidence = if (approved.operation == GitOperation.LOG) gitFailureExcerpt(reply.excerpt) else reply.excerpt.take(6000) }) { Text("Prepare AI diagnosis") }
         TextButton(onClick = { reset() }) { Text("Clear response") }
         evidence?.let { excerpt ->
             ActionSheet(onDismissRequest = { evidence = null }, scrollBody = true,

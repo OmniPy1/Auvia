@@ -241,6 +241,24 @@ fun DevicePanel() {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Device resources", style = MaterialTheme.typography.titleLarge)
         DisplayPaceControls()
+        val host = LocalActivity.current as? MainActivity
+        if (Build.VERSION.SDK_INT >= 31 && host != null) {
+            val meter = host.motionMeter
+            Text("Animation timing", style = MaterialTheme.typography.titleMedium)
+            Text("Start a 30-second sample, try typing and swiping, then return here. Only Auvia window timings are measured. Leaving the app stops the sample.",
+                style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(onClick = { if (meter.active) meter.stop() else meter.start(host.window) }) {
+                Text(if (meter.active) "Stop sample" else "Measure frame timing")
+            }
+            meter.report?.let { result ->
+                if (result.count == 0) Text("No usable timing data. Try interacting with Auvia during the sample.")
+                else Text(String.format(Locale.getDefault(),
+                    "%d of %d frames missed their deadline · 95th percentile %.2f ms",
+                    result.late, result.count, result.p95Nanos / 1000000.0))
+                if (result.missing > 0) Text("Unavailable timing samples: " + result.missing)
+                TextButton(onClick = meter::clear) { Text("Clear timing results") }
+            }
+        }
         OutlinedButton(onClick = { expanded = !expanded }) {
             Text(if (expanded) "Hide readings" else "Show readings")
         }

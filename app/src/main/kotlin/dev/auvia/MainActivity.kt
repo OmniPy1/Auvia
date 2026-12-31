@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 
 class MainActivity : ComponentActivity() {
     companion object { private val refreshedShortcuts = java.util.concurrent.atomic.AtomicBoolean(false) }
+    internal val motionMeter = MotionMeter()
     private val vm: AuviaModel by viewModels()
     private var privacyLocked by mutableStateOf(false)
     private var credentialOpen = false
@@ -159,6 +160,7 @@ class MainActivity : ComponentActivity() {
         vm.foreground = !privacyLocked
     }
     override fun onPause() {
+        motionMeter.stop()
         vm.foreground = false
         if (vm.teamBusy) vm.stop()
         super.onPause()
