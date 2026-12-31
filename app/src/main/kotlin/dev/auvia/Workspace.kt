@@ -40,7 +40,8 @@ data class Workspace(
     val projectKnowledge: List<ProjectKnowledgeItem> = emptyList(),
     val reasoning: ReasoningLevel = ReasoningLevel.DEFAULT,
     val reasoningByModel: Map<String, ReasoningLevel> = emptyMap(),
-    val replyPresets: Map<String, ReplyPreset> = emptyMap()
+    val replyPresets: Map<String, ReplyPreset> = emptyMap(),
+    val interrupted: List<InterruptedReply> = emptyList()
 ) {
     internal fun activeReasoningKey(): String = if (localOnly) reasoningPreferenceKey(Route.DEVICE, "",
         if (autoLocalModel) "@auto" else weightId.ifBlank { "Gemini Nano" })
@@ -66,6 +67,11 @@ data class Workspace(
         .put("facts", JSONArray().apply { facts.forEach { put(it.memoryRow()) } })
         .put("morningHour", morningHour).put("autoLocalModel", autoLocalModel)
         .put("reasoning", reasoning.name)
+        .put("interrupted", JSONArray().apply {
+            interrupted.filter { item -> chats.any { it.id == item.thread } }.take(8).forEach {
+                put(JSONArray(listOf(it.id, it.thread, it.question, it.fragment, it.source)))
+            }
+        })
         .put("replyPresets", JSONObject(replyPresets.mapValues { it.value.name }))
         .put("reasoningByModel", JSONObject(reasoningByModel.mapValues { it.value.name }))
         .put("notePast", JSONArray(notePast))
@@ -122,7 +128,17 @@ data class Workspace(
             } else null
             val retired = version >= 6 && (previous == "ROUTER" || (previous == "DIRECT" && direct == null))
             val saved = json.optJSONObject("directModels")
-            val restored = common.copy(chats = decoded, active = json.getString("active"),
+            val recovered = json.optJSONArray("interrupted")?.let { rows ->
+                (0 until minOf(rows.length(), 8)).mapNotNull { index ->
+                    val row = rows.optJSONArray(index) ?: return@mapNotNull null
+                    InterruptedReply(row.optString(0), row.optString(1), row.optString(2),
+                        row.optString(3), row.optString(4)).takeIf { entry ->
+                        entry.id.isNotBlank() && entry.question.length in 1..12000 &&
+                            entry.fragment.length <= 32000 && decoded.any { it.id == entry.thread }
+                    }
+                }.distinctBy { it.id }
+            }.orEmpty()
+            val restored = common.copy(chats = decoded, interrupted = recovered, active = json.getString("active"),
                 voice = VoicePrefs.decode(json.getJSONObject("voice")),
                 appearance = Appearance.decode(json.getJSONObject("appearance")),
                 personas = List(people.length()) { i ->

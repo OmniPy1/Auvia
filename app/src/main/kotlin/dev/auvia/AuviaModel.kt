@@ -383,7 +383,8 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         if (!loaded) return
         saveDraft?.cancel()
         val current = snapshot.knowledgeProjectNames()
-        state = snapshot.copy(localOnly = snapshot.localOnly || networkPolicy.offline,
+        state = snapshot.copy(interrupted = snapshot.interrupted.filter { item -> snapshot.chats.any { it.id == item.thread } },
+            localOnly = snapshot.localOnly || networkPolicy.offline,
             projectBriefs = snapshot.projectBriefs.filterKeys { it in current })
         storage = "Saving locally…"
         saves.trySend(state)
@@ -1498,6 +1499,21 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         else notice = "Request changed. Review it again."
     }
 
+    internal fun reviewAsDraft(text: String) {
+        if (temporary || busy || importing || attachment != null || draft.isNotBlank() ||
+            text.isBlank() || text.length > 12000) return
+        dismiss()
+        clearContinuity()
+        stopVoice()
+        replace(chat.copy(draft = text))
+        notice = "Review your draft before sending."
+    }
+
+    internal fun discardRecovery(item: InterruptedReply) {
+        if (!temporary && !busy && !importing && item.thread == chat.id)
+            update(state.finishReply(item.id))
+    }
+
     private fun dispatch(approval: Request?, spokenTurn: Boolean = false, voiceOnly: Boolean = false) {
         val req = if (voiceOnly) {
             if (!foreground || !canAutoSendVoice(state.voice.voiceAutoSend, draft) || temporary || !spokenTurn || localOnly || attachment != null) return
@@ -1525,7 +1541,12 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         partial = ""
         liveLabel = shortSource(label)
         liveAsk = starting.draft
-        if (chat.id == starting.id && chat.draft == starting.draft) replace(starting.copy(draft = ""))
+        val checkpoint = if (temporary) null else InterruptedReply(
+            java.util.UUID.randomUUID().toString(), starting.id, starting.draft, "", liveLabel)
+        activeRecovery = checkpoint?.id
+        val pendingChat = starting.copy(draft = "")
+        if (checkpoint == null) replace(pendingChat)
+        else update(state.copy(chats = state.chats.upsert(pendingChat), active = starting.id).checkpoint(checkpoint))
         record(when {
             localOnly -> "Device request"
             voiceOnly -> "Spoken question"
@@ -1549,7 +1570,18 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                     notice = "Connection changed. Review the message again."
                     return@launch
                 }
-                val output = pacedReply(state.appearance.reduceMotion, { if (epoch == id) partial = it }) { emit ->
+                var nextSave = 0L
+                val output = pacedReply(state.appearance.reduceMotion, { text ->
+                    if (epoch == id) {
+                        partial = text
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        if (checkpoint != null && now >= nextSave && text.isNotBlank() && chat.id == starting.id) {
+                            nextSave = now + 2000L
+                            state = state.checkpoint(checkpoint.copy(fragment = text))
+                            saves.trySend(state)
+                        }
+                    }
+                }) { emit ->
                     engines.infer(req, localOnly, approval, token, selected,
                         approveAfterUpload = { awaitFilePrompt(req) },
                         onNanoStatus = { if (id == epoch) availability = it }, onPartial = emit)
@@ -1565,7 +1597,10 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                         sharedThread = starting.id
                         sharedTarget = target
                     }
-                    replace(starting.copy(turns = starting.turns + turn, draft = if (chat.id == starting.id) chat.draft else ""))
+                    val completed = starting.copy(turns = starting.turns + turn, draft = chat.draft)
+                    if (checkpoint == null) replace(completed)
+                    else update(state.finishReply(checkpoint.id).copy(
+                        chats = state.chats.upsert(completed), active = completed.id))
                     partial = ""
                     liveAsk = ""
                     record("Response received")
@@ -1608,6 +1643,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                 }
             } finally {
                 if (id == epoch) {
+                    activeRecovery = null
                     busy = false
                     if (selected != null) notice = notice + " Check Open WebUI Files for retained uploads. Reattaching may create another copy."
                 }
@@ -1615,7 +1651,19 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun keepFragment() {
+        val item = state.interrupted.firstOrNull() ?: return
+        if (!temporary && liveAsk.isNotBlank() && item.id == activeRecovery &&
+            item.thread == chat.id && item.question == liveAsk && partial.isNotBlank()) {
+            state = state.checkpoint(item.copy(fragment = partial))
+            saves.trySend(state)
+        }
+    }
+
+    private var activeRecovery: String? = null
+
     private fun restoreAsk(starting: Conversation) {
+        keepFragment()
         if (chat.id == starting.id && liveAsk.isNotBlank() && chat.draft.isBlank()) replace(chat.copy(draft = liveAsk))
         liveAsk = ""
         partial = ""
@@ -1626,6 +1674,8 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         dismiss()
         if (!busy) return
         decideUpload(false)
+        keepFragment()
+        activeRecovery = null
         val ask = liveAsk
         val thread = chat.id
         epoch++

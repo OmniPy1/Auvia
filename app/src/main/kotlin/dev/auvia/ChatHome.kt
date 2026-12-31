@@ -100,6 +100,7 @@ internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modi
                                 Icon(Icons.Rounded.ChevronRight, null)
                             }
                         }
+                        if (vm.draft.isNotBlank()) ContextReview(vm)
                     } else {
                         Text("On this phone", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                         ModelChoice("Download or import", "Free offline models · No account or key", false, ready) {

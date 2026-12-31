@@ -533,6 +533,7 @@ private fun Chat(vm: AuviaModel, list: LazyListState, search: Boolean, setSearch
             }
             Column(Modifier.fillMaxWidth().heightIn(max = (available * .6f).coerceAtLeast(96.dp))
                 .verticalScroll(rememberScrollState())) {
+                if (!vm.busy && !vm.temporary) InterruptedReplies(vm)
                 Composer(vm, go) { top() }
             }
         }
@@ -545,6 +546,11 @@ private fun ConversationFeed(vm: AuviaModel, list: LazyListState, search: Boolea
     val turns = chat.turns
     var options by rememberSaveable(chat.id) { mutableStateOf<Int?>(null) }
 
+    var compare by remember(chat.id) { mutableStateOf<Int?>(null) }
+    if (!vm.temporary && !vm.busy) compare?.let { first ->
+        if (first in turns.indices && turns.size > 1)
+            CompareReplies(vm, first) { compare = null }
+    }
     var note by rememberSaveable(chat.id) { mutableStateOf<Int?>(null) }
     if (!vm.temporary) note?.let { index ->
         turns.getOrNull(index)?.let { AnswerNote(vm, it) { note = null } }
@@ -558,12 +564,21 @@ private fun ConversationFeed(vm: AuviaModel, list: LazyListState, search: Boolea
                         options = null; vm.draft = turn.question; top()
                     }
                     if (!vm.temporary) {
+                        if (turns.size > 1) SheetAction("Compare responses", Icons.Rounded.CompareArrows, !vm.busy && !vm.importing) {
+                            options = null
+                            compare = index
+                        }
                         SheetAction("Edit a copy in Notes", Icons.Rounded.EditNote, !vm.busy && !vm.importing) {
                             options = null
                             note = index
                         }
                         SheetAction("Edit in branch", Icons.Rounded.Edit, !vm.busy && !vm.importing) {
                             options = null; vm.fork(index, false); top()
+                        }
+                        SheetAction("Copy through this response", Icons.Rounded.ContentCopy, !vm.busy && !vm.importing) {
+                            options = null
+                            vm.open(chat.branch(index, edit = false))
+                            top()
                         }
                         SheetAction("Regenerate", Icons.Rounded.Refresh, !vm.busy && !vm.importing) {
                             options = null; vm.fork(index, true); top()

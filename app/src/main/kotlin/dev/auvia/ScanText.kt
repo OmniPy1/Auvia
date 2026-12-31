@@ -320,9 +320,18 @@ internal fun scanActions(vm: AuviaModel): ScanActions {
             }
         }
     }
+    var cameraTarget by remember { mutableStateOf<ScanTarget?>(null) }
+    cameraTarget?.let { target ->
+        if (target.matches(vm.chat) && !vm.busy && !vm.importing && !vm.voice.running) {
+            CameraReview(vm, target, { cameraTarget = null }) {
+                cameraTarget = null
+                if (target.matches(vm.chat)) start("photo") { camera.launch(session.createCapture()) }
+            }
+        } else LaunchedEffect(target) { cameraTarget = null }
+    }
     return ScanActions(
         { start("photo") { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
-        { start("photo") { camera.launch(session.createCapture()) } },
+        { cameraTarget = ScanTarget(vm.chat.id, vm.draft) },
         { start("screenshot") { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
         { uri -> start("screenshot") { read(uri) } }
     )
