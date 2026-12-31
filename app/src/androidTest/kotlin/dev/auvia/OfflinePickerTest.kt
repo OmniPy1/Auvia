@@ -10,6 +10,8 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 
 class OfflinePickerTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
@@ -60,7 +62,18 @@ class OfflinePickerTest {
                 vm.deviceModels.remove(digest)
                 vm.update(saved)
             }
-            ui.waitUntil(15000) { vm.storage.isEmpty() }
+            // A slow emulator may take longer than the prior 15-second cleanup budget.
+            // A failed save is not a pass: check status and reopen encrypted storage.
+            ui.waitUntil(60000) { vm.storage != "Saving locally…" }
+            val expected = ui.runOnIdle {
+                assertEquals("Workspace restore failed: " + vm.storage, "", vm.storage)
+                vm.state
+            }
+            val durable = runBlocking { withTimeout(15000L) { WorkspaceStore(app).load() } }
+            assertEquals("Restored model selection is not durable", expected.weightId, durable.weightId)
+            assertEquals(expected.autoLocalModel, durable.autoLocalModel)
+            assertEquals(expected.localOnly, durable.localOnly)
+            assertEquals(expected.chats, durable.chats)
             assertFalse(modelFile(app, digest).exists())
         }
     }

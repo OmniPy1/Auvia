@@ -220,6 +220,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         }
     }
     private val saves = Channel<Workspace>(Channel.CONFLATED)
+    private val widgetUpdates = Channel<List<Conversation>>(Channel.CONFLATED)
     private var work: Job? = null
     private var epoch = 0L
     val voice = VoiceController(application)
@@ -302,6 +303,14 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
             runCatching { scans.removeAbandoned() }
             runCatching { getApplication<Application>().deleteFile("auvia-last.txt") }
         }
+        // Widget publication must never stall or invalidate a durable workspace write.
+        viewModelScope.launch(Dispatchers.IO) {
+            for (chats in widgetUpdates) {
+                try { ShortcutWidget.publish(getApplication(), chats) }
+                catch (e: CancellationException) { throw e }
+                catch (e: Exception) { android.util.Log.w("Auvia", "Widget refresh failed: " + e.javaClass.simpleName) }
+            }
+        }
         viewModelScope.launch {
             try {
                 state = store.load()
@@ -313,26 +322,35 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
                 approvedSends = ledger.sends()
                 storage = ""
                 loaded = true
-                refreshKey()
-                // Retire the old encrypted field only after a successful workspace load.
-                launch {
-                    runCatching { SealedRecord(getApplication(), "router_key_v1", "auvia.router.v1").write("") }
-                        .onFailure { notice = "Could not erase the retired provider credential. It cannot be used." }
-                }
-                writeBrief(getApplication(), state)
-                restoreAlarms(getApplication())
-            } catch (_: Exception) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("Auvia", "Workspace open failed: " + e.javaClass.simpleName)
                 storage = "Unable to open your encrypted workspace. No data was overwritten. Unlock this device and reopen Auvia."
                 return@launch
             }
+            // Optional startup integrations cannot terminate the encrypted save consumer.
+            runCatching { refreshKey() }.onFailure { notice = "Could not initialize the provider connection. Reopen Models to retry." }
+            launch {
+                runCatching { SealedRecord(getApplication(), "router_key_v1", "auvia.router.v1").write("") }
+                    .onFailure { notice = "Could not erase the retired provider credential. It cannot be used." }
+            }
+            runCatching { writeBrief(getApplication(), state) }
+                .onFailure { android.util.Log.w("Auvia", "Brief refresh failed: " + it.javaClass.simpleName) }
+            runCatching { restoreAlarms(getApplication()) }
+                .onFailure { android.util.Log.w("Auvia", "Reminder refresh failed: " + it.javaClass.simpleName) }
             for (snapshot in saves) {
                 try {
                     store.save(snapshot)
-                    if (state == snapshot) storage = ""
-                    ShortcutWidget.publish(getApplication(), snapshot.chats)
-                } catch (_: Exception) {
-                    storage = "Changes could not be saved. Keep the app open and retry."
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    android.util.Log.w("Auvia", "Workspace save failed: " + e.javaClass.simpleName)
+                    if (state == snapshot) storage = "Changes could not be saved. Keep the app open and retry."
+                    continue
                 }
+                if (state == snapshot) storage = ""
+                widgetUpdates.trySend(snapshot.chats)
             }
         }
     }
@@ -1562,5 +1580,6 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         engines.close()
         voice.close()
         saves.close()
+        widgetUpdates.close()
     }
 }

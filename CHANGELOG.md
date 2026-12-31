@@ -2,6 +2,8 @@
 
 ## 2026-12-30 · 0.23.0 model discovery candidate (verification pending)
 
+- Harden encrypted workspace saves: optional reminder/brief initialization cannot terminate the save consumer, widget publication is separate and best effort, and save failures report a redacted diagnostic. The older duplicate CI run 52868886899 failed the offline picker cleanup wait, not model inference or assembly. Strengthen the cleanup test to reopen encrypted storage, verify restored model and chat state, and explicitly fail on storage errors. Exact reason for the original timeout is not established; this candidate requires fresh full verification.
+
 - Search up to 96 public GGUF repositories per query; reveal results in groups of 24. Filter by reported task and known license. Filter weight files by quantization and the measured current file budget. Show storage, RAM allowance, and the limiting factor, not a speed or loading guarantee.
 - Online catalog search matches across reported descriptions and model-ID separators. It stays scoped to the selected provider; online access is not local installation. No new entitlement or free-tier availability is assumed.
 - Benchmark shows observed median request duration in addition to existing exact-match totals. Seven new regression tests cover discovery, filtering, file budget, metadata, and median calculation. Full release checks remain mandatory. Overall 0.23 scope still requires combined cross-provider discovery and actual device benchmarks; this is a candidate, not stable approval.

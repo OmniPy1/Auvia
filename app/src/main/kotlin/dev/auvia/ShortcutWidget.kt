@@ -71,12 +71,12 @@ class ShortcutWidget : AppWidgetProvider() {
         fun publish(context: Context, chats: List<Conversation>) = synchronized(widgetMonitor) {
             val rows = if (PrivacySettings.locked(context)) emptyList() else widgetChatRows(chats)
             if (rows == shown) return@synchronized
-            shown = rows
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, ShortcutWidget::class.java))
             ids.forEach { id ->
                 manager.updateAppWidget(id, views(context, manager.getAppWidgetOptions(id), chats, id))
             }
+            shown = rows
         }
 
         private fun loadChats(context: Context): List<Conversation> =
