@@ -293,6 +293,18 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
                         Icon(if (details) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                             null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
                     }
+                    if (window != null && (route == null || route.path == TurnPath.MODEL)) {
+                        val limit = vm.currentBudget().characters
+                        val used = window.prompt.length
+                        val fraction = (used.toFloat() / limit).coerceIn(0f, 1f)
+                        val warning = window.omitted > 0 || fraction >= .9f
+                        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth(),
+                            color = if (warning) colors.error else colors.primary)
+                        Text("Prompt budget · " + (limit - used) + " characters left" +
+                            if (window.omitted > 0) " · " + window.omitted + " earlier exchanges excluded" else "",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (warning) colors.error else colors.onSurfaceVariant)
+                    }
                     if (details) {
                         HorizontalDivider(color = colors.outlineVariant.copy(alpha = .4f))
                         Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
@@ -396,6 +408,12 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
                         Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 } else {
+                    if (!vm.temporary && vm.attachment == null && (vm.chat.turns.isNotEmpty() || vm.draft.isNotBlank())) {
+                        SheetAction("Save chat snapshot", Icons.Rounded.Bookmark, canEdit && !vm.voice.running) {
+                            menu = false
+                            vm.open(vm.chat.snapshotCopy())
+                        }
+                    }
                     SheetAction("Skills", Icons.Rounded.AutoAwesome) { menu = false; go(Place.LABS) }
                     SheetAction("Connectors", Icons.Rounded.Extension) { menu = false; go(Place.CONNECTORS) }
                     SheetAction("Insert a note", Icons.Rounded.Description) { menu = false; go(Place.NOTES) }

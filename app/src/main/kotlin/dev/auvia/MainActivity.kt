@@ -457,6 +457,12 @@ private fun WorkspaceScreen(vm: AuviaModel, requested: Place?, action: String, c
                         Column(Modifier.verticalScroll(rememberScrollState())) {
                             Text(request.origin + request.route.chatPath, color = accent)
                             Text("Model · " + request.model)
+                            val warnings = remember(request) { outboundWarnings(request.prompt) }
+                            if (warnings.isNotEmpty()) Text(
+                                "Review before sharing · Possible " + warnings.joinToString(", ") +
+                                    ". Cancel to edit or remove private details.",
+                                color = MaterialTheme.colorScheme.error
+                            )
                             Text(request.reasoningDescription)
                             if (request.nativeEffort != null) Text("Higher effort may take longer and use more tokens.")
                             if (request.route == Route.WEBUI) {

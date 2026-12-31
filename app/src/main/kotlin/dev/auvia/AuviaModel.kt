@@ -632,6 +632,17 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         switchProtocol(route)
     }
 
+    internal val replyPreset get() = state.replyPresets[chatReasoningKey] ?: ReplyPreset.DEFAULT
+
+    internal fun chooseReplyPreset(preset: ReplyPreset) {
+        if (!loaded || busy || listing || importing || temporary || voice.capturing) return
+        dismiss()
+        val settings = state.replyPresets.toMutableMap()
+        settings.remove(chatReasoningKey)
+        if (preset != ReplyPreset.DEFAULT) settings[chatReasoningKey] = preset
+        update(state.copy(replyPresets = settings.entries.toList().takeLast(256).associate { it.key to it.value }))
+    }
+
     internal fun setReasoning(level: ReasoningLevel, expectedKey: String = chatReasoningKey) {
         if (!loaded || busy || listing || keyBusy || importing || pictureBusy || voice.capturing ||
             expectedKey != chatReasoningKey || level !in chatReasoningLevels || level == chatReasoning) return
@@ -642,7 +653,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     fun window(): ContextWindow? = runCatching {
         val route = if (localOnly) Route.DEVICE else state.provider
         val name = if (localOnly) deviceRequest("").model else model.trim()
-        contextWindow(chat, responseDepthStyle(chatStyle(), chatReasoning, route, name), useHistory, currentBudget())
+        contextWindow(chat, responseDepthStyle(listOf(chatStyle(), replyPreset.instruction).filter(String::isNotBlank).joinToString("\n"), chatReasoning, route, name), useHistory, currentBudget())
     }.getOrNull()
 
     private fun request(): Request? {
@@ -1247,6 +1258,11 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
             notice = "The encrypted workspace is full. Export and remove older conversations before continuing."
             return
         }
+        if (automatic && outboundWarnings(draft).isNotEmpty()) {
+            notice = "Review possible sensitive details in your draft before sending."
+            clearContinuity()
+            return
+        }
         if (!skipLookup && attachment == null && draft.isNotBlank() && draft.length <= 512) {
             pendingPhone = null
             clockAnswer(draft)?.let { turn ->
@@ -1356,6 +1372,11 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         }
         when {
             localOnly -> dispatch(null, spokenTurn)
+            automatic && foreground && outboundWarnings(req.prompt).isNotEmpty() -> {
+                // Voice grants never authorize sending flagged text without another review.
+                notice = "Possible sensitive content in voice request. Review your draft before sending."
+                clearContinuity()
+            }
             automatic && foreground -> dispatch(req, true, voiceOnly = true)
             else -> { speakPending = spokenTurn; pending = req }
         }

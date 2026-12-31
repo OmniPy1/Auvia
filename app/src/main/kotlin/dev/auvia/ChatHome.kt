@@ -171,6 +171,7 @@ internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modi
 @Composable
 private fun ReasoningControl(vm: AuviaModel, current: String, enabled: Boolean) {
     val colors = MaterialTheme.colorScheme
+    val feedback = androidx.compose.ui.platform.LocalHapticFeedback.current
     val levels = vm.chatReasoningLevels
     val modelKey = vm.chatReasoningKey
     val selected = vm.chatReasoning
@@ -186,7 +187,11 @@ private fun ReasoningControl(vm: AuviaModel, current: String, enabled: Boolean) 
                 color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
             Text(reasoningLabel(preview, vm.supportsThinkingEffort), style = MaterialTheme.typography.headlineSmall, color = colors.primary)
             ReasoningPill(position, levels.size, reasoningLabel(preview, vm.supportsThinkingEffort), enabled,
-                change = { position = it },
+                change = {
+                    if (it.roundToInt() != position.roundToInt())
+                        feedback.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                    position = it
+                },
                 commit = { vm.setReasoning(levels[position.roundToInt().coerceIn(0, levels.lastIndex)], modelKey) })
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 levels.forEach { level ->
@@ -220,6 +225,23 @@ private fun ReasoningControl(vm: AuviaModel, current: String, enabled: Boolean) 
                 ReasoningLevel.DEEP, ReasoningLevel.EXTRA -> "Request a thorough analysis with assumptions and alternatives."
             }
             Text(explanation, style = MaterialTheme.typography.bodySmall)
+            if (!vm.temporary) {
+                var presetMenu by remember(modelKey) { mutableStateOf(false) }
+                Box {
+                    TextButton(enabled = enabled, onClick = { presetMenu = true }) {
+                        Text("Reply style · " + vm.replyPreset.label)
+                        Icon(Icons.Rounded.ExpandMore, null)
+                    }
+                    DropdownMenu(expanded = presetMenu, onDismissRequest = { presetMenu = false }) {
+                        ReplyPreset.entries.forEach { option ->
+                            DropdownMenuItem(text = { Text(option.label) }, onClick = {
+                                presetMenu = false
+                                vm.chooseReplyPreset(option)
+                            })
+                        }
+                    }
+                }
+            }
             Text("Saved for this model", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
             if (!vm.supportsThinkingEffort) Text(
                 "This model has no verified native effort control here. Auvia guides the answer using instructions; device and model limits still apply.",

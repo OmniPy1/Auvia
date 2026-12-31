@@ -39,7 +39,8 @@ data class Workspace(
     val noteRevisions: List<NoteRevisions> = emptyList(),
     val projectKnowledge: List<ProjectKnowledgeItem> = emptyList(),
     val reasoning: ReasoningLevel = ReasoningLevel.DEFAULT,
-    val reasoningByModel: Map<String, ReasoningLevel> = emptyMap()
+    val reasoningByModel: Map<String, ReasoningLevel> = emptyMap(),
+    val replyPresets: Map<String, ReplyPreset> = emptyMap()
 ) {
     internal fun activeReasoningKey(): String = if (localOnly) reasoningPreferenceKey(Route.DEVICE, "",
         if (autoLocalModel) "@auto" else weightId.ifBlank { "Gemini Nano" })
@@ -65,6 +66,7 @@ data class Workspace(
         .put("facts", JSONArray().apply { facts.forEach { put(it.memoryRow()) } })
         .put("morningHour", morningHour).put("autoLocalModel", autoLocalModel)
         .put("reasoning", reasoning.name)
+        .put("replyPresets", JSONObject(replyPresets.mapValues { it.value.name }))
         .put("reasoningByModel", JSONObject(reasoningByModel.mapValues { it.value.name }))
         .put("notePast", JSONArray(notePast))
         .put("noteRevisions", JSONArray().apply { noteRevisions.forEach { put(it.encode()) } })
@@ -130,6 +132,11 @@ data class Workspace(
                 weightId = json.optString("weightId", "").also { require(it.isEmpty() || it.matches(modelId)) },
                 autoLocalModel = json.optBoolean("autoLocalModel", false),
                 reasoning = ReasoningLevel.restore(json.optString("reasoning")),
+                replyPresets = json.optJSONObject("replyPresets")?.let { obj ->
+                    obj.keys().asSequence().filter { it.length in 1..512 }.take(256).mapNotNull { key ->
+                        ReplyPreset.entries.firstOrNull { it.name == obj.optString(key) }?.let { key to it }
+                    }.toMap()
+                }.orEmpty(),
                 reasoningByModel = json.optJSONObject("reasoningByModel")?.let { obj ->
                     obj.keys().asSequence().filter { it.length in 1..512 }.take(256).mapNotNull { key ->
                         ReasoningLevel.restore(obj.optString(key)).takeIf { it != ReasoningLevel.DEFAULT }?.let { key to it }
