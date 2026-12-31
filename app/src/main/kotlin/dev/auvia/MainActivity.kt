@@ -182,6 +182,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WorkspaceScreen(vm: AuviaModel, requested: Place?, action: String, chatId: String, bubbleDraft: String, clearRequest: () -> Unit) {
     val state = vm.state
@@ -277,7 +278,7 @@ private fun WorkspaceScreen(vm: AuviaModel, requested: Place?, action: String, c
                 val layout = adaptiveLayout(maxWidth.value, maxHeight.value,
                     LocalDensity.current.fontScale * state.appearance.typePercent / 100f, page == Place.CHAT)
                 val wide = layout.rail
-                val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+                val keyboard = WindowInsets.isImeVisible
                 val compact = layout.compact
                 Row(Modifier.fillMaxSize()) {
                     if (wide && showDock) Box(Modifier.align(Alignment.CenterVertically).testTag("adaptive-side-dock")) {

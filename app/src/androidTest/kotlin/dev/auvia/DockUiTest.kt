@@ -45,6 +45,40 @@ class DockUiTest {
         }
     }
 
+    @Test fun horizontalPageGesturesCancelAndNavigateWithoutLosingDraft() {
+        val vm = model()
+        val old = ui.runOnIdle { vm.state }
+        try {
+            ui.runOnIdle {
+                vm.finishIntro()
+                vm.open(privateChat = true)
+                vm.draft = "Keep this unsent"
+                vm.update(old.copy(dock = DockPrefs()))
+            }
+            ui.onNodeWithTag("dock-CHAT").performClick()
+            val chat = ui.onNodeWithTag("page-CHAT")
+            chat.performTouchInput {
+                swipe(androidx.compose.ui.geometry.Offset(width * .65f, height * .45f),
+                    androidx.compose.ui.geometry.Offset(width * .55f, height * .45f), durationMillis = 350)
+            }
+            ui.onNodeWithTag("dock-CHAT").assertIsSelected()
+            chat.performTouchInput {
+                swipe(androidx.compose.ui.geometry.Offset(width * .85f, height * .45f),
+                    androidx.compose.ui.geometry.Offset(width * .18f, height * .45f), durationMillis = 300)
+            }
+            ui.onNodeWithTag("dock-NOTES").assertIsSelected()
+            ui.onNodeWithTag("page-NOTES").performTouchInput {
+                swipe(androidx.compose.ui.geometry.Offset(width * .18f, height * .45f),
+                    androidx.compose.ui.geometry.Offset(width * .85f, height * .45f), durationMillis = 300)
+            }
+            ui.onNodeWithTag("dock-CHAT").assertIsSelected()
+            ui.runOnIdle { assertEquals("Keep this unsent", vm.draft) }
+        } finally {
+            ui.runOnIdle { vm.open(); vm.update(old) }
+            ui.waitUntil(15000) { vm.storage.isEmpty() }
+        }
+    }
+
     @Test fun addShortcutAndOpenVoiceWithoutLosingDraft() {
         val vm = model()
         val old = ui.runOnIdle { vm.state }

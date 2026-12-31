@@ -65,7 +65,7 @@ class ChatHomeTest {
         ui.onNodeWithText("Scan PDF page").performScrollTo().assertIsDisplayed()
     }
 
-    @Test fun weatherDraftHasFullWidthFieldAndOnlyRelevantDetails() {
+    @Test fun weatherDraftFoldsToCompactFieldAndKeepsRelevantDetails() {
         val vm = ui.runOnIdle { androidx.lifecycle.ViewModelProvider(ui.activity)[AuviaModel::class.java] }
         ui.waitUntil(15000) { vm.loaded }
         val original = ui.runOnIdle { vm.state }
@@ -81,9 +81,13 @@ class ChatHomeTest {
             val add = ui.onNodeWithContentDescription("Add or use a tool").fetchSemanticsNode().boundsInRoot
             val send = ui.onNodeWithContentDescription("Review request").fetchSemanticsNode().boundsInRoot
             val details = ui.onNodeWithTag("composer-request-details").fetchSemanticsNode().boundsInRoot
-            check(field.bottom <= minOf(add.top, send.top))
-            check(field.width >= details.width * .9f)
-            check(add.right <= send.left && send.bottom <= details.top)
+            // A draft supplied without opening the IME uses the compact row.
+            // Narrow or accessibility layouts can still stack if controls need room.
+            check(field.bottom <= details.top && send.bottom <= details.top)
+            if (field.bottom > add.top) {
+                check(add.right <= field.left && field.right <= send.left)
+            } else check(field.width >= details.width * .9f)
+            check(add.right <= send.left)
             ui.onNodeWithText("Try this draft with agents").assertDoesNotExist()
             ui.onNodeWithText("Open-Meteo").assertExists()
             ui.onNodeWithTag("composer-request-details").performClick()

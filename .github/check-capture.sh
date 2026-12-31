@@ -16,7 +16,7 @@ mkdir -p capture-check
 python3 - <<'PY'
 import os, re, subprocess, time, xml.etree.ElementTree as ET
 package = os.environ["AUVIA_CAPTURE_PACKAGE"]
-def tap(label, settle=.8):
+def bounds(label):
     for attempt in range(3):
         subprocess.run(["adb","shell","rm","-f","/sdcard/auvia.xml"], check=True)
         try:
@@ -35,11 +35,21 @@ def tap(label, settle=.8):
                    for value in (node.get("text",""),node.get("content-desc",""))):
                 x,y,r,b=map(int,re.findall(r"\d+",node.get("bounds")))
                 if x >= r or y >= b: continue
-                subprocess.run(["adb","shell","input","tap",str((x+r)//2),str((y+b)//2)], check=True)
-                time.sleep(settle)
-                return
+                return x,y,r,b
     shot("unexpected-screen")
     raise RuntimeError("Could not find " + label)
+def tap(label, settle=.8):
+    x,y,r,b = bounds(label)
+    subprocess.run(["adb","shell","input","tap",str((x+r)//2),str((y+b)//2)], check=True)
+    time.sleep(settle)
+def composer_layout(expanded):
+    # The same input and add button share a row only when compact.
+    field, add = bounds("Message Auvia"), bounds("Add or use a tool")
+    delta = (add[1]+add[3]-field[1]-field[3])/2
+    if expanded:
+        assert delta > (add[3]-add[1])/2, ("IME did not expand composer", field, add)
+    else:
+        assert abs(delta) <= (add[3]-add[1])/2, ("Composer stayed expanded after keyboard dismissal", field, add)
 def shot(name):
     print("Capturing " + name, flush=True)
     result = subprocess.run(["adb","exec-out","screencap","-p"], capture_output=True, check=True, timeout=15)
@@ -77,10 +87,25 @@ back()
 tap("Add or use a tool")
 shot("files")
 back()
-tap("Message Auvia")
+# Require a real soft IME on this disposable emulator even if it has a
+# hardware keyboard. Validate both empty and nonempty dismissal paths.
+subprocess.run(["adb","shell","settings","put","secure","show_ime_with_hard_keyboard","1"],check=True)
+composer_layout(False)
+tap("Message Auvia", settle=1.2)
+composer_layout(True)
+shot("composer-ime-open")
+back()
+composer_layout(False)
+shot("composer-ime-closed")
+tap("Message Auvia", settle=1.2)
+composer_layout(True)
 subprocess.run(["adb","shell","input","text","whats%sthe%sweather"],check=True)
 back()
+composer_layout(False)
 shot("draft")
+# The text is still present and editable after collapsing the input.
+field_dump = subprocess.run(["adb","exec-out","cat","/sdcard/auvia.xml"],capture_output=True,check=True).stdout
+assert b"whats the weather" in field_dump, "Draft was lost on keyboard dismissal"
 tap("Add or use a tool")
 shot("files-with-draft")
 back()

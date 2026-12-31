@@ -59,6 +59,11 @@ internal fun readTextSelection(stream: InputStream): String {
     return String(buffer, 0, length).trim().also { require(it.isNotBlank() && '\u0000' !in it) }
 }
 
+// The IME owns the default expansion, even if Android retains text focus.
+// An explicitly enlarged editor can still be opened without a soft keyboard.
+internal fun composerExpanded(imeVisible: Boolean, explicitlyExpanded: Boolean): Boolean =
+    imeVisible || explicitlyExpanded
+
 // Keep text input and the voice session at stable composition sites when the
 // composer grows. Moving either to another row would restart the IME or audio.
 @Composable
@@ -83,7 +88,7 @@ private fun ComposerLayout(expanded: Boolean, content: @Composable () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
     val resolver = LocalContext.current.applicationContext.contentResolver
@@ -137,8 +142,21 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
     val dock = vm.state.dock
     val ms = LocalStyle.current.transitionMs
     var typing by remember { mutableStateOf(false) }
+    // Read the visibility flag, not animated inset pixels, so the editor changes
+    // structure once per keyboard transition. Focus can outlive IME dismissal.
+    val imeVisible = WindowInsets.isImeVisible
+    var wasEditingWithIme by remember(vm.chat.id) { mutableStateOf(false) }
+    LaunchedEffect(vm.chat.id, imeVisible, typing, expanded) {
+        if (imeVisible) {
+            if (typing || expanded) wasEditingWithIme = true
+        } else if (wasEditingWithIme) {
+            wasEditingWithIme = false
+            expanded = false
+            if (typing) focus.clearFocus()
+        }
+    }
     val visibleDraft = if (vm.busy && vm.liveAsk == vm.draft) "" else vm.draft
-    val expandedLayout = typing || expanded || visibleDraft.isNotBlank() || vm.attachment != null
+    val expandedLayout = composerExpanded(imeVisible && typing, expanded)
     val followup = if (vm.attachment == null && visibleDraft.isNotBlank())
         followupWeather(visibleDraft, vm.chat.turns.lastOrNull()) else null
     val route = if (vm.attachment == null && visibleDraft.isNotBlank() && visibleDraft.length <= 512) {
@@ -175,7 +193,8 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
                     BasicTextField(value = visibleDraft, onValueChange = { if (it.length <= 12000) vm.draft = it },
                         modifier = Modifier.padding(horizontal = if (expandedLayout) 11.dp else 6.dp).heightIn(min = 48.dp)
                             .onFocusChanged { typing = it.isFocused }.semantics { contentDescription = "Message Auvia" },
-                        readOnly = !canEdit, minLines = if (expanded) 4 else 1, maxLines = if (expanded) 12 else 4,
+                        readOnly = !canEdit, minLines = if (expanded) 4 else 1,
+                        maxLines = if (expanded) 12 else if (expandedLayout) 4 else 1,
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
                         cursorBrush = SolidColor(colors.primary), decorationBox = { inner ->
                             Box(Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
@@ -200,7 +219,10 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
                     }
                 }
             }
-            if (expandedLayout) Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+            // Keep approval/disclosure and attachment actions reachable even
+            // when the input itself folds back into its compact row.
+            if (expandedLayout || visibleDraft.isNotBlank() || vm.attachment != null)
+                Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                 vm.attachment?.let { file ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(file.label, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)

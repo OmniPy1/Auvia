@@ -1,5 +1,6 @@
 package dev.auvia
 
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -14,8 +15,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.unit.IntOffset
-import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -41,22 +42,26 @@ internal fun PageSurface(page: Place, dock: DockPrefs, hover: Shortcut?, enabled
     val index = dock.tabs.indexOfFirst { it.place == page }
     val move by rememberUpdatedState(open)
     val reveal by rememberUpdatedState(drawer)
+    val scope = rememberCoroutineScope()
     var drag by remember(page) { mutableFloatStateOf(0f) }
-    val settle by animateFloatAsState(drag, if (ms == 0 || drag != 0f) snap() else tween(motionDuration(ms, MotionKind.TAB), easing = motionSettle), label = "Page return")
-    val shade by animateFloatAsState(if (hover == null) 0f else 1f, if (ms == 0) snap() else tween((ms / 2).coerceAtLeast(1), easing = motionSubtle), label = "Tab preview")
+    var returnJob by remember(page) { mutableStateOf<Job?>(null) }
+    // Only the drawing layer observes drag each frame. Do not create a new
+    // composition animation target on every pointer event.
+    val shade = animateFloatAsState(if (hover == null) 0f else 1f, if (ms == 0) snap() else tween((ms / 2).coerceAtLeast(1), easing = motionSubtle), label = "Tab preview")
     var last by remember { mutableStateOf<Shortcut?>(null) }
     if (hover != null) SideEffect { last = hover }
     val face = if (page == Place.CHAT) Modifier.clip(RoundedCornerShape(
         topStart = (LocalStyle.current.corner * 1.55f).dp, topEnd = (LocalStyle.current.corner * 1.55f).dp
     )).background(colors.surfaceContainerLow) else Modifier
     Box(Modifier.fillMaxSize().testTag("page-" + page.name)
-        .pointerInput(page, dock, enabled, rtl) {
+        .pointerInput(page, dock, enabled, rtl, ms) {
             if (!enabled || (index == -1 && page != Place.CHAT)) return@pointerInput
             awaitEachGesture {
                 val first = awaitFirstDown(requireUnconsumed = false)
                 val tracker = VelocityTracker()
                 tracker.addPosition(first.uptimeMillis, first.position)
                 var active = false
+                var committed = false
                 val width = size.width.toFloat()
                 // Observe after children. A text selection, slider, carousel or list owns its drag.
                 try {
@@ -70,7 +75,10 @@ internal fun PageSurface(page: Place, dock: DockPrefs, hover: Shortcut?, enabled
                                 change.consume()
                                 val step = pageStep(delta.x, tracker.calculateVelocity().x, width) * if (rtl) -1 else 1
                                 if (step < 0 && page == Place.CHAT) reveal()
-                                else if (step != 0 && index >= 0) dock.tabs.getOrNull(index + step)?.let { move(it.place) }
+                                else if (step != 0 && index >= 0) dock.tabs.getOrNull(index + step)?.let {
+                                    committed = true
+                                    move(it.place)
+                                }
                             }
                             break
                         }
@@ -78,25 +86,40 @@ internal fun PageSurface(page: Place, dock: DockPrefs, hover: Shortcut?, enabled
                             if (change.uptimeMillis - first.uptimeMillis >= viewConfiguration.longPressTimeoutMillis) break
                             if (delta.getDistance() < viewConfiguration.touchSlop) continue
                             if (abs(delta.x) < abs(delta.y) * 1.65f) break
+                            returnJob?.cancel()
+                            returnJob = null
                             active = true
                         }
                         change.consume()
-                        drag = delta.x.coerceIn(-width, width) * .62f
+                        drag = if (ms == 0) 0f else delta.x.coerceIn(-width, width) * .62f
                     }
-                } finally { drag = 0f }
+                } finally {
+                    if (active) {
+                        if (committed || ms == 0) drag = 0f
+                        else {
+                            val start = drag
+                            if (start != 0f) returnJob = scope.launch {
+                                animate(start, 0f, animationSpec = tween(motionDuration(ms, MotionKind.TAB),
+                                    easing = motionSettle)) { value, _ -> drag = value }
+                                drag = 0f
+                            }
+                        }
+                    }
+                }
             }
-        }.offset {
-            val offset = if (ms == 0) 0f else if (drag == 0f) settle else drag
-            IntOffset(offset.roundToInt(), 0)
-        }.then(face)) {
+        }.clip(androidx.compose.ui.graphics.RectangleShape)) {
+        // Fixed hit-test coordinates: moving the visible layer must not also
+        // move the pointer recognizer's origin underneath the user's finger.
+        Box(Modifier.fillMaxSize().graphicsLayer { translationX = if (ms == 0) 0f else drag }.then(face)) {
         val background = if (page == Place.CHAT) colors.surfaceContainerLow else colors.surface
         Box(Modifier.fillMaxSize().padding(horizontal = dock.margin.dp).drawWithContent {
             drawContent()
-            if (shade > 0f) drawRect(background, alpha = shade)
+            if (shade.value > 0f) drawRect(background, alpha = shade.value)
         }) { body() }
         (hover ?: last)?.let { tab ->
-            if (shade > 0f) Icon(tab.mark.vector, null, Modifier.align(Alignment.Center)
-                .size(56.dp).graphicsLayer { alpha = shade * .58f }, tint = colors.onSurface)
+            Icon(tab.mark.vector, null, Modifier.align(Alignment.Center)
+                .size(56.dp).graphicsLayer { alpha = shade.value * .58f }, tint = colors.onSurface)
+        }
         }
     }
 }
