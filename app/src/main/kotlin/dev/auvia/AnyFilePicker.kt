@@ -228,7 +228,7 @@ internal fun anyFilePicker(vm: AuviaModel, mediaOnly: Boolean = false): () -> Un
                         current.media && mediaInfo != null -> {
                             val media = requireNotNull(mediaInfo)
                             Text("Media information", style = MaterialTheme.typography.titleMedium)
-                            Text("Metadata and selected frame previews only. No full audio transcription or video interpretation. Your media is not uploaded by Auvia.",
+                            Text("Metadata and selected frame previews only. No full audio transcription or video interpretation. The recording stays on device. You can share a single frame separately.",
                                 style = MaterialTheme.typography.bodySmall)
                             if (media.video) {
                                 if (Build.VERSION.SDK_INT < 27) Text("Scaled video frame preview requires Android 8.1 or newer.")
@@ -251,6 +251,31 @@ internal fun anyFilePicker(vm: AuviaModel, mediaOnly: Boolean = false): () -> Un
                                         val bitmap = remember(preview) { BitmapFactory.decodeByteArray(preview, 0, preview.size)?.asImageBitmap() }
                                         if (bitmap != null) Image(bitmap, "Video frame near ${mediaTime(mediaPosition ?: 0)}",
                                             Modifier.fillMaxWidth().heightIn(max = 260.dp))
+                                        val stamp = mediaTime(mediaPosition ?: 0)
+                                        val canDescribe = !scanBusy && scanRequest == 0 && !vm.importing &&
+                                            !vm.busy && !vm.voice.capturing && vm.foreground
+                                        fun reviewFrame(description: String) {
+                                            if (request != current || preview !== frame || target?.chat != vm.chat.id) return
+                                            val next = field.text + "\n\nFrame near $stamp (AI description)\n" + description
+                                            if (next.length <= 12000) field = TextFieldValue(next)
+                                            else vm.notice = "Shorten your notes to fit the frame description."
+                                        }
+                                        OutlinedButton(enabled = canDescribe, onClick = {
+                                            vm.describeOnDevice(preview) { reviewFrame(it) }
+                                        }) { Text("Describe frame on device · Gemini Nano") }
+                                        if (!vm.localOnly && !networkPolicy.offline && vm.state.provider.photoRequestSupported &&
+                                            vm.hasKey && vm.model.isNotBlank() && !vm.state.freeOnly) {
+                                            val host = vm.serverHost
+                                            val model = vm.model
+                                            val route = vm.state.provider
+                                            Text("Only this frame will be sent. Provider charges may apply.")
+                                            OutlinedButton(enabled = canDescribe, onClick = {
+                                                if (!networkPolicy.offline && !vm.localOnly && host == vm.serverHost &&
+                                                    model == vm.model && route == vm.state.provider && preview === frame) {
+                                                    vm.describePhoto(preview) { reviewFrame(it) }
+                                                }
+                                            }) { Text("Send this frame once to $model · $host") }
+                                        }
                                         Text("Frame text recognition uses on-device Latin OCR. ML Kit may send usage and diagnostics to Google.",
                                             style = MaterialTheme.typography.bodySmall)
                                         OutlinedButton(enabled = !networkPolicy.offline && !scanBusy && scanRequest == 0, onClick = { if (!networkPolicy.offline) scanRequest++ }) { Text("Read text in this frame") }

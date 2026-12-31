@@ -284,12 +284,23 @@ internal fun scanActions(vm: AuviaModel): ScanActions {
                                         finally { vm.importing = false }
                                     }
                                 }) { Text("Extract text") }
+                                OutlinedButton(enabled = available && !vm.voice.capturing, onClick = {
+                                    if (!usable()) return@OutlinedButton
+                                    vm.describeOnDevice(photo) { description ->
+                                        if (target === session.target && photo === session.photo &&
+                                            target.matches(vm.chat) && session.review != null) {
+                                            session.review = listOf(session.review.orEmpty(), description)
+                                                .filter(String::isNotBlank).joinToString("\n\n").take(32000)
+                                        }
+                                    }
+                                }) { Text("Describe on device · Gemini Nano") }
+                                Text("Review the description before adding it to any model’s draft.")
                                 Button(enabled = ready, onClick = {
                                     approval = ScanApproval(photo, vm.state.provider, vm.serverHost, vm.model, target)
                                 }) { Text("Describe with selected AI") }
                                 if (!ready && !vm.importing) Text(
                                     if (networkPolicy.offline) "Strict offline mode blocks OCR and external vision requests."
-                                    else "For an AI description, choose a configured online vision model and allow charges.",
+                                    else "For cloud descriptions, choose a configured online vision model and allow charges.",
                                     style = MaterialTheme.typography.bodySmall)
                             }
                             if (vm.importing) LinearProgressIndicator(Modifier.fillMaxWidth())

@@ -1375,6 +1375,22 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         if (found.isNotEmpty()) queueMemory(found)
     }
 
+    internal fun describeOnDevice(bytes: ByteArray, accept: (String) -> Unit) {
+        if (!foreground || busy || importing || voice.capturing) return
+        val source = chat.id
+        importing = true
+        viewModelScope.launch {
+            try {
+                val description = engines.describeLocally(bytes)
+                if (foreground && source == chat.id) accept(description)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                notice = "On-device description failed. Gemini Nano with image support must be installed. No cloud fallback."
+            } finally { importing = false }
+        }
+    }
+
     internal fun describePhoto(jpeg: ByteArray, onText: (String) -> Unit) {
         if (!foreground || busy || keyBusy || listing || importing || localOnly || !state.provider.photoRequestSupported || !hasKey || model.isBlank() || state.freeOnly) {
             notice = "Photo description needs an online model and your key, with free-only mode off."
