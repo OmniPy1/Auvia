@@ -22,6 +22,9 @@ internal fun LocalCatalog(vm: AuviaModel, chat: () -> Unit) {
     var pending by remember { mutableStateOf<DownloadModel?>(null) }
     var dolphin by rememberSaveable { mutableStateOf(false) }
     var installedQuery by rememberSaveable { mutableStateOf("") }
+    var catalogQuery by rememberSaveable { mutableStateOf("") }
+    var smallestFirst by rememberSaveable { mutableStateOf(false) }
+    var compare by remember { mutableStateOf(emptyList<DownloadModel>()) }
     val handler = LocalUriHandler.current
     Text(vm.localName + " · " + vm.localStatus, style = MaterialTheme.typography.titleMedium)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -66,12 +69,32 @@ internal fun LocalCatalog(vm: AuviaModel, chat: () -> Unit) {
     }
     if (dolphin) Text("Dolphin is designed for user control. Responses vary and may contain sensitive content.",
         style = MaterialTheme.typography.bodySmall)
-    localCatalog.filter { it.dolphin == dolphin && library.installed.none { m -> m.id == it.digest } }.forEach { item ->
+    OutlinedTextField(catalogQuery, { catalogQuery = it.take(100) }, Modifier.fillMaxWidth(),
+        label = { Text("Search this category offline") }, singleLine = true)
+    FilterChip(selected = smallestFirst, onClick = { smallestFirst = !smallestFirst },
+        label = { Text("Smallest download first") })
+    val available = offlineCatalogMatches(localCatalog, catalogQuery, dolphin,
+        library.installed.map { it.id }.toSet(), smallestFirst)
+    if (available.isEmpty()) Text("No matching downloads in this category.")
+    if (compare.isNotEmpty()) {
+        Text("Compare downloads", style = MaterialTheme.typography.titleMedium)
+        compare.forEach { candidate ->
+            Text(candidate.name + " · " + candidate.mb + " MB · " + candidate.quantization +
+                " · " + candidate.terms + "\n" + candidate.about)
+        }
+        if (compare.size == 2) Text("Download size difference: " +
+            kotlin.math.abs(compare[0].mb - compare[1].mb) + " MB")
+        TextButton(onClick = { compare = emptyList() }) { Text("Clear comparison") }
+    }
+    available.forEach { item ->
         Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
             Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(item.name, style = MaterialTheme.typography.titleMedium)
                     Text(item.about, style = MaterialTheme.typography.bodySmall)
+                    FilterChip(selected = item in compare, enabled = item in compare || compare.size < 2,
+                        onClick = { compare = if (item in compare) compare - item else compare + item },
+                        label = { Text(if (item in compare) "Comparing" else "Compare") })
                     Text(item.mb.toString() + " MB · " + item.terms, style = MaterialTheme.typography.labelSmall)
                 }
                 TextButton(enabled = enabled, onClick = { pending = item }) { Text("Download") }

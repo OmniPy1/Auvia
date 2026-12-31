@@ -17,3 +17,13 @@ internal fun onlineModelMatches(ids: List<String>, descriptions: Map<String, Str
         terms.all { word -> searchable.contains(word, true) }
     }
 }
+
+internal fun offlineCatalogMatches(models: List<DownloadModel>, query: String, dolphin: Boolean,
+                                  installed: Set<String>, smallestFirst: Boolean): List<DownloadModel> {
+    val candidates = models.filter { it.dolphin == dolphin && it.digest !in installed }
+    val matches = onlineModelMatches(candidates.map { it.digest }, candidates.associate {
+        it.digest to listOf(it.name, it.about, it.repo, it.quantization, it.terms).joinToString(" ")
+    }, query).toSet()
+    val result = candidates.filter { it.digest in matches }
+    return if (smallestFirst) result.sortedBy { it.requiredBytes } else result
+}

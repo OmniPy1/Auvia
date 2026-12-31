@@ -49,6 +49,7 @@ internal fun anyFilePicker(vm: AuviaModel, mediaOnly: Boolean = false): () -> Un
         var frame by remember(current, mediaPosition) { mutableStateOf<ByteArray?>(null) }
         var frameError by remember(current, mediaPosition) { mutableStateOf(false) }
         var scanRequest by remember(current, mediaPosition) { mutableIntStateOf(0) }
+        var scanProgress by remember(current, mediaPosition) { mutableStateOf("") }
         var scanBusy by remember(current, mediaPosition) { mutableStateOf(false) }
         var scanNotice by remember(current, mediaPosition) { mutableStateOf("") }
         var canReadMedia by remember { mutableStateOf(false) }
@@ -147,23 +148,45 @@ internal fun anyFilePicker(vm: AuviaModel, mediaOnly: Boolean = false): () -> Un
                 throw cancelled
             } catch (_: Exception) { frameError = true }
         }
-        LaunchedEffect(current, mediaPosition, scanRequest) {
-            val photo = frame ?: return@LaunchedEffect
-            val positionMs = mediaPosition ?: return@LaunchedEffect
-            if (!current.media || scanRequest == 0 || networkPolicy.offline) return@LaunchedEffect
+        LaunchedEffect(current, mediaPosition, scanRequest, networkPolicy.offline, vm.foreground, vm.chat.id) {
+            if (scanRequest == 0) return@LaunchedEffect
+            val position = mediaPosition ?: return@LaunchedEffect
+            val points = if (scanRequest == 2) mediaInfo?.positions.orEmpty() else listOf(position)
+            fun allowed() = request == current && target?.chat == vm.chat.id &&
+                !networkPolicy.offline && vm.foreground && current.media
             scanBusy = true
+            scanNotice = ""
             try {
-                val words = runInterruptible(Dispatchers.IO) { recognizeImage(photo) }
-                if (request != current || target?.chat != vm.chat.id || networkPolicy.offline) return@LaunchedEffect
-                val next = field.text + "\n\n[Frame near ${mediaTime(positionMs)} · recognized text]\n" + words
-                if (next.length <= 12000) {
-                    field = TextFieldValue(next)
-                    scanNotice = "Recognized text added below for review."
-                } else scanNotice = "Text exceeds the draft limit. Remove some text and try again."
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) { scanNotice = "No readable text, or this frame could not be scanned." }
-            finally { scanBusy = false }
+                val readings = mutableListOf<Pair<Long, String>>()
+                for ((index, at) in points.withIndex()) {
+                    if (!allowed()) return@LaunchedEffect
+                    scanProgress = "Reading frame ${index + 1} of ${points.size}"
+                    try {
+                        val bytes = frame?.takeIf { at == position } ?: runInterruptible(Dispatchers.IO) {
+                            mediaFrame(context, current.uri, at)
+                        }
+                        if (!allowed()) return@LaunchedEffect
+                        val words = runInterruptible(Dispatchers.IO) { recognizeImage(bytes) }
+                        if (words.isNotBlank()) readings.add(at to words)
+                    } catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { continue }
+                }
+                if (!allowed()) return@LaunchedEffect
+                val excerpt = sampledFrameText(readings)
+                val next = field.text + excerpt
+                scanNotice = when {
+                    excerpt.isBlank() -> "No readable text found in the selected frames."
+                    next.length > 12000 -> "Not enough room. Review a single frame or shorten your notes."
+                    else -> {
+                        field = TextFieldValue(next)
+                        "Text found in ${readings.size} of ${points.size} frames. Review the timestamps below."
+                    }
+                }
+            } finally {
+                scanBusy = false
+                scanProgress = ""
+                scanRequest = 0
+            }
         }
         val matches = remember(review, query) { review?.search(query).orEmpty() }
         val hit = if (current.search) matches.getOrNull(position) else null
@@ -232,7 +255,13 @@ internal fun anyFilePicker(vm: AuviaModel, mediaOnly: Boolean = false): () -> Un
                                             style = MaterialTheme.typography.bodySmall)
                                         OutlinedButton(enabled = !networkPolicy.offline && !scanBusy && scanRequest == 0, onClick = { if (!networkPolicy.offline) scanRequest++ }) { Text("Read text in this frame") }
                                         if (networkPolicy.offline) Text("Strict offline mode disables ML Kit scanning; frame previews still work.")
-                                        if (scanBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                                        if (media.positions.size > 1) OutlinedButton(
+                                            enabled = !networkPolicy.offline && !scanBusy && scanRequest == 0,
+                                            onClick = { scanRequest = 2 }) { Text("Read text across sampled frames") }
+                                        if (scanBusy) {
+                                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                                            TextButton(onClick = { scanRequest = 0 }) { Text("$scanProgress · Cancel") }
+                                        }
                                         if (scanNotice.isNotBlank()) Text(scanNotice, style = MaterialTheme.typography.bodySmall)
                                     } else if (frameError) Text("Could not decode a frame near this position.")
                                     else if (mediaPosition != null) LinearProgressIndicator(Modifier.fillMaxWidth())

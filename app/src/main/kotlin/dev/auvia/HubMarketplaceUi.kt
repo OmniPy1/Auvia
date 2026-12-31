@@ -80,9 +80,17 @@ internal fun HubMarketplace(vm: AuviaModel, enabled: Boolean, install: (Download
                             if (online()) { rows = found; searched = ask; pages = 1 }
                         }
                     }) { Text("Search Hugging Face") }
+                    if (rows != null) TextButton(enabled = !busy, onClick = {
+                        rows = null; query = ""; searched = ""; pages = 1; status = ""
+                    }) { Text("Back to featured models") }
                     if (rows == null) {
                         Text("Featured models", style = MaterialTheme.typography.titleMedium)
-                        featuredHubModels.forEach { model ->
+                        val featured = featuredHubModels.filter { model ->
+                            onlineModelMatches(listOf(model.repo),
+                                mapOf(model.repo to (model.name + " " + model.description)), query).isNotEmpty()
+                        }
+                        if (featured.isEmpty()) Text("No built-in featured matches. Search Hugging Face when online.")
+                        featured.forEach { model ->
                             key(model.repo) {
                                 Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                                     Column(Modifier.fillMaxWidth().padding(12.dp)) {

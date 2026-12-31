@@ -113,3 +113,13 @@ internal fun mediaFrame(context: Context, uri: Uri, position: Long): ByteArray =
         frame.recycle()
     }
 }
+
+internal fun sampledFrameText(readings: List<Pair<Long, String>>): String = buildString {
+    var previous = ""
+    for ((at, raw) in readings) {
+        val words = raw.trim()
+        if (words.isEmpty() || words == previous) continue
+        append("\n\n[Frame near ").append(mediaTime(at)).append(" · recognized text]\n").append(words)
+        previous = words
+    }
+}
