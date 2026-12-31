@@ -8,11 +8,11 @@ Intelligence without boundaries.
 
 Auvia is a native Android project for choosing models, managing personal knowledge, creating across media and supervising delegated tasks. A user should always know which account will act, what data will leave the device and how to stop the work.
 
-**Private Android 0.22.0 candidate · Verification pending**
+**Private Android 0.22.0 · Verified candidate**
 
-Last independently verified candidate: 0.19.0 (355 tests; run 52812072553). 0.20.0 is under repair verification. Option B branding uses the transparent terracotta-and-sage Auvia logo on the launcher, startup, setup and empty chat, with a continuously flowing shared-motion backdrop.
+Last independently verified candidate: 0.22.0 (384 tests; [run 52862751534](https://github.com/OmniPy1/Auvia/actions/runs/52862751534)). All requested versions 0.14.7–0.22.0 passed in order. [Candidate archive](https://github.com/OmniPy1/Auvia/actions/runs/52862751534/artifacts/18288173724). Option B branding uses the transparent terracotta-and-sage Auvia logo on the launcher, startup, setup and empty chat, with a continuously flowing shared-motion backdrop.
 
-[Product review and 16 prioritized updates](planning/PRODUCT-REVIEW.md) · [Verification record](planning/VERIFICATION.md)
+[Two-stage development workflow](planning/DEVELOPMENT-WORKFLOW.md) · [Product review and 16 prioritized updates](planning/PRODUCT-REVIEW.md) · [Verification record](planning/VERIFICATION.md)
 
 Tap the magnifier for conversation search. Drag across the icons to preview a destination and lift to switch. Open **Settings → Personal → Navigation & layout** to change the shortcuts, feedback, starting tab or full-screen chat.
 

@@ -6,7 +6,15 @@ The order below is **PROPOSED**. The underlying requirements remain approved. Th
 
 ## Current private release scope
 
-The 0.18–0.20 candidates address project knowledge, marketplace discovery, reviewed connected work and release hardening. Verify the exact source and CI evidence in [VERIFICATION.md](VERIFICATION.md). The user elected a new personal package, `dev.auvia.personal`, with encrypted migration from older installs. Owner signing credentials and physical phone/tablet acceptance remain separate requirements; the ephemeral-signed candidates and the unsigned owner handoff are not durable owner installs. Online routes are direct providers only; the historical OpenRouter references below are superseded. No public marketplace service, hosted backend or account registration was authorized.
+The independently verified 0.18–0.22 candidates address project knowledge, model-marketplace discovery, reviewed connected work, release hardening, scoped GitHub development tools, and the custom connector marketplace with offline AI tool suggestions and supervised sequential workflows. The full numbered release sequence through 0.22.0 is recorded in VERIFICATION.md. Verify the exact source and CI evidence in [VERIFICATION.md](VERIFICATION.md). The user elected a new personal package, `dev.auvia.personal`, with encrypted migration from older installs. Owner signing credentials and physical phone/tablet acceptance remain separate requirements; the ephemeral-signed candidates and the unsigned owner handoff are not durable owner installs. Online routes are direct providers only; the historical OpenRouter references below are superseded. No public marketplace service, hosted backend or account registration was authorized.
+
+## Proposed next numbered release work
+
+- **0.23.0 · Model discovery and device fit:** improve cross-provider metadata search, catalog paging, model family and capability filters, compatibility explanation and benchmarks. Separate hosted access from locally installable weights; never label provider-restricted free models as available.
+- **0.24.0 · Connected workflows:** extend reviewed workflow support to remote MCP tools with schema and server identity binding, further documented direct service connectors, and real-account authorization checks. External OAuth client registration and user authorization remain prerequisites.
+- **0.25.0 · Personal daily-use acceptance:** owner-controlled stable signing, encrypted migration on actual OnePlus/tablet, performance and accessibility regressions, release update and restore tests. Physical device/account outcomes require actual tests, not emulator inference.
+
+These are proposed follow-on milestones, not claims of implementation or approval to perform live account actions. Use the fast development path for routine changes and retain the independent full verification gate per numbered release.
 
 ## 0.10 daily-use checks (historical, superseded where noted)
 

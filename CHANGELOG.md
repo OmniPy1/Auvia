@@ -1,17 +1,17 @@
 # Change history
 
-## 2026-12-30 · 0.22.0 connector marketplace candidate (verification pending)
+## 2026-12-30 · 0.22.0 connector marketplace candidate (384 tests passed)
 
 - Search and configure custom public HTTPS JSON endpoints, with scoped credentials and explicit non-GET permissions; starter GitLab public projects, Notion identity and Slack identity configurations. No request is sent at installation.
 - Build up to five sequential GitHub/API steps, optionally ask the current ready local model for a restricted tool-ID sequence, fill fields manually, approve each exact action. No automatic previous-result forwarding or write replay.
 - Encrypted metadata-only execution history, cancellation, unresolved-write blocking and manual verified-outcome reconciliation. Generic HTTP acceptance is not proof of a business effect. Native Google reads and manually reviewed MCP remain separate; arbitrary service/OAuth support is not claimed.
 
-## 2026-12-30 · 0.21.0 GitHub developer candidate (verification pending)
+## 2026-12-30 · 0.21.0 GitHub developer candidate (375 tests passed)
 
 - Adds reviewed direct repository reads, text file commits, branch creation, issue changes, PR creation, Actions lists/logs/dispatch. Fine-grained scoped token, no automatic write retries or token sharing with AI. A user can edit a read result before inserting it into a diagnosis draft.
-- 0.20 repair: the initial run 52814528725 assembled and passed lint/JVM but failed two emulator tests. Repair uses a deterministic landscape viewport and tests authenticated intent delivery without launching a duplicate activity. No verification claim until the repair passes.
+- 0.20 repair: the initial run 52814528725 assembled and passed lint/JVM but failed two emulator tests. Repair uses a deterministic landscape viewport and tests authenticated intent delivery without launching a duplicate activity. The later exact 0.20/0.21/0.22 sources passed all required independent CI gates. See planning/VERIFICATION.md for evidence.
 
-## 2026-12-30 · 0.20.0 release-hardening candidate (verification pending)
+## 2026-12-30 · 0.20.0 release-hardening candidate (366 tests passed)
 
 - **Release hardening:** private release discovery selects the newest published personal version and requires exact GitHub asset byte count and SHA-256 in addition to same-package, same-signer and newer-APK checks. Downloads/copies are cancellable before installer commit, and Android still requires confirmation. A signed local APK remains the fallback. No owner certificate is generated or claimed by the candidate.
 - **Encrypted recovery:** a separate Verify encrypted backup action authenticates and decodes a copy without importing any text. Import reports completion only after the exact encrypted workspace save is confirmed; if it cannot be confirmed, a warning is shown. Project instructions and work history survive a project with no remaining chats, subject to explicit backup selections.

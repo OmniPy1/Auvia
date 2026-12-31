@@ -1,10 +1,12 @@
-# Auvia · private Android candidate 0.22.0 (verification pending)
+# Auvia · private Android candidate 0.22.0 (verified)
 
-**Development in progress** · [Build evidence](planning/VERIFICATION.md) · [Remaining milestones](planning/DELIVERY.md) · [Full directive](planning/DIRECTIVE-AUDIT.md)
+**Verified private candidate · 384 tests, no failures or skips** · [Build evidence](planning/VERIFICATION.md) · [Remaining milestones](planning/DELIVERY.md) · [Full directive](planning/DIRECTIVE-AUDIT.md)
 
 The table describes source behavior. For executed checks and limitations, use the linked evidence. Use synthetic data during evaluation.
 
 ## Current candidate
+
+[Verified APK, source and checksums](https://github.com/OmniPy1/Auvia/actions/runs/52862751534/artifacts/18288173724) · [Full workflow](https://github.com/OmniPy1/Auvia/actions/runs/52862751534) · [Visual evidence](https://github.com/OmniPy1/Auvia/actions/runs/52862751534/artifacts/18288544510). Candidate signing is disposable; a personal owner package remains a separately signed installation.
 
 - **Connector marketplace:** editable public HTTPS API endpoint configurations, GitLab/Notion/Slack starter templates, separate encrypted scoped credentials, explicit reviewed write permissions, up to five sequential native GitHub/custom API steps, optional local AI tool choice, bounded response excerpts, cancellation, and encrypted receipt history with manual uncertainty reconciliation. Google OAuth registration and live account permissions remain external prerequisites. Remote MCP continues to support separately reviewed calls; it is not yet a workflow step. No server or autonomous actions.
 

@@ -50,6 +50,8 @@ The server fields take an HTTPS origin only, without a path, password or query. 
 2. For cloud chat choose a supported direct provider and enter that provider's key in its masked settings field. A ChatGPT or other consumer subscription is not automatically an API account. Refresh available models where supported, or enter a supported model ID. Review the exact sending destination, prompt and cost information. Pricing and quota availability may change; unknown costs are not zero.
 3. Choose a particular model and route or review the router recommendation. No silent provider fallback. Model instructions are local preferences and become part of a future reviewed prompt.
 
+Free hosted model names are not necessarily downloadable weights. Search for an actual public compatible GGUF file in the offline marketplace. OpenCode's [free-hosted chat access](https://opencode.ai/docs/console/api/inference) is restricted to its own app; Auvia does not claim or bypass that access. Online models selected from direct providers use their legitimate account access and do not install local weights.
+
 ## Connector marketplace and workflows
 
 Search the built-in directory and installed custom APIs. Under Install direct API connectors, select a documented starter connector or add a trusted public HTTPS endpoint. Use only a narrowly scoped provider credential; select its supported header method (Bearer, X-API-Key or GitLab PRIVATE-TOKEN). Never include credentials in endpoint query strings, names, request bodies or chat. Installation saves configuration only; the first reviewed action actually contacts the provider. Non-GET operations require a separate local write grant. Revoking writes or disconnecting prevents further use; revoke credentials at the provider too.
@@ -92,7 +94,7 @@ The chat waveform opens a foreground voice session. In Voice settings choose **V
 ## Live lookups
 
 - Standalone requests for your current time or date use the device clock and time zone. Asking for the weather can open the lookup even before an offline model is installed.
-- For sourced context use an supported direct search-capable model or configure the optional Brave Search key in Providers; review the exact outgoing question and the resulting sources. Free-only mode is conservative and is not an account spending cap.
+- For sourced context use a supported direct search-capable model or configure the optional Brave Search key in Providers; review the exact outgoing question and the resulting sources. Free-only mode is conservative and is not an account spending cap.
 
 Ask “What's the weather?” with the waveform, or type “Will it rain in Iowa City tomorrow?” and tap send. English weather questions use a separate lookup before model selection. No inference key, model download or AI credits are needed. A location question can open a network confirmation even in on-device mode. Cancel keeps the question. **Ask model instead** follows the ordinary chat path and may lack live data.
 

@@ -1,4 +1,48 @@
-# Verification record · 2026-12-29
+# Verification record
+
+## Current verified sequence · December 30, 2026
+
+All runs listed below completed successfully with zero failures or skips in their recorded suites. This sequence includes every requested version from 0.14.7 through 0.22.0. Each independently verified candidate passed its applicable required release checks; no older failure has been relabeled a success.
+
+| Version | Exact successful workflow run | Core JVM | App JVM | Installed Android | Total |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 0.14.7 | [52725055602](https://github.com/OmniPy1/Auvia/actions/runs/52725055602) | 14 | 265 | 42 | **321** |
+| 0.14.8 | [52728797643](https://github.com/OmniPy1/Auvia/actions/runs/52728797643) | 14 | 267 | 42 | **323** |
+| 0.15.0 | [52733180649](https://github.com/OmniPy1/Auvia/actions/runs/52733180649) | 15 | 269 | 42 | **326** |
+| 0.16.0 | [52800958217](https://github.com/OmniPy1/Auvia/actions/runs/52800958217) | 15 | 273 | 42 | **330** |
+| 0.17.0 | [52805404173](https://github.com/OmniPy1/Auvia/actions/runs/52805404173) | 15 | 279 | 43 | **337** |
+| 0.18.0 | [52809995768](https://github.com/OmniPy1/Auvia/actions/runs/52809995768) | 15 | 286 | 44 | **345** |
+| 0.19.0 | [52812072553](https://github.com/OmniPy1/Auvia/actions/runs/52812072553) | 15 | 295 | 45 | **355** |
+| 0.20.0 | [52860076387](https://github.com/OmniPy1/Auvia/actions/runs/52860076387) | 15 | 304 | 47 | **366** |
+| 0.21.0 | [52860082399](https://github.com/OmniPy1/Auvia/actions/runs/52860082399) | 15 | 312 | 48 | **375** |
+| 0.22.0 | [52862751534](https://github.com/OmniPy1/Auvia/actions/runs/52862751534) | 15 | 319 | 50 | **384** |
+
+### Latest release evidence
+
+| Version | Exact source commit | Candidate archive | SHA-256 of archive | Motion capture |
+| --- | --- | --- | --- | --- |
+| 0.18.0 | `3d472991462b0ce5bcd358b82e3dbe1bd2c2fe22` | [18267866341](https://github.com/OmniPy1/Auvia/actions/runs/52809995768/artifacts/18267866341) | `fd466e32c1dbe0f0f9455d3ea759aa03b7ce376dde28039bf4047bdbff577c17` | [18267083423](https://github.com/OmniPy1/Auvia/actions/runs/52809995768/artifacts/18267083423) |
+| 0.19.0 | `29a3fd16b1950ed279a543db7d8b9d246c5dfd6c` | [18267058064](https://github.com/OmniPy1/Auvia/actions/runs/52812072553/artifacts/18267058064) | `f3dd18ab4b46b7f8c74f62ef15838be4a9c74113d3b47d4fb4d684737323066b` | [18266557840](https://github.com/OmniPy1/Auvia/actions/runs/52812072553/artifacts/18266557840) |
+| 0.20.0 | `f7b86ba3655adbcbb29d3945dee8f46841ad4f30` | [18288077175](https://github.com/OmniPy1/Auvia/actions/runs/52860076387/artifacts/18288077175) | `313055f2026d3ba85cd9b50c74cab81e03ceb286da040f39ead6e1eead40643a` | [18288611324](https://github.com/OmniPy1/Auvia/actions/runs/52860076387/artifacts/18288611324) |
+| 0.21.0 | `1cf1033fc48bacceacea73057338ea9f94b52a4a` | [18286664559](https://github.com/OmniPy1/Auvia/actions/runs/52860082399/artifacts/18286664559) | `ef169258b00715eca17080ba7092948928ebb1f883c34cfbcf84c218220f3ea0` | [18287047519](https://github.com/OmniPy1/Auvia/actions/runs/52860082399/artifacts/18287047519) |
+| 0.22.0 | `5667ab60e0ef8091423e0f98126f73b7e6c57240` | [18288173724](https://github.com/OmniPy1/Auvia/actions/runs/52862751534/artifacts/18288173724) | `2f6eea8273da72462c7b8855b8d4afdb4285ac0d0b639f3f3227b63c5b47a521` | [18288544510](https://github.com/OmniPy1/Auvia/actions/runs/52862751534/artifacts/18288544510) |
+
+0.20–0.22 passed release lint, candidate assembly and signature/package checks, actual Android instrumentation, screenshot-based setup, Home and Settings checks, and unsigned personal assembly. Moving-pixel counts for welcome/Home were respectively 23,120/12,941; 21,120/12,974; and 21,623/12,937. The artifact manifest includes checksums for the APK and source archive. Candidate files are retained for seven days and visual files for two days at GitHub; the source commits and run records remain.
+
+### Fast development path (not release evidence)
+
+After independent 0.22 release verification, [52865502304](https://github.com/OmniPy1/Auvia/actions/runs/52865502304) passed with 334 JVM tests, debug lint, APK assembly and debug package/signature checks. It used the new `dev/**` fast development workflow and intentionally ran no installed Android or visual checks. See [workflow guidance](DEVELOPMENT-WORKFLOW.md). The full 0.22 candidate evidence remains run 52862751534, not the fast run.
+
+### Repair history and actual limitations
+
+- 0.20 first failed two Android tests in [52814528725](https://github.com/OmniPy1/Auvia/actions/runs/52814528725): landscape rail on the undersized default 320×640 emulator and the unsigned-shortcut activity lifecycle. The subsequent live display resize caused emulator disconnection, also affecting the 0.21/0.22 initial checks. Boot-time Pixel 2 hardware profile and software rendering removed that infrastructure failure. Release tests stayed mandatory.
+- Full-suite reruns identified a remaining shortcut teardown failure: the activity replaced its original launcher intent when consuming a new intent. The app now consumes incoming shortcut payloads once without replacing launch identity. The test checks rejected unsigned/tampered payloads, a valid signed bubble draft, unchanged launch identity and no inference.
+- A further 0.22 run [52860088866](https://github.com/OmniPy1/Auvia/actions/runs/52860088866) stopped before tests because the emulator accessibility dump returned no file. The bounded launcher-readiness loop now retries that transient condition without relaxing its accessibility/ANR checks. A local mock regression exercise passed, and the subsequent complete 0.22 run passed.
+- The exact 0.20, 0.21 and 0.22 source commits were each promoted by fast-forward to `feature/auvia-0.14` after independent successful runs. No physical OnePlus 15 or Galaxy Tab S7 acceptance, live user credential/account operations, or durable personal signing is asserted. GitHub writes, custom HTTP actions and model suggestions use actual request construction and reviewed UI, but external account permissions, live service effects and local model planning quality still need real account/device acceptance. Google OAuth client registration remains external. Remote MCP stays separately supervised; generic workflow execution supports GitHub/custom HTTPS JSON endpoints rather than arbitrary OAuth or every protocol.
+
+---
+
+## Historical development evidence
 
 ## 0.14.7 private Android candidate · retest pending
 
