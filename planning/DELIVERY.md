@@ -8,13 +8,17 @@ The order below is **PROPOSED**. The underlying requirements remain approved. Th
 
 The independently verified 0.18–0.22 candidates address project knowledge, model-marketplace discovery, reviewed connected work, release hardening, scoped GitHub development tools, and the custom connector marketplace with offline AI tool suggestions and supervised sequential workflows. The full numbered release sequence through 0.23.0 is recorded in VERIFICATION.md. Verify the exact source and CI evidence in [VERIFICATION.md](VERIFICATION.md). The user elected a new personal package, `dev.auvia.personal`, with encrypted migration from older installs. Owner signing credentials and physical phone/tablet acceptance remain separate requirements; the ephemeral-signed candidates and the unsigned owner handoff are not durable owner installs. Online routes are direct providers only; the historical OpenRouter references below are superseded. No public marketplace service, hosted backend or account registration was authorized.
 
-## Proposed next numbered release work
+## Owner-approved numbered roadmap and final acceptance
 
-- **0.23.0 · Verified candidate (392 tests):** bounded offline catalog paging, task/license/quantization filters, device-fit explanation, provider-specific name/description matching, median benchmark measurement, workspace persistence repair and shared widget branding. Combined cross-provider discovery, unrestricted API paging and actual device benchmarks remain open; do not claim provider-restricted free models are available. Carry those remaining checks forward without skipping 0.24.0.
-- **0.24.0 · Connected workflows:** extend reviewed workflow support to remote MCP tools with schema and server identity binding, further documented direct service connectors, and real-account authorization checks. External OAuth client registration and user authorization remain prerequisites.
-- **0.25.0 · Personal daily-use acceptance:** owner-controlled stable signing, encrypted migration on actual OnePlus/tablet, performance and accessibility regressions, release update and restore tests. Physical device/account outcomes require actual tests, not emulator inference.
+The [1.0.0 release completion contract](RELEASE-1.0.0.md) restores the owner's original milestone order and requires all original and additive feature requirements to be verified complete. Passing candidates do not close partial scope. Keep the 72 original gates and expanded 29-section audit active.
 
-0.24.0 and 0.25.0 remain follow-on milestones, not claims of implementation or approval to perform live account actions. Use the fast development path for routine changes and retain the independent full verification gate per numbered release.
+- **0.23.0 · Verified candidate (392 tests):** bounded offline catalog paging, task/license/quantization filters, device-fit explanation, provider-specific name/description matching, median benchmark measurement, workspace persistence repair and shared widget branding. Interactive creation studios and other earlier scope gaps remain open, including combined cross-provider discovery and physical-device benchmarks.
+- **0.24.0 · Android assistant and live screen intelligence:** permission-bound screen understanding, reviewed Android actions and privacy. Carry over reviewed MCP-connected workflows, additional documented direct service connectors, and real-account authorization checks.
+- **0.25.0 · Cross-device synchronization:** opt-in encrypted sync, conflict resolution, revocation, offline continuity, and actual OnePlus/tablet acceptance. Establish durable owner signing and migration without losing data. No unapproved hosted server.
+- **0.26.0 · Performance, security, animations and design refinements:** close the measurable device, accessibility, security, cohesion and stability gaps.
+- **1.0.0 · Complete verified stable release:** every earlier and subsequent approved feature, tweak and integration is verified complete, including physical-device and live-account requirements. No partial feature, placeholder, skipped acceptance gate or unapproved scope reduction can be treated as done.
+
+Use the fast development path for routine changes and retain the independent full verification gate per numbered release. External OAuth registration and user authorizations remain prerequisites; scope, licensing, platform restrictions and owner/device access must be resolved rather than silently omitted.
 
 ## 0.10 daily-use checks (historical, superseded where noted)
 
