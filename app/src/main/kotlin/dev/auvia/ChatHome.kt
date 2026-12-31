@@ -84,7 +84,7 @@ internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modi
             ) { showModels ->
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                     if (!showModels) {
-                        ReasoningControl(vm, current, ready)
+                        key(vm.chatReasoningKey) { ReasoningControl(vm, current, ready) }
                         Spacer(Modifier.height(10.dp))
                         Surface(onClick = { browse = true }, enabled = ready,
                             shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -185,7 +185,12 @@ private fun ReasoningControl(vm: AuviaModel, current: String, enabled: Boolean) 
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             Text(if (vm.supportsThinkingEffort) "Thinking effort" else "Answer depth",
                 color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
-            Text(reasoningLabel(preview, vm.supportsThinkingEffort), style = MaterialTheme.typography.headlineSmall, color = colors.primary)
+            androidx.compose.animation.Crossfade(
+                targetState = preview, animationSpec = tween(duration.coerceIn(0, 110)),
+                label = "Thinking level"
+            ) { level ->
+                Text(reasoningLabel(level, vm.supportsThinkingEffort), style = MaterialTheme.typography.headlineSmall, color = colors.primary)
+            }
             ReasoningPill(position, levels.size, reasoningLabel(preview, vm.supportsThinkingEffort), enabled,
                 change = {
                     if (it.roundToInt() != position.roundToInt())
@@ -224,7 +229,7 @@ private fun ReasoningControl(vm: AuviaModel, current: String, enabled: Boolean) 
                 ReasoningLevel.BALANCED -> "Request detail and relevant tradeoffs."
                 ReasoningLevel.DEEP, ReasoningLevel.EXTRA -> "Request a thorough analysis with assumptions and alternatives."
             }
-            Text(explanation, style = MaterialTheme.typography.bodySmall)
+            Text(explanation, minLines = if (vm.supportsThinkingEffort) 3 else 2, style = MaterialTheme.typography.bodySmall)
             if (!vm.temporary) {
                 var presetMenu by remember(modelKey) { mutableStateOf(false) }
                 Box {
@@ -258,59 +263,66 @@ private fun ReasoningPill(position: Float, count: Int, label: String, enabled: B
     val colors = MaterialTheme.colorScheme
     val motion = LocalStyle.current.transitionMs
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val fraction = androidx.compose.animation.core.animateFloatAsState(
-        (position / (count - 1)).coerceIn(0f, 1f),
-        tween(if (motion == 0) 0 else (motion / 2).coerceIn(60, 160), easing = motionSettle),
-        label = "Reasoning pill position")
-    val alpha = if (enabled) 1f else .45f
-    val fillBrush = remember(colors.tertiaryContainer, colors.primaryContainer, rtl) {
-        val stops = listOf(colors.tertiaryContainer, colors.primaryContainer)
-        Brush.horizontalGradient(if (rtl) stops.asReversed() else stops)
+    val last = (count - 1).coerceAtLeast(1).toFloat()
+    val fraction = remember(count) { androidx.compose.animation.core.Animatable(position / last) }
+    var dragging by remember(count, enabled, rtl) { mutableStateOf(false) }
+    // Read pointer samples in draw only. The sheet needs only the nearest level.
+    val pointer = remember(count, enabled, rtl) { mutableFloatStateOf(Float.NaN) }
+    var releaseId by remember { mutableIntStateOf(0) }
+    LaunchedEffect(position, dragging, motion, enabled, rtl, count, releaseId) {
+        if (!dragging) {
+            val released = pointer.floatValue
+            if (released.isFinite()) {
+                fraction.snapTo(released)
+                pointer.floatValue = Float.NaN
+            }
+            val target = (position / last).coerceIn(0f, 1f)
+            if (motion == 0) fraction.snapTo(target)
+            else fraction.animateTo(target, tween(
+                if (released.isFinite()) (motion / 2).coerceIn(90, 150) else motion.coerceIn(160, 260),
+                easing = androidx.compose.animation.core.LinearOutSlowInEasing))
+        }
     }
-    Box(Modifier.fillMaxWidth().height(56.dp), contentAlignment = Alignment.Center) {
+    val alpha = if (enabled) 1f else .45f
+    Box(Modifier.fillMaxWidth().height(72.dp), contentAlignment = Alignment.Center) {
         Canvas(Modifier.matchParentSize()) {
-            val height = 48.dp.toPx().coerceAtMost(size.height)
-            val top = (size.height - height) / 2f
-            val radius = height / 2f
-            val inset = 24.dp.toPx().coerceAtMost(size.width / 2)
+            val radius = minOf(size.height / 2f, size.width / 2f)
+            val top = center.y - radius
+            val inset = radius
             val span = (size.width - 2 * inset).coerceAtLeast(0f)
-            fun xAt(f: Float) = inset + span * if (rtl) 1f - f else f
-            val x = xAt(fraction.value)
+            fun xAt(f: Float) = inset + span * (if (rtl) 1f - f else f)
+            val raw = pointer.floatValue
+            val x = xAt(if (raw.isFinite()) raw else fraction.value)
             val startX = xAt(0f)
-            drawRoundRect(colors.surfaceContainerLowest.copy(alpha = alpha),
-                Offset(0f, top), Size(size.width, height), CornerRadius(radius))
-            val fillInset = 4.dp.toPx()
-            val thumbRadius = 17.dp.toPx().coerceAtMost(radius - fillInset)
-            val left = (minOf(startX, x) - thumbRadius - fillInset).coerceAtLeast(fillInset)
-            val right = (maxOf(startX, x) + thumbRadius + fillInset).coerceAtMost(size.width - fillInset)
-            if (right > left) drawRoundRect(
-                fillBrush,
-                Offset(left, top + fillInset), Size(right - left, height - 2 * fillInset),
-                CornerRadius(radius - fillInset), alpha = alpha)
+            drawRoundRect(colors.surfaceVariant.copy(alpha = alpha),
+                Offset(0f, top), Size(size.width, 2 * radius), CornerRadius(radius))
+            val fillRadius = radius * .67f
+            drawRoundRect(colors.primary.copy(alpha = alpha),
+                Offset(minOf(startX, x) - fillRadius, center.y - fillRadius),
+                Size(kotlin.math.abs(x - startX) + 2 * fillRadius, 2 * fillRadius),
+                CornerRadius(fillRadius))
             repeat(count) { index ->
-                val tick = xAt(index.toFloat() / (count - 1))
-                drawCircle(colors.onSurfaceVariant.copy(alpha = .46f * alpha), 2.5.dp.toPx(), Offset(tick, center.y))
+                val tick = xAt(index / last)
+                val filled = if (rtl) tick >= x else tick <= x
+                val dot = if (filled) colors.onPrimary else colors.onSurfaceVariant
+                drawCircle(dot.copy(alpha = .42f * alpha), 5.dp.toPx(), Offset(tick, center.y))
             }
-            drawCircle(colors.primary.copy(alpha = alpha), thumbRadius, Offset(x, center.y))
-            // Auvia's small waveform detail distinguishes the moving thumb.
-            listOf(7f, 13f, 7f).forEachIndexed { index, line ->
-                val dx = (index - 1) * 4.dp.toPx()
-                val half = line.dp.toPx() / 2
-                drawLine(colors.onPrimary.copy(alpha = alpha), Offset(x + dx, center.y - half),
-                    Offset(x + dx, center.y + half), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
-            }
+            val thumb = if (colors.surface.luminance() < .5f) Color.White else colors.onPrimary
+            drawCircle(thumb.copy(alpha = alpha), fillRadius * .86f, Offset(x, center.y))
         }
         // Use absolute coordinates on the painted rail, including both end caps.
         // A relative drag from a padded transparent slider could stop one tick short.
         val currentPosition = rememberUpdatedState(position)
         val latestChange by rememberUpdatedState(change)
         val latestCommit by rememberUpdatedState(commit)
-        val last = (count - 1).toFloat()
         val density = androidx.compose.ui.platform.LocalDensity.current
-        val insetPx = with(density) { 24.dp.toPx() }
-        fun move(x: Float, width: Int) {
+        val insetPx = with(density) { 36.dp.toPx() }
+        fun move(x: Float, width: Int, tracking: Boolean = false) {
             val fractionAtX = ((x - insetPx) / (width - 2f * insetPx).coerceAtLeast(1f)).coerceIn(0f, 1f)
-            latestChange(((if (rtl) 1f - fractionAtX else fractionAtX) * last).roundToInt().toFloat())
+            val f = if (rtl) 1f - fractionAtX else fractionAtX
+            if (tracking) pointer.floatValue = f
+            val next = (f * last).roundToInt().toFloat()
+            latestChange(next)
         }
         Box(Modifier.matchParentSize().testTag("chat-reasoning-slider")
             .progressSemantics(position, 0f..last, count - 2)
@@ -337,12 +349,12 @@ private fun ReasoningPill(position: Float, count: Int, label: String, enabled: B
                 if (enabled) {
                     var initial = 0f
                     detectHorizontalDragGestures(
-                        onDragStart = { initial = currentPosition.value },
-                        onDragCancel = { latestChange(initial) },
-                        onDragEnd = { latestCommit() }
+                        onDragStart = { initial = currentPosition.value; dragging = true },
+                        onDragCancel = { dragging = false; releaseId++; latestChange(initial) },
+                        onDragEnd = { dragging = false; releaseId++; latestCommit() }
                     ) { event, _ ->
                         event.consume()
-                        move(event.position.x, size.width)
+                        move(event.position.x, size.width, tracking = true)
                     }
                 }
             })
