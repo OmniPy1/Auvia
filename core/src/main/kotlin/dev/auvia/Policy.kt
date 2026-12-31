@@ -41,7 +41,38 @@ enum class Route(
     }
 }
 
-data class Request(val route: Route, val origin: String, val model: String, val prompt: String, val attachmentId: String? = null) {
+enum class ReasoningLevel(val label: String, val effort: String?) {
+    DEFAULT("Auto", null), QUICK("Quick", "low"), BALANCED("Balanced", "medium"), DEEP("Deep", "high");
+
+    val depthInstruction: String get() = when (this) {
+        DEFAULT -> ""
+        QUICK -> "Answer directly and concisely. Prioritize the key result."
+        BALANCED -> "Consider relevant details and tradeoffs, and give a clear, proportionate explanation."
+        DEEP -> "Check assumptions, consider alternatives and edge cases, and give a thorough explanation with uncertainties. Provide a concise rationale, not private reasoning."
+    }
+
+    companion object {
+        fun restore(value: String) = entries.firstOrNull { it.name == value } ?: DEFAULT
+    }
+}
+
+// Conservative support list for the direct OpenAI Chat Completions endpoint.
+// Unknown models and other endpoints receive response-depth guidance only.
+fun nativeReasoning(route: Route, model: String): Boolean = route == Route.OPENAI &&
+    model in setOf("gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-sol",
+        "gpt-6-astra", "gpt-5.5", "gpt-5.4", "gpt-5", "gpt-5-mini", "gpt-5-nano",
+        "o3", "o3-mini", "o4-mini")
+
+fun responseDepthStyle(style: String, level: ReasoningLevel, route: Route, model: String): String =
+    listOf(style, if (nativeReasoning(route, model)) "" else level.depthInstruction)
+        .filter(String::isNotBlank).joinToString("\n")
+
+data class Request(val route: Route, val origin: String, val model: String, val prompt: String,
+                   val attachmentId: String? = null, val reasoning: ReasoningLevel = ReasoningLevel.DEFAULT) {
+    val nativeEffort get() = if (nativeReasoning(route, model)) reasoning.effort else null
+    val reasoningDescription get() = if (nativeReasoning(route, model)) "Thinking effort · " + reasoning.label
+        else "Answer depth · " + reasoning.label
+
     fun authorized(localOnly: Boolean, approved: Request?): Boolean {
         if (prompt.isBlank() || prompt.length > chatBudget(route, model).characters) return false
         if (attachmentId != null && route != Route.WEBUI) return false

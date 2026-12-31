@@ -441,6 +441,8 @@ private fun WorkspaceScreen(vm: AuviaModel, requested: Place?, action: String, c
                         Column(Modifier.verticalScroll(rememberScrollState())) {
                             Text(request.origin + request.route.chatPath, color = accent)
                             Text("Model · " + request.model)
+                            Text(request.reasoningDescription)
+                            if (request.nativeEffort != null) Text("Higher effort may take longer and use more tokens.")
                             if (request.route == Route.WEBUI) {
                                 Text("Uses the session API key for this Open WebUI server.")
                                 vm.attachment?.let { file ->

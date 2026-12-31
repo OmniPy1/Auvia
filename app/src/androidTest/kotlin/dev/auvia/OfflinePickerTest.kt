@@ -78,6 +78,30 @@ class OfflinePickerTest {
         }
     }
 
+    @Test fun reasoningChoiceUpdatesOfflineChatWithoutChangingModel() {
+        val vm = ui.runOnIdle { ViewModelProvider(ui.activity)[AuviaModel::class.java] }
+        ui.waitUntil(15000) { vm.loaded && !vm.keyBusy }
+        val before = ui.runOnIdle { vm.state }
+        val offline = networkPolicy.offline
+        try {
+            ui.runOnIdle { networkPolicy.setOffline(true); vm.useDevice("") }
+            ui.onNodeWithContentDescription("Choose model").performClick()
+            ui.onNodeWithText("Answer depth").assertExists()
+            ui.onNodeWithTag("chat-reasoning-deep").performScrollTo().performClick()
+            ui.runOnIdle {
+                assertEquals(ReasoningLevel.DEEP, vm.state.reasoning)
+                assertTrue(vm.localOnly)
+                assertEquals("", vm.state.weightId)
+                vm.draft = "Explain gravity"
+                assertTrue(vm.window()!!.prompt.contains("Check assumptions"))
+            }
+            ui.onNodeWithContentDescription("Close model picker").performClick()
+        } finally {
+            ui.runOnIdle { networkPolicy.setOffline(offline); vm.update(before) }
+            ui.waitUntil(15000) { vm.storage.isEmpty() }
+        }
+    }
+
     @Test fun modelMarketplaceCanBrowseControlsButCannotSearchInStrictOffline() {
         val vm = ui.runOnIdle { ViewModelProvider(ui.activity)[AuviaModel::class.java] }
         ui.waitUntil(15000) { vm.loaded && !vm.keyBusy }

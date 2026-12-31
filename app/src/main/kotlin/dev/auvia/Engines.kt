@@ -298,6 +298,7 @@ internal fun catalogEndpoint(origin: String, route: Route): HttpUrl {
 
 internal fun chatPayload(request: Request): JSONObject {
     val payload = JSONObject().put("model", request.model).put("stream", true)
+    request.nativeEffort?.let { payload.put("reasoning_effort", it) }
     if (request.route == Route.PERPLEXITY) {
         require(request.model.startsWith("perplexity/"))
         return payload.put("input", request.prompt).put("store", false)

@@ -4,6 +4,13 @@ import org.junit.Test
 import org.junit.Assert.*
 
 class WorkspaceTest {
+    @Test fun reasoningPreferencePersistsAndOldWorkspacesDefault() {
+        val selected = Workspace(reasoning = ReasoningLevel.DEEP)
+        assertEquals(ReasoningLevel.DEEP, Workspace.decode(selected.encode()).reasoning)
+        val old = org.json.JSONObject(selected.encode()).apply { remove("reasoning") }
+        assertEquals(ReasoningLevel.DEFAULT, Workspace.decode(old.toString()).reasoning)
+        assertEquals(ReasoningLevel.DEFAULT, ReasoningLevel.restore("unexpected"))
+    }
     @Test fun unicodeRoundTrip() {
         val c = Conversation(turns = listOf(Turn("🌱","نعم","device",3,2)), draft = "draft", pinned = true, folder = "A")
         val w = Workspace(listOf(c), listOf("line\nbreak"), 3, true, listOf("Done"),

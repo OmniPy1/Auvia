@@ -1,5 +1,6 @@
 package dev.auvia
 
+import kotlin.math.roundToInt
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -28,17 +29,25 @@ import androidx.compose.ui.unit.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modifier) {
+internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modifier, showLabel: Boolean = false) {
     var open by remember(vm.chat.id) { mutableStateOf(false) }
-    val ready = !vm.busy && vm.loaded && !vm.listing && !vm.importing && !vm.pictureBusy
+    val ready = !vm.busy && vm.loaded && !vm.listing && !vm.importing && !vm.pictureBusy &&
+        !vm.keyBusy && !vm.voice.capturing && !vm.deviceModels.installing
     val current = if (vm.localOnly) vm.localName else vm.model.ifBlank { vm.state.provider.label }
     val fill = MaterialTheme.colorScheme.onSurface.copy(alpha = .075f)
     Box(modifier) {
-        Box(Modifier.size(48.dp).semantics { stateDescription = current }
-            .softTap(enabled = ready) { open = true }, contentAlignment = Alignment.Center) {
+        Row(Modifier.heightIn(min = 48.dp).semantics { stateDescription = current }
+            .softTap(enabled = ready) { open = true }.padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(40.dp).background(fill, CircleShape), contentAlignment = Alignment.Center) {
                 Icon(if (vm.localOnly) Icons.Rounded.Layers else Icons.Rounded.CloudQueue,
                     "Choose model", tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (ready) .84f else .44f))
+            }
+            if (showLabel) Column(Modifier.widthIn(max = 104.dp).padding(start = 6.dp, end = 2.dp)) {
+                Text(current, style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(vm.state.reasoning.label, style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary)
             }
         }
         ComposerMenu(open, { open = false }) {
@@ -46,6 +55,8 @@ internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modi
                 Text("Choose a model")
             }
             Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState())) {
+                ReasoningControl(vm, current, ready)
+                Spacer(Modifier.height(16.dp))
                 Text("On this phone", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 ModelChoice("Download or import", "Free offline models · No account or key", false, ready) {
                     open = false
@@ -54,36 +65,105 @@ internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modi
                 }
                 ModelChoice("Auto · on device", "Choose a ready local model for each request",
                     vm.localOnly && vm.state.autoLocalModel, ready) {
-                    open = false
                     vm.useAutoDevice(true)
                 }
                 vm.deviceModels.installed.forEach { model ->
                     ModelChoice(model.name, "Offline · " + model.mb + " MB", vm.localOnly && !vm.state.autoLocalModel && vm.state.weightId == model.id, ready) {
-                        open = false
                         vm.useDevice(model.id)
                     }
                 }
                 ModelChoice("Gemini Nano", "Android AICore · " + vm.availability, vm.localOnly && !vm.state.autoLocalModel && vm.state.weightId.isEmpty(), ready) {
-                    open = false
                     vm.useDevice("")
-                    if (vm.availability != "Ready") { vm.checkDevice(false); configure() }
+                    if (vm.availability != "Ready") { open = false; vm.checkDevice(false); configure() }
                 }
                 Spacer(Modifier.height(12.dp))
                 Text("Online", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 ModelChoice("Online models", "Direct providers · Bring your own key",
-                    false, ready && !vm.keyBusy && !vm.deviceModels.installing) {
+                    false, ready && !networkPolicy.offline) {
                     open = false
                     vm.setLocal(false)
                     configure()
                 }
-                if (vm.model.isNotBlank() && (!vm.state.provider.direct || vm.hasKey)) {
-                    ModelChoice(vm.model, vm.state.provider.label, !vm.localOnly, ready && !vm.keyBusy) {
-                        open = false
-                        vm.setLocal(false)
+                if (networkPolicy.offline) Text("Strict offline mode is on.", style = MaterialTheme.typography.bodySmall)
+                val choices = (listOf(vm.model) + vm.models).filter(String::isNotBlank).distinct()
+                if (choices.isNotEmpty() && (!vm.state.provider.direct || vm.hasKey)) {
+                    var query by remember(vm.state.provider) { mutableStateOf("") }
+                    if (choices.size > 8) OutlinedTextField(query, { query = it.take(128) },
+                        Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text("Search available models") })
+                    val filtered = choices.filter { it.contains(query.trim(), ignoreCase = true) }
+                    filtered.take(60).forEach { name ->
+                        ModelChoice(name, vm.state.provider.label, !vm.localOnly && vm.model == name,
+                            ready && !networkPolicy.offline && (!vm.state.provider.direct || !vm.state.freeOnly)) {
+                            vm.setLocal(false)
+                            if (!vm.localOnly) vm.chooseModel(name)
+                        }
                     }
+                    if (filtered.size > 60) Text("Search to narrow the model list.", style = MaterialTheme.typography.bodySmall)
+                    if (filtered.isEmpty()) Text("No matching models.", style = MaterialTheme.typography.bodySmall)
                 }
                 TextButton(enabled = ready, onClick = { open = false; configure() }) { Text("Model settings") }
             }
+            Button(onClick = { open = false }, modifier = Modifier.fillMaxWidth()) { Text("Done") }
+        }
+    }
+}
+
+@Composable
+private fun ReasoningControl(vm: AuviaModel, current: String, enabled: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    val levels = ReasoningLevel.entries
+    val selected = vm.state.reasoning
+    var position by remember(selected) { mutableFloatStateOf(selected.ordinal.toFloat()) }
+    val preview = levels[position.roundToInt().coerceIn(0, levels.lastIndex)]
+    val duration = LocalStyle.current.transitionMs
+    Card(colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerHigh),
+        shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Current · $current", style = MaterialTheme.typography.titleMedium, maxLines = 2,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(if (vm.supportsThinkingEffort) "Thinking effort" else "Answer depth",
+                color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+            Text(preview.label, style = MaterialTheme.typography.headlineSmall, color = colors.primary)
+            Slider(value = position, onValueChange = { position = it },
+                onValueChangeFinished = { vm.setReasoning(levels[position.roundToInt().coerceIn(0, levels.lastIndex)]) },
+                enabled = enabled, valueRange = 0f..levels.lastIndex.toFloat(), steps = levels.size - 2,
+                modifier = Modifier.fillMaxWidth().testTag("chat-reasoning-slider")
+                    .semantics { stateDescription = preview.label },
+                colors = SliderDefaults.colors(thumbColor = colors.primary, activeTrackColor = colors.primary,
+                    inactiveTrackColor = colors.outlineVariant))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                levels.forEach { level ->
+                    val tint by androidx.compose.animation.animateColorAsState(
+                        if (level == preview) colors.primaryContainer else colors.surfaceContainer,
+                        tween(duration, easing = motionSettle), label = "Reasoning selection")
+                    Surface(onClick = { position = level.ordinal.toFloat(); vm.setReasoning(level) },
+                        enabled = enabled, color = tint, shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).padding(horizontal = 2.dp)
+                            .testTag("chat-reasoning-" + level.name.lowercase())
+                            .semantics { stateDescription = if (level == preview) "Selected" else "Not selected" }) {
+                        Box(Modifier.heightIn(min = 48.dp).padding(horizontal = 2.dp), contentAlignment = Alignment.Center) {
+                            Text(level.label, style = MaterialTheme.typography.labelSmall,
+                                textAlign = TextAlign.Center, color = colors.onSurface)
+                        }
+                    }
+                }
+            }
+            val explanation = if (vm.supportsThinkingEffort) when (preview) {
+                ReasoningLevel.DEFAULT -> "Use the provider’s default effort."
+                ReasoningLevel.QUICK -> "Lower effort for everyday questions."
+                ReasoningLevel.BALANCED -> "Medium effort for multi-step tasks."
+                ReasoningLevel.DEEP -> "Higher effort for complex tasks. May take longer and cost more."
+            } else when (preview) {
+                ReasoningLevel.DEFAULT -> "Use the model’s default response style."
+                ReasoningLevel.QUICK -> "Request a concise answer."
+                ReasoningLevel.BALANCED -> "Request detail and relevant tradeoffs."
+                ReasoningLevel.DEEP -> "Request a thorough analysis with assumptions and alternatives."
+            }
+            Text(explanation, style = MaterialTheme.typography.bodySmall)
+            if (!vm.supportsThinkingEffort) Text(
+                "This model has no verified native effort control here. Auvia guides the answer using instructions; device and model limits still apply.",
+                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
     }
 }

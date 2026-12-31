@@ -612,14 +612,26 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     internal fun currentBudget() = if (localOnly) chatBudget(Route.DEVICE, deviceRequest("").model)
         else chatBudget(state.provider, model.trim())
 
+    internal val supportsThinkingEffort get() = !localOnly && nativeReasoning(state.provider, model.trim())
+
+    internal fun setReasoning(level: ReasoningLevel) {
+        if (!loaded || busy || listing || keyBusy || importing || pictureBusy || voice.capturing ||
+            level == state.reasoning) return
+        dismiss()
+        update(state.copy(reasoning = level))
+    }
+
     fun window(): ContextWindow? = runCatching {
-        contextWindow(chat, chatStyle(), useHistory, currentBudget())
+        val route = if (localOnly) Route.DEVICE else state.provider
+        val name = if (localOnly) deviceRequest("").model else model.trim()
+        contextWindow(chat, responseDepthStyle(chatStyle(), state.reasoning, route, name), useHistory, currentBudget())
     }.getOrNull()
 
     private fun request(): Request? {
         val prompt = window()?.prompt ?: return null
-        return if (localOnly) deviceRequest(prompt)
-        else Request(state.provider, serverHost, model.trim(), prompt, attachment?.nonce)
+        val req = if (localOnly) deviceRequest(prompt)
+            else Request(state.provider, serverHost, model.trim(), prompt, attachment?.nonce)
+        return req.copy(reasoning = state.reasoning)
     }
 
     val agentName = mutableStateOf("")

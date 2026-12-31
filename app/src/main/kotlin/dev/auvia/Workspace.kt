@@ -37,7 +37,8 @@ data class Workspace(
     val morningHour: Int = -1,
     val autoLocalModel: Boolean = false,
     val noteRevisions: List<NoteRevisions> = emptyList(),
-    val projectKnowledge: List<ProjectKnowledgeItem> = emptyList()
+    val projectKnowledge: List<ProjectKnowledgeItem> = emptyList(),
+    val reasoning: ReasoningLevel = ReasoningLevel.DEFAULT
 ) {
     val persona get() = personas.firstOrNull { it.name == chosen }
     fun encode(): String = JSONObject().put("version", 13).put("styles",JSONObject(styles)).put("provider",provider.name).put("dock", dock.encode())
@@ -46,6 +47,7 @@ data class Workspace(
         .put("summary",summary).put("useSummary",useSummary)
         .put("facts", JSONArray().apply { facts.forEach { put(it.memoryRow()) } })
         .put("morningHour", morningHour).put("autoLocalModel", autoLocalModel)
+        .put("reasoning", reasoning.name)
         .put("notePast", JSONArray(notePast))
         .put("noteRevisions", JSONArray().apply { noteRevisions.forEach { put(it.encode()) } })
         .put("projectKnowledge", JSONArray().apply { projectKnowledge.forEach { put(it.row()) } })
@@ -109,6 +111,7 @@ data class Workspace(
                 }, chosen = json.getString("chosen"), localOnly = retired || json.getBoolean("localOnly"),
                 weightId = json.optString("weightId", "").also { require(it.isEmpty() || it.matches(modelId)) },
                 autoLocalModel = json.optBoolean("autoLocalModel", false),
+                reasoning = ReasoningLevel.restore(json.optString("reasoning")),
                 origin = if (retired) "" else json.getString("origin"),
                 model = if (retired) "" else json.getString("model"),
                 directModels = Route.entries.filter { it.direct }.mapNotNull { route ->

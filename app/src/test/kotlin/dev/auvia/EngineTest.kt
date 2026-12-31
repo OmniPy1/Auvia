@@ -12,6 +12,14 @@ class EngineTest {
     private val first = """{"done":false,"message":{"role":"assistant","content":"Hi ","thinking":"hidden"}}"""
     private val last = """{"done":true,"done_reason":"stop","message":{"role":"assistant","content":"there!"}}"""
 
+    @Test fun reasoningPayloadIsCapabilityGated() {
+        val req = Request(Route.OPENAI, "https://api.openai.com", "gpt-5", "Hello",
+            reasoning = ReasoningLevel.DEEP)
+        assertEquals("high", chatPayload(req).getString("reasoning_effort"))
+        assertFalse(chatPayload(req.copy(model = "gpt-4o")).has("reasoning_effort"))
+        assertFalse(chatPayload(req.copy(route = Route.CUSTOM)).has("reasoning_effort"))
+        assertFalse(chatPayload(req.copy(reasoning = ReasoningLevel.DEFAULT)).has("reasoning_effort"))
+    }
     @Test fun acceptsCompleteMessage() {
         assertEquals("Welcome", parseReply("""{"done":true,"message":{"role":"assistant","content":"Welcome"}}"""))
     }
