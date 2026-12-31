@@ -23,7 +23,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   promotion-check:
-    if: github.event.repository.private == true
+    if: github.repository == 'OmniPy1/Auvia'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -38,6 +38,7 @@ jobs:
       - name: Test fail-closed final release lock
         run: python3 .github/check-final-release.py --self-test
       - name: Check for already verified identical candidate source
+        if: github.event.repository.private == true
         id: evidence
         env:
           GH_TOKEN: ${{ github.token }}
@@ -45,7 +46,7 @@ jobs:
   candidate:
     needs: promotion-check
     # A failed or missing lookup never authorizes skipping full verification.
-    if: ${{ !cancelled() && github.event.repository.private == true && needs.promotion-check.outputs.reused != 'true' }}
+    if: ${{ !cancelled() && needs.promotion-check.result == 'success' && needs.promotion-check.outputs.reused != 'true' }}
     env:
       ORG_GRADLE_PROJECT_auviaCandidate: 'true'
     runs-on: ubuntu-latest
@@ -137,7 +138,7 @@ jobs:
             timeout -k 5s 20s adb shell wm density 225
             timeout -k 10s 8m bash .github/check-capture.sh || { timeout -k 5s 15s adb devices -l || true; free -h; df -h "$HOME"; timeout -k 5s 20s adb logcat -d -t 300 || true; exit 1; }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always() && hashFiles('capture-check/*.png') != ''
+        if: always() && github.event.repository.private && hashFiles('capture-check/*.png') != ''
         with:
           name: Auvia-emulator-capture
           path: capture-check/
@@ -193,6 +194,7 @@ jobs:
           cp Auvia-tests.json owner-handoff/
           (cd owner-handoff && sha256sum owner-unsigned.apk owner-build.txt Auvia-tests.json > HANDOFF-SHA256SUMS)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.event.repository.private == true
         with:
           name: Auvia-candidate
           path: |
@@ -205,7 +207,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: github.event_name == 'workflow_dispatch' && inputs.stable && github.ref == 'refs/heads/main'
+        if: github.event_name == 'workflow_dispatch' && inputs.stable && github.ref == 'refs/heads/main' && github.event.repository.private
         with:
           name: owner-unsigned
           path: owner-handoff/
