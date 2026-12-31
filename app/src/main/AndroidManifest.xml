@@ -57,6 +57,7 @@
         <receiver android:name=".ShortcutWidget" android:exported="true" android:label="@string/widget_desc">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/auvia_widget"/>
         </receiver>

@@ -152,7 +152,7 @@ jobs:
           # Deliberate suite reductions should be reviewed alongside this gate.
           suites = {"core/build/test-results": 15,
                     "app/build/test-results": 326,
-                    "app/build/outputs/androidTest-results": 50}
+                    "app/build/outputs/androidTest-results": 51}
           report = {}
           ok = True
           for root, minimum in suites.items():

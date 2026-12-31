@@ -13,6 +13,23 @@ import kotlin.concurrent.thread
 import kotlinx.coroutines.runBlocking
 
 class ShortcutWidget : AppWidgetProvider() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) {
+            super.onReceive(context, intent)
+            return
+        }
+        val pending = goAsync()
+        thread {
+            try {
+                refreshAll(context.applicationContext)
+            } catch (e: Exception) {
+                android.util.Log.w("Auvia", "Widget update refresh failed: " + e.javaClass.simpleName)
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         val pending = goAsync()
         thread {
@@ -94,6 +111,7 @@ class ShortcutWidget : AppWidgetProvider() {
                 WidgetTier.LARGE -> R.layout.auvia_widget_large
             }
             val views = RemoteViews(context.packageName, layout)
+            views.setImageViewResource(if (tier == WidgetTier.LARGE) R.id.widget_brand else R.id.widget_ask, R.drawable.brand_foreground)
             fun click(view: Int, code: Int, action: String, place: Place, chat: String = "") {
                 views.setOnClickPendingIntent(view, open(context, id * 20 + code, action, place, chat))
             }

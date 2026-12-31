@@ -2,6 +2,8 @@
 
 ## 2026-12-30 · 0.23.0 model discovery candidate (verification pending)
 
+- Use the same transparent Option B terracotta-and-sage `brand_foreground` vector on all four widget layouts, including their launcher preview, with corrected icon sizing and explicit package-update refresh. An Android test compares the actual inflated widget drawable pixels against the shared artwork. Widget buttons and outer card remain unchanged; launcher-specific cache behavior requires a physical-device check.
+
 - Harden encrypted workspace saves: optional reminder/brief initialization cannot terminate the save consumer, widget publication is separate and best effort, and save failures report a redacted diagnostic. The older duplicate CI run 52868886899 failed the offline picker cleanup wait, not model inference or assembly. Strengthen the cleanup test to reopen encrypted storage, verify restored model and chat state, and explicitly fail on storage errors. Exact reason for the original timeout is not established; this candidate requires fresh full verification.
 
 - Search up to 96 public GGUF repositories per query; reveal results in groups of 24. Filter by reported task and known license. Filter weight files by quantization and the measured current file budget. Show storage, RAM allowance, and the limiting factor, not a speed or loading guarantee.
