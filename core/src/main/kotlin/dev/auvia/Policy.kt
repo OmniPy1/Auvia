@@ -42,13 +42,14 @@ enum class Route(
 }
 
 enum class ReasoningLevel(val label: String, val effort: String?) {
-    DEFAULT("Auto", null), QUICK("Quick", "low"), BALANCED("Balanced", "medium"), DEEP("Deep", "high");
+    DEFAULT("Auto", null), INSTANT("Instant", "none"), MINIMAL("Minimal", "minimal"),
+    QUICK("Quick", "low"), BALANCED("Balanced", "medium"), DEEP("Deep", "high"), EXTRA("Extra", "xhigh");
 
     val depthInstruction: String get() = when (this) {
         DEFAULT -> ""
-        QUICK -> "Answer directly and concisely. Prioritize the key result."
+        INSTANT, MINIMAL, QUICK -> "Answer directly and concisely. Prioritize the key result."
         BALANCED -> "Consider relevant details and tradeoffs, and give a clear, proportionate explanation."
-        DEEP -> "Check assumptions, consider alternatives and edge cases, and give a thorough explanation with uncertainties. Provide a concise rationale, not private reasoning."
+        DEEP, EXTRA -> "Check assumptions, consider alternatives and edge cases, and give a thorough explanation with uncertainties. Provide a concise rationale, not private reasoning."
     }
 
     companion object {
@@ -56,28 +57,54 @@ enum class ReasoningLevel(val label: String, val effort: String?) {
     }
 }
 
-// Conservative protocol/model allowlist. Unknown models and other endpoints receive
-// response-depth guidance rather than unsupported parameters.
-fun nativeReasoning(route: Route, model: String): Boolean = when (route) {
-    Route.OPENAI -> model in setOf("gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-sol",
-        "gpt-6-astra", "gpt-5.5", "gpt-5.4", "gpt-5", "gpt-5-mini", "gpt-5-nano",
-        "o3", "o3-mini", "o4-mini")
-    Route.GROQ -> model in setOf("openai/gpt-oss-20b", "openai/gpt-oss-120b")
-    Route.ANTHROPIC -> model in setOf("claude-opus-4-6", "claude-sonnet-4-6")
-    else -> false
-}
+private val defaultDepthLevels = listOf(ReasoningLevel.DEFAULT, ReasoningLevel.QUICK,
+    ReasoningLevel.BALANCED, ReasoningLevel.DEEP)
 
+// Only send levels supported by this provider/model on the implemented chat endpoint.
+// Do not use Responses-only max or assume the ChatGPT product's model names imply API access.
+fun nativeReasoningLevels(route: Route, model: String): List<ReasoningLevel>? = when (route) {
+    Route.OPENAI -> when (model) {
+        "gpt-6.3-astra" -> defaultDepthLevels + ReasoningLevel.EXTRA
+        "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-sol", "gpt-6-astra",
+        "o3", "o3-mini", "o4-mini" -> defaultDepthLevels
+        "gpt-5.4", "gpt-5.5" -> listOf(ReasoningLevel.DEFAULT, ReasoningLevel.INSTANT,
+            ReasoningLevel.QUICK, ReasoningLevel.BALANCED, ReasoningLevel.DEEP)
+        "gpt-5", "gpt-5-mini", "gpt-5-nano" -> listOf(ReasoningLevel.DEFAULT, ReasoningLevel.MINIMAL,
+            ReasoningLevel.QUICK, ReasoningLevel.BALANCED, ReasoningLevel.DEEP)
+        else -> null
+    }
+    Route.GROQ -> if (model in setOf("openai/gpt-oss-20b", "openai/gpt-oss-120b")) defaultDepthLevels else null
+    Route.ANTHROPIC -> if (model in setOf("claude-opus-4-6", "claude-sonnet-4-6")) defaultDepthLevels else null
+    else -> null
+}
+fun nativeReasoning(route: Route, model: String) = nativeReasoningLevels(route, model) != null
+fun reasoningLevels(route: Route, model: String): List<ReasoningLevel> =
+    nativeReasoningLevels(route, model) ?: defaultDepthLevels
+
+fun reasoningLabel(level: ReasoningLevel, native: Boolean): String =
+    if (!native) level.label else when (level) {
+        ReasoningLevel.QUICK -> "Light"
+        ReasoningLevel.BALANCED -> "Medium"
+        ReasoningLevel.DEEP -> "High"
+        else -> level.label
+    }
+
+fun reasoningPreferenceKey(route: Route, origin: String, model: String): String {
+    val host = origin.trim().trimEnd('/').let { if (route == Route.CUSTOM) it.removeSuffix("/v1") else it }
+    return route.name + "\n" + host + "\n" + model.trim()
+}
 fun responseDepthStyle(style: String, level: ReasoningLevel, route: Route, model: String): String =
     listOf(style, if (nativeReasoning(route, model)) "" else level.depthInstruction)
         .filter(String::isNotBlank).joinToString("\n")
 
 data class Request(val route: Route, val origin: String, val model: String, val prompt: String,
                    val attachmentId: String? = null, val reasoning: ReasoningLevel = ReasoningLevel.DEFAULT) {
-    val nativeEffort get() = if (nativeReasoning(route, model)) reasoning.effort else null
-    val reasoningDescription get() = if (nativeReasoning(route, model)) "Thinking effort · " + reasoning.label
+    val nativeEffort get() = if (nativeReasoningLevels(route, model)?.contains(reasoning) == true) reasoning.effort else null
+    val reasoningDescription get() = if (nativeReasoning(route, model)) "Thinking effort · " + reasoningLabel(reasoning, true)
         else "Answer depth · " + reasoning.label
 
     fun authorized(localOnly: Boolean, approved: Request?): Boolean {
+        if (reasoning !in reasoningLevels(route, model)) return false
         if (prompt.isBlank() || prompt.length > chatBudget(route, model).characters) return false
         if (attachmentId != null && route != Route.WEBUI) return false
         if (route == Route.DEVICE) return true

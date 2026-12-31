@@ -52,7 +52,7 @@ internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modi
             if (showLabel) Column(Modifier.widthIn(max = 104.dp).padding(start = 6.dp, end = 2.dp)) {
                 Text(current, style = MaterialTheme.typography.labelMedium, maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                Text(vm.state.reasoning.label, style = MaterialTheme.typography.labelSmall,
+                Text(vm.chatReasoningLabel, style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary)
             }
         }
@@ -165,9 +165,10 @@ internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modi
 @Composable
 private fun ReasoningControl(vm: AuviaModel, current: String, enabled: Boolean) {
     val colors = MaterialTheme.colorScheme
-    val levels = ReasoningLevel.entries
-    val selected = vm.state.reasoning
-    var position by remember(selected) { mutableFloatStateOf(selected.ordinal.toFloat()) }
+    val levels = vm.chatReasoningLevels
+    val modelKey = vm.chatReasoningKey
+    val selected = vm.chatReasoning
+    var position by remember(modelKey, selected, levels) { mutableFloatStateOf(levels.indexOf(selected).coerceAtLeast(0).toFloat()) }
     val preview = levels[position.roundToInt().coerceIn(0, levels.lastIndex)]
     val duration = LocalStyle.current.transitionMs
     Card(colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerHigh),
@@ -177,22 +178,22 @@ private fun ReasoningControl(vm: AuviaModel, current: String, enabled: Boolean) 
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             Text(if (vm.supportsThinkingEffort) "Thinking effort" else "Answer depth",
                 color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
-            Text(preview.label, style = MaterialTheme.typography.headlineSmall, color = colors.primary)
-            ReasoningPill(position, levels.size, preview.label, enabled,
+            Text(reasoningLabel(preview, vm.supportsThinkingEffort), style = MaterialTheme.typography.headlineSmall, color = colors.primary)
+            ReasoningPill(position, levels.size, reasoningLabel(preview, vm.supportsThinkingEffort), enabled,
                 change = { position = it },
-                commit = { vm.setReasoning(levels[position.roundToInt().coerceIn(0, levels.lastIndex)]) })
+                commit = { vm.setReasoning(levels[position.roundToInt().coerceIn(0, levels.lastIndex)], modelKey) })
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 levels.forEach { level ->
                     val tint by androidx.compose.animation.animateColorAsState(
                         if (level == preview) colors.primaryContainer else colors.surfaceContainer,
                         tween(duration, easing = motionSettle), label = "Reasoning selection")
-                    Surface(onClick = { position = level.ordinal.toFloat(); vm.setReasoning(level) },
+                    Surface(onClick = { position = levels.indexOf(level).toFloat(); vm.setReasoning(level, modelKey) },
                         enabled = enabled, color = tint, shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f).padding(horizontal = 2.dp)
                             .testTag("chat-reasoning-" + level.name.lowercase())
                             .semantics { stateDescription = if (level == preview) "Selected" else "Not selected" }) {
                         Box(Modifier.heightIn(min = 48.dp).padding(horizontal = 2.dp), contentAlignment = Alignment.Center) {
-                            Text(level.label, style = MaterialTheme.typography.labelSmall,
+                            Text(reasoningLabel(level, vm.supportsThinkingEffort), style = MaterialTheme.typography.labelSmall,
                                 textAlign = TextAlign.Center, color = colors.onSurface)
                         }
                     }
@@ -200,16 +201,20 @@ private fun ReasoningControl(vm: AuviaModel, current: String, enabled: Boolean) 
             }
             val explanation = if (vm.supportsThinkingEffort) when (preview) {
                 ReasoningLevel.DEFAULT -> "Use the provider’s default effort."
+                ReasoningLevel.INSTANT -> "Turn off explicit reasoning where supported."
+                ReasoningLevel.MINIMAL -> "Use the smallest available thinking budget."
                 ReasoningLevel.QUICK -> "Lower effort for everyday questions."
                 ReasoningLevel.BALANCED -> "Medium effort for multi-step tasks."
                 ReasoningLevel.DEEP -> "Higher effort for complex tasks. May take longer and cost more."
+                ReasoningLevel.EXTRA -> "Extra-high effort for difficult tasks. May take substantially longer or cost more."
             } else when (preview) {
                 ReasoningLevel.DEFAULT -> "Use the model’s default response style."
-                ReasoningLevel.QUICK -> "Request a concise answer."
+                ReasoningLevel.INSTANT, ReasoningLevel.MINIMAL, ReasoningLevel.QUICK -> "Request a concise answer."
                 ReasoningLevel.BALANCED -> "Request detail and relevant tradeoffs."
-                ReasoningLevel.DEEP -> "Request a thorough analysis with assumptions and alternatives."
+                ReasoningLevel.DEEP, ReasoningLevel.EXTRA -> "Request a thorough analysis with assumptions and alternatives."
             }
             Text(explanation, style = MaterialTheme.typography.bodySmall)
+            Text("Saved for this model", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
             if (!vm.supportsThinkingEffort) Text(
                 "This model has no verified native effort control here. Auvia guides the answer using instructions; device and model limits still apply.",
                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)

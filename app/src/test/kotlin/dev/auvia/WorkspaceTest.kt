@@ -5,10 +5,26 @@ import org.junit.Assert.*
 
 class WorkspaceTest {
     @Test fun reasoningPreferencePersistsAndOldWorkspacesDefault() {
-        val selected = Workspace(reasoning = ReasoningLevel.DEEP)
-        assertEquals(ReasoningLevel.DEEP, Workspace.decode(selected.encode()).reasoning)
-        val old = org.json.JSONObject(selected.encode()).apply { remove("reasoning") }
-        assertEquals(ReasoningLevel.DEFAULT, Workspace.decode(old.toString()).reasoning)
+        val sol = reasoningPreferenceKey(Route.OPENAI, "https://api.openai.com", "gpt-6.2-sol")
+        val astra = reasoningPreferenceKey(Route.OPENAI, "https://api.openai.com", "gpt-6.3-astra")
+        val offline = reasoningPreferenceKey(Route.DEVICE, "", "Gemini Nano")
+        val selected = Workspace().withReasoning(sol, ReasoningLevel.BALANCED)
+            .withReasoning(astra, ReasoningLevel.EXTRA)
+        val decoded = Workspace.decode(selected.encode())
+        assertEquals(ReasoningLevel.BALANCED, decoded.reasoningFor(sol, reasoningLevels(Route.OPENAI, "gpt-6.2-sol")))
+        assertEquals(ReasoningLevel.EXTRA, decoded.reasoningFor(astra, reasoningLevels(Route.OPENAI, "gpt-6.3-astra")))
+        assertEquals(ReasoningLevel.DEFAULT, decoded.reasoningFor(offline, reasoningLevels(Route.DEVICE, "Gemini Nano")))
+        val custom = reasoningPreferenceKey(Route.CUSTOM, "https://example.org/v1", "gpt-6.3-astra")
+        assertNotEquals(astra, custom)
+        assertEquals(ReasoningLevel.DEFAULT, decoded.reasoningFor(custom, reasoningLevels(Route.CUSTOM, "gpt-6.3-astra")))
+        val legacy = org.json.JSONObject(Workspace(reasoning = ReasoningLevel.DEEP).encode()).apply {
+            remove("reasoningByModel")
+        }
+        val migrated = Workspace.decode(legacy.toString())
+        assertEquals(ReasoningLevel.DEEP, migrated.reasoningFor(offline, reasoningLevels(Route.DEVICE, "Gemini Nano")))
+        assertEquals(ReasoningLevel.DEFAULT, migrated.reasoningFor(sol, reasoningLevels(Route.OPENAI, "gpt-6.2-sol")))
+        legacy.remove("reasoning")
+        assertTrue(Workspace.decode(legacy.toString()).reasoningByModel.isEmpty())
         assertEquals(ReasoningLevel.DEFAULT, ReasoningLevel.restore("unexpected"))
     }
     @Test fun unicodeRoundTrip() {

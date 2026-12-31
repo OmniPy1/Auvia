@@ -93,13 +93,18 @@ class OfflinePickerTest {
                 swipe(centerLeft + androidx.compose.ui.geometry.Offset(6f, 0f),
                     centerRight - androidx.compose.ui.geometry.Offset(6f, 0f), durationMillis = 450)
             }
-            ui.waitUntil(5000) { vm.state.reasoning == ReasoningLevel.DEEP }
+            ui.waitUntil(5000) { vm.chatReasoning == ReasoningLevel.DEEP }
             ui.runOnIdle {
-                assertEquals(ReasoningLevel.DEEP, vm.state.reasoning)
+                assertEquals(ReasoningLevel.DEEP, vm.chatReasoning)
                 assertTrue(vm.localOnly)
                 assertEquals("", vm.state.weightId)
                 vm.draft = "Explain gravity"
                 assertTrue(vm.window()!!.prompt.contains("Check assumptions"))
+                vm.useAutoDevice(true)
+                assertEquals(ReasoningLevel.DEFAULT, vm.chatReasoning)
+                vm.setReasoning(ReasoningLevel.QUICK)
+                vm.useDevice("")
+                assertEquals(ReasoningLevel.DEEP, vm.chatReasoning)
             }
             ui.onNodeWithContentDescription("Close model picker").performClick()
         } finally {

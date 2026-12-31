@@ -612,7 +612,15 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     internal fun currentBudget() = if (localOnly) chatBudget(Route.DEVICE, deviceRequest("").model)
         else chatBudget(state.provider, model.trim())
 
+    internal val chatReasoningKey get() = if (localOnly) reasoningPreferenceKey(Route.DEVICE, "",
+        if (state.autoLocalModel) "@auto" else state.weightId.ifBlank { "Gemini Nano" })
+        else reasoningPreferenceKey(state.provider, serverHost, model)
+
     internal val supportsThinkingEffort get() = !localOnly && nativeReasoning(state.provider, model.trim())
+    internal val chatReasoningLevels get() = if (localOnly) reasoningLevels(Route.DEVICE, "")
+        else reasoningLevels(state.provider, model.trim())
+    internal val chatReasoning get() = state.reasoningFor(chatReasoningKey, chatReasoningLevels)
+    internal val chatReasoningLabel get() = reasoningLabel(chatReasoning, supportsThinkingEffort)
 
     internal fun chooseSavedProvider(route: Route) {
         if (!loaded || networkPolicy.offline || state.freeOnly || busy || listing || keyBusy ||
@@ -624,24 +632,24 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         switchProtocol(route)
     }
 
-    internal fun setReasoning(level: ReasoningLevel) {
+    internal fun setReasoning(level: ReasoningLevel, expectedKey: String = chatReasoningKey) {
         if (!loaded || busy || listing || keyBusy || importing || pictureBusy || voice.capturing ||
-            level == state.reasoning) return
+            expectedKey != chatReasoningKey || level !in chatReasoningLevels || level == chatReasoning) return
         dismiss()
-        update(state.copy(reasoning = level))
+        update(state.withReasoning(expectedKey, level))
     }
 
     fun window(): ContextWindow? = runCatching {
         val route = if (localOnly) Route.DEVICE else state.provider
         val name = if (localOnly) deviceRequest("").model else model.trim()
-        contextWindow(chat, responseDepthStyle(chatStyle(), state.reasoning, route, name), useHistory, currentBudget())
+        contextWindow(chat, responseDepthStyle(chatStyle(), chatReasoning, route, name), useHistory, currentBudget())
     }.getOrNull()
 
     private fun request(): Request? {
         val prompt = window()?.prompt ?: return null
         val req = if (localOnly) deviceRequest(prompt)
             else Request(state.provider, serverHost, model.trim(), prompt, attachment?.nonce)
-        return req.copy(reasoning = state.reasoning)
+        return req.copy(reasoning = chatReasoning)
     }
 
     val agentName = mutableStateOf("")

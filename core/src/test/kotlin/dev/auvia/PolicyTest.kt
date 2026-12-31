@@ -25,6 +25,22 @@ class PolicyTest {
         assertTrue(responseDepthStyle("Existing style", ReasoningLevel.DEEP, Route.DEVICE, "Gemini Nano").contains("Check assumptions"))
         assertEquals("Existing style", responseDepthStyle("Existing style", ReasoningLevel.DEFAULT, Route.DEVICE, "Gemini Nano"))
     }
+    @Test fun modelSpecificEffortChoicesRejectUnsupportedValues() {
+        assertTrue(ReasoningLevel.EXTRA in reasoningLevels(Route.OPENAI, "gpt-6.3-astra"))
+        assertFalse(ReasoningLevel.EXTRA in reasoningLevels(Route.OPENAI, "gpt-6.2-sol"))
+        assertFalse(ReasoningLevel.INSTANT in reasoningLevels(Route.OPENAI, "gpt-6.2-sol"))
+        assertTrue(ReasoningLevel.INSTANT in reasoningLevels(Route.OPENAI, "gpt-5.4"))
+        assertTrue(ReasoningLevel.MINIMAL in reasoningLevels(Route.OPENAI, "gpt-5"))
+        assertFalse(ReasoningLevel.EXTRA in reasoningLevels(Route.DEVICE, "Gemini Nano"))
+        val extra = Request(Route.OPENAI, "https://api.openai.com", "gpt-6.3-astra", "Hello",
+            reasoning = ReasoningLevel.EXTRA)
+        assertEquals("xhigh", extra.nativeEffort)
+        assertTrue(extra.authorized(false, extra))
+        val incompatible = extra.copy(model = "gpt-6.2-sol")
+        assertNull(incompatible.nativeEffort)
+        assertFalse(incompatible.authorized(false, incompatible))
+        assertEquals("Medium", reasoningLabel(ReasoningLevel.BALANCED, true))
+    }
     @Test fun endpoints() {
         listOf("http://example.com", "https://user@example.org", "https://example.org/a",
             "https://a.test?token=1", "file:///tmp", "https://host:70000", "https://host#secret"

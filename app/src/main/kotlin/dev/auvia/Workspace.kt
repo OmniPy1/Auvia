@@ -38,8 +38,25 @@ data class Workspace(
     val autoLocalModel: Boolean = false,
     val noteRevisions: List<NoteRevisions> = emptyList(),
     val projectKnowledge: List<ProjectKnowledgeItem> = emptyList(),
-    val reasoning: ReasoningLevel = ReasoningLevel.DEFAULT
+    val reasoning: ReasoningLevel = ReasoningLevel.DEFAULT,
+    val reasoningByModel: Map<String, ReasoningLevel> = emptyMap()
 ) {
+    internal fun activeReasoningKey(): String = if (localOnly) reasoningPreferenceKey(Route.DEVICE, "",
+        if (autoLocalModel) "@auto" else weightId.ifBlank { "Gemini Nano" })
+        else reasoningPreferenceKey(provider, origin, model)
+
+    internal fun reasoningFor(key: String, levels: List<ReasoningLevel>): ReasoningLevel =
+        reasoningByModel[key]?.takeIf { it in levels } ?: ReasoningLevel.DEFAULT
+
+    internal fun withReasoning(key: String, level: ReasoningLevel): Workspace {
+        val updated = reasoningByModel.toMutableMap().apply {
+            remove(key)
+            if (level != ReasoningLevel.DEFAULT) put(key, level)
+        }
+        return copy(reasoning = ReasoningLevel.DEFAULT,
+            reasoningByModel = updated.entries.toList().takeLast(256).associate { it.key to it.value })
+    }
+
     val persona get() = personas.firstOrNull { it.name == chosen }
     fun encode(): String = JSONObject().put("version", 13).put("styles",JSONObject(styles)).put("provider",provider.name).put("dock", dock.encode())
         .put("directModels", JSONObject(directModels)).put("customHost",customHost)
@@ -48,6 +65,7 @@ data class Workspace(
         .put("facts", JSONArray().apply { facts.forEach { put(it.memoryRow()) } })
         .put("morningHour", morningHour).put("autoLocalModel", autoLocalModel)
         .put("reasoning", reasoning.name)
+        .put("reasoningByModel", JSONObject(reasoningByModel.mapValues { it.value.name }))
         .put("notePast", JSONArray(notePast))
         .put("noteRevisions", JSONArray().apply { noteRevisions.forEach { put(it.encode()) } })
         .put("projectKnowledge", JSONArray().apply { projectKnowledge.forEach { put(it.row()) } })
@@ -102,7 +120,7 @@ data class Workspace(
             } else null
             val retired = version >= 6 && (previous == "ROUTER" || (previous == "DIRECT" && direct == null))
             val saved = json.optJSONObject("directModels")
-            return common.copy(chats = decoded, active = json.getString("active"),
+            val restored = common.copy(chats = decoded, active = json.getString("active"),
                 voice = VoicePrefs.decode(json.getJSONObject("voice")),
                 appearance = Appearance.decode(json.getJSONObject("appearance")),
                 personas = List(people.length()) { i ->
@@ -112,6 +130,11 @@ data class Workspace(
                 weightId = json.optString("weightId", "").also { require(it.isEmpty() || it.matches(modelId)) },
                 autoLocalModel = json.optBoolean("autoLocalModel", false),
                 reasoning = ReasoningLevel.restore(json.optString("reasoning")),
+                reasoningByModel = json.optJSONObject("reasoningByModel")?.let { obj ->
+                    obj.keys().asSequence().filter { it.length in 1..512 }.take(256).mapNotNull { key ->
+                        ReasoningLevel.restore(obj.optString(key)).takeIf { it != ReasoningLevel.DEFAULT }?.let { key to it }
+                    }.toMap()
+                }.orEmpty(),
                 origin = if (retired) "" else json.getString("origin"),
                 model = if (retired) "" else json.getString("model"),
                 directModels = Route.entries.filter { it.direct }.mapNotNull { route ->
@@ -170,6 +193,9 @@ data class Workspace(
                 morningHour = if (version < 10) -1 else json.getInt("morningHour").also { require(it in -1..23) },
                 dock = if (version >= 4) DockPrefs.decode(json.optJSONObject("dock")) else DockPrefs(),
                 recipes = List(recipes.length()) { i -> SkillRecipe.decode(recipes.getJSONObject(i)) })
+            // Earlier drafts had one global level. Migrate it only to the model that was selected.
+            return if (!json.has("reasoningByModel") && restored.reasoning != ReasoningLevel.DEFAULT)
+                restored.withReasoning(restored.activeReasoningKey(), restored.reasoning) else restored
         }
     }
 }
