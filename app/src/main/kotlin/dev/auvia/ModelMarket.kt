@@ -9,6 +9,11 @@ internal fun onlineFavoriteKey(route: Route, host: String, id: String): String? 
     speakerKey(route, host, id)?.let { "model:" + it }
 
 internal fun onlineModelMatches(ids: List<String>, descriptions: Map<String, String>, query: String): List<String> {
-    val terms = query.trim().take(128).split(Regex("\\s+")).filter(String::isNotBlank)
-    return ids.filter { id -> terms.all { word -> id.contains(word, true) || descriptions[id].orEmpty().contains(word, true) } }
+    // Match word groups across reported names and descriptions, treating common model-ID separators as spaces.
+    fun normalized(value: String) = value.replace(Regex("[-_/:]+"), " ")
+    val terms = normalized(query.trim().take(128)).split(Regex("\\s+")).filter(String::isNotBlank)
+    return ids.filter { id ->
+        val searchable = normalized(id + " " + descriptions[id].orEmpty())
+        terms.all { word -> searchable.contains(word, true) }
+    }
 }

@@ -84,4 +84,64 @@ class HubMarketplaceTest {
         assertNotNull(first)
         assertNotEquals(first, onlineFavoriteKey(Route.GROQ, "https://api.groq.com", "model-a"))
     }
+
+    @Test fun boundedCatalogPagesAreDistinctAndDoNotExceedCap() {
+        val rows = (1..110).map { HubListing("Publisher/Model$it", "mit", null, null) }
+        assertEquals(24, visibleHubListings(rows, 1).size)
+        assertEquals(48, visibleHubListings(rows, 2).size)
+        assertEquals(96, visibleHubListings(rows, Int.MAX_VALUE).size)
+        assertEquals(24, visibleHubListings(rows, -1).size)
+    }
+
+    @Test fun taskAndLicenseFiltersDoNotInferUnknownMetadata() {
+        val text = HubListing("Publisher/Text", "mit", "text-generation", 10)
+        val vision = HubListing("Publisher/Vision", "apache-2.0", "image-text-to-text", 20)
+        val unknown = HubListing("Publisher/Unknown", "UNKNOWN", null, null)
+        val rows = listOf(text, vision, unknown)
+        assertEquals(listOf(text), filterHubListings(rows, HubTaskFilter.TEXT, true))
+        assertEquals(listOf(vision, unknown), filterHubListings(rows, HubTaskFilter.OTHER, false))
+        assertEquals(listOf(text, vision), filterHubListings(rows, HubTaskFilter.ALL, true))
+    }
+
+    @Test fun storageRamAndApplicationCapsAreIndependent() {
+        val lowSpace = modelFileBudget(500_000_000, 12_000_000_000)
+        assertEquals(200_000_000L, lowSpace.bytes)
+        assertTrue(lowSpace.explanation().startsWith("Free storage"))
+        val lowRam = modelFileBudget(20_000_000_000, 4_000_000_000)
+        assertEquals(2_000_000_000L, lowRam.bytes)
+        assertTrue(lowRam.explanation().startsWith("Half of reported"))
+        val capped = modelFileBudget(30_000_000_000, 32_000_000_000)
+        assertEquals(HUB_MAX_BYTES, capped.bytes)
+        assertEquals(0L, modelFileBudget(-1, -1).bytes)
+    }
+
+    @Test fun quantizationAndDeviceFitRemainIndependent() {
+        val small = HubFile("small.gguf", 100, digest, "Q4_K_M")
+        val large = HubFile("large.gguf", 300, "c".repeat(64), "Q8_0")
+        val files = listOf(small, large)
+        assertEquals(listOf(small), filterHubFiles(files, 200, true, null))
+        assertEquals(emptyList<HubFile>(), filterHubFiles(files, 200, true, "Q8_0"))
+        assertEquals(listOf(large), filterHubFiles(files, 200, false, "Q8_0"))
+        assertEquals(emptyList<HubFile>(), filterHubFiles(files, -1, true, null))
+    }
+
+    @Test fun caseInsensitiveUnknownLicenseDoesNotEnableInstall() {
+        val detail = parseHubDetails(repo, details(license = "UNKNOWN"))
+        assertFalse(detail.eligible)
+        assertNull(detail.download(detail.files.single()))
+    }
+
+    @Test fun onlineSearchTreatsCommonSeparatorsAsSpaces() {
+        val ids = listOf("publisher/qwen-3", "other")
+        assertEquals(listOf("publisher/qwen-3"), onlineModelMatches(ids, mapOf("publisher/qwen-3" to "Reasoning model"), "qwen 3 reasoning"))
+        assertEquals(emptyList<String>(), onlineModelMatches(ids, emptyMap(), "vision"))
+    }
+
+    @Test fun benchmarkMedianIsObservedAndHandlesIncompleteRows() {
+        val test = BenchmarkCase("Fixture", "Question", "Expected")
+        val rows = listOf(Measurement(test, "Expected", 100L), Measurement(test, "Expected", 10L), Measurement(test, "Expected", 30L), Measurement(test, "Expected", 20L))
+        assertEquals(25L, benchmarkMedianMs(rows))
+        assertEquals(30L, benchmarkMedianMs(rows.take(3)))
+        assertNull(benchmarkMedianMs(emptyList()))
+    }
 }

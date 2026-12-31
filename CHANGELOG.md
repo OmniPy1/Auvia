@@ -1,5 +1,11 @@
 # Change history
 
+## 2026-12-30 · 0.23.0 model discovery candidate (verification pending)
+
+- Search up to 96 public GGUF repositories per query; reveal results in groups of 24. Filter by reported task and known license. Filter weight files by quantization and the measured current file budget. Show storage, RAM allowance, and the limiting factor, not a speed or loading guarantee.
+- Online catalog search matches across reported descriptions and model-ID separators. It stays scoped to the selected provider; online access is not local installation. No new entitlement or free-tier availability is assumed.
+- Benchmark shows observed median request duration in addition to existing exact-match totals. Seven new regression tests cover discovery, filtering, file budget, metadata, and median calculation. Full release checks remain mandatory. Overall 0.23 scope still requires combined cross-provider discovery and actual device benchmarks; this is a candidate, not stable approval.
+
 ## 2026-12-30 · 0.22.0 connector marketplace candidate (384 tests passed)
 
 - Search and configure custom public HTTPS JSON endpoints, with scoped credentials and explicit non-GET permissions; starter GitLab public projects, Notion identity and Slack identity configurations. No request is sent at installation.

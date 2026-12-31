@@ -107,12 +107,14 @@ internal class DeviceModels(private val app: Context, private val scope: Corouti
         .readTimeout(45, TimeUnit.SECONDS).retryOnConnectionFailure(false).build() }
     @Volatile private var transfer: okhttp3.Call? = null
 
-    internal fun budgetBytes(): Long {
+    internal fun fileBudget(): ModelFileBudget {
         folder.mkdirs()
         val memory = ActivityManager.MemoryInfo()
         app.getSystemService(ActivityManager::class.java).getMemoryInfo(memory)
-        return minOf(folder.usableSpace - 300_000_000L, memory.totalMem / 2, HUB_MAX_BYTES).coerceAtLeast(0L)
+        return modelFileBudget(folder.usableSpace, memory.totalMem)
     }
+
+    internal fun budgetBytes(): Long = fileBudget().bytes
 
     suspend fun scan() {
         installed = withContext(Dispatchers.IO) {

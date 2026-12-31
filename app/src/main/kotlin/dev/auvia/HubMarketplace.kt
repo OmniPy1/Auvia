@@ -9,7 +9,8 @@ import org.json.JSONObject
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
-internal const val HUB_RESULTS = 24
+internal const val HUB_RESULTS = 96
+internal const val HUB_VISIBLE_PAGE = 24
 internal const val HUB_MAX_BYTES = 8_000_000_000L
 private val hubRepoPattern = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,95}/[A-Za-z0-9][A-Za-z0-9._-]{0,95}")
 private val hubFilePattern = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,159}\\.gguf", RegexOption.IGNORE_CASE)
@@ -49,6 +50,39 @@ internal fun hubWeightUrl(repo: String, revision: String, file: String): HttpUrl
 }
 
 internal data class HubListing(val repo: String, val license: String?, val task: String?, val downloads: Long?)
+
+internal enum class HubTaskFilter(val label: String) {
+    ALL("All tasks"), TEXT("Text chat"), OTHER("Other or unknown");
+    fun includes(task: String?): Boolean {
+        val text = task in setOf("text-generation", "text2text-generation", "conversational")
+        return this == ALL || (this == TEXT && text) || (this == OTHER && !text)
+    }
+}
+
+internal fun filterHubListings(rows: List<HubListing>, task: HubTaskFilter, knownLicense: Boolean): List<HubListing> =
+    rows.filter { task.includes(it.task) && (!knownLicense || it.license?.lowercase(Locale.ROOT)?.let { license ->
+        license.isNotBlank() && license !in setOf("unknown", "other")
+    } == true) }
+
+internal fun visibleHubListings(rows: List<HubListing>, pages: Int): List<HubListing> =
+    rows.take(pages.coerceIn(1, HUB_RESULTS / HUB_VISIBLE_PAGE) * HUB_VISIBLE_PAGE)
+
+internal data class ModelFileBudget(val storage: Long, val memory: Long) {
+    val bytes: Long get() = minOf(storage, memory, HUB_MAX_BYTES).coerceAtLeast(0L)
+    fun explanation(): String {
+        val reason = when {
+            storage <= memory && storage <= HUB_MAX_BYTES -> "Free storage after reserve"
+            memory <= HUB_MAX_BYTES -> "Half of reported total RAM"
+            else -> "Auvia file-size safety cap"
+        }
+        return "$reason limits the current file budget to ${bytes / 1_000_000} MB. Runtime memory, speed and successful loading are not guaranteed."
+    }
+}
+internal fun modelFileBudget(usableStorage: Long, totalMemory: Long) =
+    ModelFileBudget((usableStorage.coerceAtLeast(0L) - 300_000_000L).coerceAtLeast(0L), totalMemory.coerceAtLeast(0L) / 2)
+
+internal fun filterHubFiles(files: List<HubFile>, budget: Long, fitOnly: Boolean, quant: String?): List<HubFile> =
+    files.filter { (!fitOnly || (budget >= 0 && it.bytes <= budget && it.bytes <= HUB_MAX_BYTES)) && (quant == null || it.quant == quant) }
 
 internal data class HubFile(val name: String, val bytes: Long, val sha256: String, val quant: String)
 internal data class HubDetails(val listing: HubListing, val revision: String, val files: List<HubFile>, val eligible: Boolean,
@@ -101,7 +135,7 @@ internal fun parseHubDetails(expected: String, raw: String): HubDetails {
     val revision = row.optString("sha")
     require(revision.matches(hubRevision))
     val textTask = listing.task == null || listing.task in setOf("text-generation", "text2text-generation", "conversational")
-    val licenseKnown = listing.license != null && listing.license !in setOf("unknown", "other")
+    val licenseKnown = listing.license?.lowercase(Locale.ROOT)?.let { it.isNotBlank() && it !in setOf("unknown", "other") } == true
     val eligible = publicHub(row) && textTask && licenseKnown
     val reason = when {
         !publicHub(row) -> "Private, gated or disabled repository. Direct anonymous installation is unavailable."

@@ -22,7 +22,11 @@ internal fun HubMarketplace(vm: AuviaModel, enabled: Boolean, install: (Download
     var searched by remember { mutableStateOf("") }
     var rows by remember { mutableStateOf<List<HubListing>?>(null) }
     var details by remember { mutableStateOf<HubDetails?>(null) }
-    var budget by remember { mutableLongStateOf(-1L) }
+    var fileBudget by remember { mutableStateOf<ModelFileBudget?>(null) }
+    val budget = fileBudget?.bytes ?: -1L
+    var taskFilter by remember { mutableStateOf(HubTaskFilter.ALL) }
+    var licenseOnly by remember { mutableStateOf(false) }
+    var pages by remember { mutableIntStateOf(1) }
     var fitOnly by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
@@ -49,9 +53,9 @@ internal fun HubMarketplace(vm: AuviaModel, enabled: Boolean, install: (Download
     }
     fun viewRepo(repo: String) = runRequest {
         val next = client.details(repo)
-        val bytes = withContext(Dispatchers.IO) { vm.deviceModels.budgetBytes() }
+        val bytes = withContext(Dispatchers.IO) { vm.deviceModels.fileBudget() }
         currentCoroutineContext().ensureActive()
-        if (online()) { details = next; budget = bytes }
+        if (online()) { details = next; fileBudget = bytes }
     }
     val selected = details
     ActionSheet(onDismissRequest = ::close, scrollBody = true,
@@ -73,7 +77,7 @@ internal fun HubMarketplace(vm: AuviaModel, enabled: Boolean, install: (Download
                         runRequest {
                             val found = client.search(ask)
                             currentCoroutineContext().ensureActive()
-                            if (online()) { rows = found; searched = ask }
+                            if (online()) { rows = found; searched = ask; pages = 1 }
                         }
                     }) { Text("Search Hugging Face") }
                     if (rows == null) {
@@ -93,8 +97,18 @@ internal fun HubMarketplace(vm: AuviaModel, enabled: Boolean, install: (Download
                             }
                         }
                     }
-                    if (rows != null) Text("${rows.orEmpty().size} matches for “$searched” · up to $HUB_RESULTS public repositories")
-                    rows.orEmpty().forEach { row ->
+                    val filtered = filterHubListings(rows.orEmpty(), taskFilter, licenseOnly)
+                    if (rows != null) {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            HubTaskFilter.entries.forEach { task ->
+                                FilterChip(selected = taskFilter == task, onClick = { taskFilter = task; pages = 1 }, label = { Text(task.label) })
+                            }
+                            FilterChip(selected = licenseOnly, onClick = { licenseOnly = !licenseOnly; pages = 1 }, label = { Text("Listed license") })
+                        }
+                        Text("${filtered.size} of ${rows.orEmpty().size} results for “$searched” · up to $HUB_RESULTS public repositories")
+                        if (filtered.isEmpty()) Text("No results match these filters. Try another search or clear filters.")
+                    }
+                    visibleHubListings(filtered, pages).forEach { row ->
                         key(row.repo) {
                             Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                                 Column(Modifier.fillMaxWidth().padding(12.dp)) {
@@ -108,6 +122,10 @@ internal fun HubMarketplace(vm: AuviaModel, enabled: Boolean, install: (Download
                             }
                         }
                     }
+                    if (filtered.size > pages * HUB_VISIBLE_PAGE) {
+                        TextButton(onClick = { pages++ }) { Text("Show next ${minOf(HUB_VISIBLE_PAGE, filtered.size - pages * HUB_VISIBLE_PAGE)} results") }
+                    }
+                    if (rows != null && rows.orEmpty().size == HUB_RESULTS) Text("Refine your search to find more specific models.", style = MaterialTheme.typography.bodySmall)
                 } else {
                     Text(selected.reason)
                     Text("License: " + (selected.listing.license ?: "not reported"), style = MaterialTheme.typography.bodyMedium)
@@ -120,14 +138,21 @@ internal fun HubMarketplace(vm: AuviaModel, enabled: Boolean, install: (Download
                             .onFailure { status = "Could not open model card." }
                     }) { Text("Read model card and license") }
                     var showAll by remember(selected) { mutableStateOf(false) }
+                    var quant by remember(selected) { mutableStateOf<String?>(null) }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(selected = fitOnly, onClick = { fitOnly = !fitOnly }, label = { Text("Within phone budget") })
                     }
-                    Text(if (budget >= 0) "Current file budget: ${budget / 1_000_000} MB. This is not a RAM or speed guarantee."
-                        else "Phone file budget unavailable.", style = MaterialTheme.typography.bodySmall)
+                    Text(fileBudget?.explanation() ?: "Phone file budget unavailable.", style = MaterialTheme.typography.bodySmall)
+                    fileBudget?.let { Text("Storage after reserve: ${it.storage / 1_000_000} MB · RAM file allowance: ${it.memory / 1_000_000} MB", style = MaterialTheme.typography.bodySmall) }
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = quant == null, onClick = { quant = null }, label = { Text("All quantizations") })
+                        selected.files.map { it.quant }.distinct().forEach { option ->
+                            FilterChip(selected = quant == option, onClick = { quant = option }, label = { Text(option) })
+                        }
+                    }
                     Text("Only single-file text GGUF with size and SHA-256 metadata can install. Vision adapters, split files and gated models are excluded. Auvia tests the load before selecting it.",
                         style = MaterialTheme.typography.bodySmall)
-                    val files = selected.files.filter { !fitOnly || (budget >= 0 && it.bytes <= budget) }
+                    val files = filterHubFiles(selected.files, budget, fitOnly, quant)
                     if (files.isEmpty()) Text("No eligible files match this filter.")
                     (if (showAll) files else files.take(8)).forEach { file ->
                         val item = selected.download(file)
@@ -140,7 +165,8 @@ internal fun HubMarketplace(vm: AuviaModel, enabled: Boolean, install: (Download
                                 when {
                                     already -> Text("Installed", style = MaterialTheme.typography.labelMedium)
                                     item == null -> Text("Direct installation unavailable.", style = MaterialTheme.typography.bodySmall)
-                                    file.bytes > budget -> Text("Over current file budget.", style = MaterialTheme.typography.bodySmall)
+                                    budget < 0 -> Text("Device budget unavailable. Reopen model details to retry.", style = MaterialTheme.typography.bodySmall)
+                                    file.bytes > budget -> Text("Over current file budget by ${(file.bytes - budget + 999_999L) / 1_000_000L} MB.", style = MaterialTheme.typography.bodySmall)
                                     else -> TextButton(enabled = online() && !busy, onClick = {
                                         close()
                                         install(item)

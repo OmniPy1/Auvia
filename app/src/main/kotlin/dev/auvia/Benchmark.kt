@@ -73,9 +73,17 @@ class BenchmarkSession(private val now: () -> Long = { System.nanoTime() / 1_000
     }
 }
 
+internal fun benchmarkMedianMs(rows: List<Measurement>): Long? {
+    val sorted = rows.map { it.durationMs }.sorted()
+    if (sorted.isEmpty()) return null
+    val middle = sorted.size / 2
+    return if (sorted.size % 2 == 1) sorted[middle]
+        else sorted[middle - 1] + (sorted[middle] - sorted[middle - 1]) / 2
+}
+
 private fun score(rows: List<Measurement>) =
     rows.count { it.passed }.toString() + "/" + rows.size + " exact · " +
-        rows.sumOf { it.durationMs } + " ms total"
+        rows.sumOf { it.durationMs } + " ms total · " + benchmarkMedianMs(rows) + " ms median request"
 
 @Composable
 internal fun BenchmarkControls(vm: AuviaModel) {
