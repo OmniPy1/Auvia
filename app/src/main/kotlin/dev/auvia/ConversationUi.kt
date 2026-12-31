@@ -4,7 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.animateContentSize
+import kotlin.math.roundToInt
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
@@ -68,22 +68,33 @@ internal fun composerExpanded(imeVisible: Boolean, explicitlyExpanded: Boolean):
 // composer grows. Moving either to another row would restart the IME or audio.
 @Composable
 private fun ComposerLayout(expanded: Boolean, content: @Composable () -> Unit) {
+    val ms = LocalStyle.current.transitionMs
+    val expansion = androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (expanded) 1f else 0f,
+        animationSpec = tween(if (ms <= 0) 0 else (ms * 3 / 4).coerceAtLeast(1), easing = motionSettle),
+        label = "Composer text and row")
     Layout(content = content, modifier = Modifier.fillMaxWidth()) { children, bounds ->
         val loose = bounds.copy(minWidth = 0, minHeight = 0)
         val leading = children[0].measure(loose)
         val trailing = children[2].measure(loose.copy(maxWidth = bounds.maxWidth - leading.width))
         val gap = bounds.maxWidth - leading.width - trailing.width
-        val stacked = expanded || gap < (98.dp.toPx() * fontScale)
-        val textWidth = if (stacked) bounds.maxWidth else gap
+        // Keep the same editor and cursor. Move the text clear of the buttons
+        // before crossing their horizontal space, reversing that path on close.
+        val progress = if (gap < 98.dp.toPx() * fontScale) 1f else expansion.value
+        val horizontal = ((progress - .55f) / .45f).coerceIn(0f, 1f)
+        val inset = (5.dp.toPx() * horizontal).roundToInt()
+        val left = (leading.width * (1f - horizontal)).roundToInt() + inset
+        val right = (trailing.width * (1f - horizontal)).roundToInt() + inset
+        val textWidth = (bounds.maxWidth - left - right).coerceAtLeast(0)
         val field = children[1].measure(loose.copy(minWidth = textWidth, maxWidth = textWidth))
         val buttons = maxOf(leading.height, trailing.height)
-        val h = if (stacked) field.height + buttons else maxOf(field.height, buttons)
+        val compact = maxOf(field.height, buttons)
+        val h = compact + ((field.height + buttons - compact) * progress).roundToInt()
         layout(bounds.maxWidth, h) {
-            val y = if (stacked) field.height else 0
-            val band = h - y
-            leading.placeRelative(0, y + (band - leading.height) / 2)
-            trailing.placeRelative(bounds.maxWidth - trailing.width, y + (band - trailing.height) / 2)
-            field.placeRelative(if (stacked) 0 else leading.width, if (stacked) 0 else (h - field.height) / 2)
+            val y = h - buttons
+            leading.placeRelative(0, y + (buttons - leading.height) / 2)
+            trailing.placeRelative(bounds.maxWidth - trailing.width, y + (buttons - trailing.height) / 2)
+            field.placeRelative(left, ((compact - field.height) * (1f - progress) / 2).roundToInt())
         }
     }
 }
@@ -172,9 +183,11 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
     }
     val onlineDestination = onlineTool || (!vm.localOnly && (route == null || route.path == TurnPath.MODEL))
     val reviewFirst = onlineDestination || route?.path in setOf(TurnPath.PHONE, TurnPath.REMINDER, TurnPath.MEMORY)
-    Surface(Modifier.fillMaxWidth().animateContentSize(tween(if (ms == 0) 0 else (ms * 3 / 4).coerceAtLeast(1), easing = motionSettle)),
+    val radius by androidx.compose.animation.core.animateDpAsState(
+        if (expandedLayout) 28.dp else 32.dp, tween(ms * 3 / 4, easing = motionSettle), label = "Composer corners")
+    Surface(Modifier.fillMaxWidth(),
         color = colors.surfaceContainer,
-        shape = if (dock.fieldRadius < 0) RoundedCornerShape(if (expandedLayout) 28.dp else 32.dp) else fieldShape(),
+        shape = if (dock.fieldRadius < 0) RoundedCornerShape(radius) else fieldShape(),
         border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = if (typing) .62f else .22f))) {
         Column(Modifier.padding(horizontal = 5.dp, vertical = 6.dp)) {
             ComposerLayout(expandedLayout) {
@@ -191,7 +204,7 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
                 }
                 Box(propagateMinConstraints = true) {
                     BasicTextField(value = visibleDraft, onValueChange = { if (it.length <= 12000) vm.draft = it },
-                        modifier = Modifier.padding(horizontal = if (expandedLayout) 11.dp else 6.dp).heightIn(min = 48.dp)
+                        modifier = Modifier.padding(horizontal = 6.dp).heightIn(min = 48.dp)
                             .onFocusChanged { typing = it.isFocused }.semantics { contentDescription = "Message Auvia" },
                         readOnly = !canEdit, minLines = if (expanded) 4 else 1,
                         maxLines = if (expanded) 12 else if (expandedLayout) 4 else 1,
