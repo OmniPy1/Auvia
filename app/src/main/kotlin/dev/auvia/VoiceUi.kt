@@ -81,7 +81,7 @@ fun VoiceStatus(vm: AuviaModel) {
 }
 
 @Composable
-internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
+internal fun TalkButton(vm: AuviaModel, sent: () -> Unit, configureModels: () -> Unit) {
     val voice = vm.voice
     val context = LocalContext.current
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
@@ -280,7 +280,7 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
         handsFree -> "Listening again shortly…"
         else -> "Voice conversation"
     }
-    val showText = vm.state.voice.liveTranscript
+    var showText by remember(thread) { mutableStateOf(vm.state.voice.liveTranscript) }
     val phase = when {
         voice.capturing && !voice.ending -> VoicePhase.LISTEN
         voice.speaking || voice.paused -> VoicePhase.SPEAK
@@ -308,6 +308,16 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
                 Column(horizontal.fillMaxWidth().weight(.56f).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
                     horizontalAlignment = Alignment.CenterHorizontally) {
+                    TextButton(onClick = { showText = !showText }) {
+                        Text(if (showText) "Hide text" else "Show text")
+                    }
+                    if (muted && available() && vm.attachment == null && !vm.temporary) {
+                        Text("Choose a model or change thinking before resuming.",
+                            style = MaterialTheme.typography.bodySmall)
+                        ChatModelMenu(vm, { endSession(); configureModels() }, Modifier, showLabel = true)
+                        if (!vm.localOnly) Text(vm.state.provider.label + " · " + vm.serverHost +
+                            " · Online requests may cost money.", style = MaterialTheme.typography.bodySmall)
+                    }
                     if (showText && turn != null && !interrupted) {
                         Surface(Modifier.align(Alignment.End), shape = MaterialTheme.shapes.large,
                             color = MaterialTheme.colorScheme.surfaceContainerHigh) {
@@ -369,6 +379,7 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit) {
                         FilledTonalIconButton(onClick = {
                             if (muted) listen() else {
                                 muted = true
+                                vm.allowVoiceContext(false)
                                 handsFree = false
                                 voice.setHandsFreeInterrupt(false)
                                 voice.stop()

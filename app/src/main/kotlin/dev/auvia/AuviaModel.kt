@@ -606,7 +606,9 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     private fun voiceRequest(): Request {
         val prompt = sharedVoicePrompt(chat, onlineTarget(), voiceGrant,
             useHistory && sharedThread == chat.id && sharedTarget == onlineTarget() && voice.sessionVisible, sharedTurns)
-        return Request(state.provider, serverHost, model.trim(), prompt)
+        val guidance = responseDepthStyle(replyPreset.instruction, chatReasoning, state.provider, model.trim())
+        val message = if (guidance.isBlank()) prompt else guidance + "\n\n" + prompt
+        return Request(state.provider, serverHost, model.trim(), message, reasoning = chatReasoning)
     }
 
     internal fun currentBudget() = if (localOnly) chatBudget(Route.DEVICE, deviceRequest("").model)

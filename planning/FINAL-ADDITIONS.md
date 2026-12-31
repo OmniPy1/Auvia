@@ -16,3 +16,14 @@ All rows below are open until supported by evidence from the same cumulative rel
 | Mod Center | Install, preview, revoke, update and roll back authenticated, permission-scoped data packages for themes, motion, voices, icons, intelligence presets, skills, connectors, widgets and automation. Reject unsigned, incompatible and executable payloads. |
 
 Record device, commit, result and outstanding limitations per row. Keep every prior gate in force.
+
+## Auvia Live — mandatory for the same 1.0.0 installation
+
+These checks remain open. Existing turn-based speech, screenshots and individual frames cannot close the live-media requirements.
+
+- Place a voice call and test full-duplex audio, echo cancellation, Bluetooth routing, interruption and immediate cancellation on both physical devices.
+- Start and stop real camera streaming, switch lenses, and ask about a moving subject. Verify synchronized speech, image timestamps and captions.
+- With Android consent, share a screen, single supported app or selected region. Crop before inference or transmission. Test rotation, revoked grants, secure windows, notification masking, pause, lock and process death. End must stop all capture and network streams.
+- Switch model and thinking level in session. Keep the microphone muted and sharing paused during handoff. Reauthorize any changed destination before resuming. Verify no previous transcript, frame or audio reaches the new provider without permission.
+- Show which modes are available for the selected model. Test native real-time providers, local speech and vision, and explicitly approved transcription/description bridges for text-only models. No silent online fallback, paid calls, or unsupported controls.
+- Verify independent microphone, camera, screen and caption controls, visible privacy indicators, cost disclosures and a single End action. Record device and service evidence for every supported route.

@@ -241,7 +241,7 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     ChatModelMenu(vm, { focus.clearFocus(); go(Place.MODELS) }, Modifier, showLabel = showModelLabel)
-                    TalkButton(vm, sent)
+                    TalkButton(vm, sent) { focus.clearFocus(); go(Place.MODELS) }
                     if (vm.busy) IconButton(onClick = vm::stop) {
                         Icon(Icons.Rounded.Stop, "Stop generating")
                     } else if (vm.draft.isNotBlank()) {
