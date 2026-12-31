@@ -2,7 +2,7 @@ name: Android verification
 on:
   push:
     branches: [main, fix/direct-provider-chat, feature/auvia-0.14, 'draft/auvia-*']
-    paths: ['app/**', 'scripts/**', '.github/check-*.sh', '.github/check-promotion.py', '.github/test_promotion.py', 'gradle/**', 'core/**', '*.kts', 'gradle.properties', '.github/workflows/android.yml']
+    paths: ['app/**', 'scripts/**', '.github/check-*.sh', '.github/check-promotion.py', '.github/check-final-release.py', '.github/test_promotion.py', 'gradle/**', 'core/**', '*.kts', 'gradle.properties', '.github/workflows/android.yml']
   workflow_dispatch:
     inputs:
       stable:
@@ -35,6 +35,8 @@ jobs:
           persist-credentials: false
       - name: Test exact-source promotion rules
         run: python3 .github/test_promotion.py
+      - name: Test fail-closed final release lock
+        run: python3 .github/check-final-release.py --self-test
       - name: Check for already verified identical candidate source
         id: evidence
         env:
@@ -151,7 +153,7 @@ jobs:
           # 0.14.8 baseline plus continuity and routing regressions.
           # Deliberate suite reductions should be reviewed alongside this gate.
           suites = {"core/build/test-results": 15,
-                    "app/build/test-results": 335,
+                    "app/build/test-results": 339,
                     "app/build/outputs/androidTest-results": 54}
           report = {}
           ok = True
@@ -232,6 +234,8 @@ jobs:
           grep -Fx "workflowRun=$GITHUB_RUN_ID" owner-handoff/owner-build.txt
           bash .github/check-apk.sh personal owner-handoff/owner-unsigned.apk > "$RUNNER_TEMP/actual-build.txt"
           diff "$RUNNER_TEMP/actual-build.txt" <(grep -E '^(package|versionName|versionCode)=' owner-handoff/owner-build.txt)
+      - name: Block stable signing until full acceptance gate exists
+        run: python3 .github/check-final-release.py "$RUNNER_TEMP/actual-build.txt"
       - name: Sign and verify against the pinned personal certificate
         id: sign
         env:
@@ -299,6 +303,8 @@ jobs:
           grep -Fx "certificateSha256=$EXPECTED" signed/release-provenance.txt
           bash .github/check-apk.sh personal signed/Auvia.apk > "$RUNNER_TEMP/actual-build.txt"
           diff "$RUNNER_TEMP/actual-build.txt" <(grep -E '^(package|versionName|versionCode)=' signed/owner-build.txt)
+      - name: Block stable publication until full acceptance gate exists
+        run: python3 .github/check-final-release.py "$RUNNER_TEMP/actual-build.txt"
       - name: Publish a new private personal release without replacing any prior tag
         env:
           GH_TOKEN: ${{ github.token }}

@@ -20,10 +20,10 @@ android {
         if (candidateBuild) testInstrumentationRunnerArguments["auviaVoicePack"] = "1"
         testInstrumentationRunner = "dev.auvia.AuviaTestRunner"
         targetSdk = 35
-        versionCode = 56
-        versionName = "0.25.0"
+        versionCode = 57
+        versionName = "0.26.0"
         manifestPlaceholders["auviaLabel"] = when {
-            candidateBuild -> "Auvia Test 42"
+            candidateBuild -> "Auvia Test 43"
             personalBuild -> "Auvia Personal"
             else -> "@string/app_name"
         }
@@ -49,7 +49,7 @@ android {
         getByName("release") {
             isDebuggable = false
             if (candidateBuild) {
-                applicationIdSuffix = ".candidate250"
+                applicationIdSuffix = ".candidate260"
                 signingConfig = signingConfigs.getByName("privateCandidate")
             } else {
                 if (personalBuild) applicationIdSuffix = ".personal"

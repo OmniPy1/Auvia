@@ -1,5 +1,11 @@
 # Change history
 
+## 2026-12-30 · 0.26.0 motion and release-safety candidate (full verification pending)
+
+- Ten distinct, bounded navigation and feature motion profiles; no spring overshoot. Press feedback uses opacity, chip selection changes fill, the composer resizes smoothly, and lazy settings/activity/notes rows no longer replay entrances when scrolling. Voice selection keeps the global visual and reduces carousel emphasis. Appearance previews respect speed and reduced motion.
+- Four motion-profile JVM regressions passed in the 354-test development run; full independent release verification is required. Device-level frame pacing and remaining animation surfaces, performance and security work remain open.
+- Fail closed for stable 1.x+ owner signing and publication until a complete evidence-register gate and owner acceptance are implemented. Private pre-1.0 personal signing remains available under the existing pinned signer controls. This does not establish that a personal signer is configured.
+
 ## 2026-12-30 · 0.25.0 direct Wi-Fi synchronization candidate (404 tests passed)
 
 - In Backups, start a one-time paired session between two Auvia devices on the same private IPv4 Wi-Fi subnet. Authenticate both peers with a random 128-bit one-time code and fresh challenges; encrypt the explicitly selected chat/note text with the existing AES-GCM backup codec and authenticate direction-bound frames. No DNS, public addresses, cloud server, credentials or unattended background listener. Strict offline mode closes the active session.

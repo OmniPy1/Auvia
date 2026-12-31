@@ -1,9 +1,7 @@
 package dev.auvia
 
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -44,9 +42,8 @@ internal fun PageSurface(page: Place, dock: DockPrefs, hover: Shortcut?, enabled
     val move by rememberUpdatedState(open)
     val reveal by rememberUpdatedState(drawer)
     var drag by remember(page) { mutableFloatStateOf(0f) }
-    val settle by animateFloatAsState(drag, if (ms == 0 || drag != 0f) snap() else spring(
-        dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow), label = "Page return")
-    val shade by animateFloatAsState(if (hover == null) 0f else 1f, tween(ms / 2), label = "Tab preview")
+    val settle by animateFloatAsState(drag, if (ms == 0 || drag != 0f) snap() else tween(motionDuration(ms, MotionKind.TAB), easing = motionSettle), label = "Page return")
+    val shade by animateFloatAsState(if (hover == null) 0f else 1f, if (ms == 0) snap() else tween((ms / 2).coerceAtLeast(1), easing = motionSubtle), label = "Tab preview")
     var last by remember { mutableStateOf<Shortcut?>(null) }
     if (hover != null) SideEffect { last = hover }
     val face = if (page == Place.CHAT) Modifier.clip(RoundedCornerShape(

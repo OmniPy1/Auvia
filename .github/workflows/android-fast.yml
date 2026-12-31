@@ -35,7 +35,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import json, xml.etree.ElementTree as ET
-          suites = {"core/build/test-results": 15, "app/build/test-results": 319}
+          suites = {"core/build/test-results": 15, "app/build/test-results": 339}
           report = {}
           ok = True
           for root, floor in suites.items():

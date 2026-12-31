@@ -11,11 +11,9 @@ import kotlin.math.roundToInt
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -344,29 +342,34 @@ private fun ThemePreview(draft: ThemeDraft, section: Int) {
 private fun ThemeWash(modifier: Modifier) = AmbientLight(modifier)
 
 @Composable
-private fun MotionSample(reduced: Boolean) {
+private fun MotionSample(reduced: Boolean, baseMs: Int) {
     var play by remember { mutableIntStateOf(0) }
+    var kind by remember { mutableStateOf(MotionKind.SETTINGS) }
     val progress = remember { Animatable(1f) }
-    LaunchedEffect(play, reduced) {
-        if (reduced) progress.snapTo(1f)
+    LaunchedEffect(play, reduced, kind, baseMs) {
+        if (reduced || baseMs == 0) progress.snapTo(1f)
         else {
             progress.snapTo(0f)
-            progress.animateTo(1f, spring(dampingRatio = .75f, stiffness = Spring.StiffnessMedium))
+            progress.animateTo(1f, tween(motionDuration(baseMs, kind), easing = motionEasing(kind)))
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            MotionKind.entries.forEach { profile ->
+                AuviaChip(kind == profile, { kind = profile }, profile.label)
+            }
+        }
         Surface(
             Modifier.fillMaxWidth().graphicsLayer {
-                val left = 1f - progress.value
-                translationY = 18.dp.toPx() * left
-                alpha = 1f - left * .45f
-                scaleX = 1f - .04f * left
-                scaleY = scaleX
+                val frame = motionFrame(kind, if (reduced) 1f else progress.value, size.width / 1.dp.toPx(), travel = 1)
+                translationX = frame.xDp.dp.toPx()
+                translationY = frame.yDp.dp.toPx()
+                alpha = frame.alpha
             },
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.primary.copy(alpha = .12f)
         ) {
-            Text("Page motion", Modifier.padding(horizontal = 16.dp, vertical = 18.dp),
+            Text(kind.label, Modifier.padding(horizontal = 16.dp, vertical = 18.dp),
                 style = MaterialTheme.typography.titleMedium)
         }
         if (reduced) Text("Held still while reduce motion is on.")
@@ -464,7 +467,7 @@ private fun StyleEditor(active: ThemeDraft, cancel: () -> Unit, apply: (ThemeDra
                                 }
                                 Text("Navigation speed affects the icon and label transitions. Android also controls animation scaling.")
                                 if (LocalSystemReducedMotion.current) Text("Android has disabled animations. Your Auvia preference is unchanged.", style = MaterialTheme.typography.bodySmall)
-                                MotionSample(options.reduceMotion || LocalSystemReducedMotion.current)
+                                MotionSample(options.reduceMotion || LocalSystemReducedMotion.current, options.transitionMs)
                             }
                             4 -> ThemeFiles(encoded) { encoded = it }
                             5 -> ThemeLibrary(draft) { encoded = it.encode() }

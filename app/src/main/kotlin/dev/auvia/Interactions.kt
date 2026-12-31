@@ -1,9 +1,8 @@
 package dev.auvia
 
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.*
@@ -37,16 +36,12 @@ private fun Modifier.touchFeedback(action: (MutableInteractionSource) -> Modifie
     val focused by source.collectIsFocusedAsState()
     val ms = LocalStyle.current.transitionMs
     val amount by animateFloatAsState(if (pressed) 1f else 0f,
-        if (ms == 0) snap() else if (pressed) tween((ms / 4).coerceAtLeast(1))
-        else spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium), label = "Press")
+        if (ms == 0) snap() else if (pressed) tween((ms / 3).coerceAtLeast(1), easing = motionImmediate)
+        else tween((ms * 2 / 3).coerceAtLeast(1), easing = motionSubtle), label = "Press")
     val focus = if (focused) Modifier.border(2.dp, MaterialTheme.colorScheme.primary,
         MaterialTheme.shapes.medium) else Modifier
     this.then(focus).then(action(source)).graphicsLayer {
-        alpha = 1f - .21f * amount
-        if (ms > 0) {
-            scaleX = 1f - .032f * amount
-            scaleY = scaleX
-        }
+        alpha = 1f - .15f * amount.coerceIn(0f, 1f)
     }
 }
 
@@ -71,21 +66,12 @@ internal fun AuviaChip(
 ) {
     val colors = MaterialTheme.colorScheme
     val ms = LocalStyle.current.transitionMs
-    val lift by animateFloatAsState(
-        if (selected) 1f else 0f,
-        if (ms == 0 || !enabled) snap() else spring(dampingRatio = .82f, stiffness = Spring.StiffnessMediumLow),
-        label = "Chip"
-    )
+    val fill by animateColorAsState(if (selected) colors.primaryContainer else colors.surfaceContainerLow,
+        if (ms == 0 || !enabled) snap() else tween((ms * 3 / 4).coerceAtLeast(1), easing = motionSubtle), label = "Chip fill")
     Surface(
-        modifier.graphicsLayer {
-            if (ms > 0) {
-                val scale = 1f + .018f * lift
-                scaleX = scale
-                scaleY = scale
-            }
-        }.softChoice(selected, if (toggle) Role.Checkbox else Role.RadioButton, enabled, onClick),
+        modifier.softChoice(selected, if (toggle) Role.Checkbox else Role.RadioButton, enabled, onClick),
         shape = RoundedCornerShape(50),
-        color = if (selected) colors.primaryContainer else colors.surfaceContainerLow,
+        color = fill,
         border = BorderStroke(1.dp, if (selected) colors.primary else colors.outlineVariant.copy(alpha = .55f))
     ) {
         Text(
