@@ -4,6 +4,14 @@
 
 The owner requires the final 1.0.0 version to deliver **all previously approved features, tweaks, modifications, animations, integrations and reliability requirements fully, not partially**. This restores the owner's original numbered roadmap (as supplied in the screenshot) without removing additions implemented during intervening development. The latest verified build is 0.25.0, but a passing candidate is not proof of complete feature scope. Earlier partial features remain open and must be completed before stable 1.0.0.
 
+## Single installation deliverable
+
+Deliver one cumulative, owner-signed Auvia Personal 1.0.0 APK. All numbered milestones are internal development and verification checkpoints. The owner must not need to install a chain of intermediate APKs. Preserve the verified 0.26.0 baseline and later composer, navigation, widget, voice and data-preservation corrections. Test the combined source together after the last functional change. Record the exact tested commit, package, version, signing certificate fingerprint, APK checksum and acceptance evidence before release.
+
+Include the approved model catalog and routing, connector marketplace and reviewed GitHub operations, voice, live camera and screen assistance, file and media interpretation, project memory and continuity, research, coding and creative studios, Council, Swarm, routines, Mission Control, Android actions, diagnostics, offline capabilities and sync. Verify interactions across features, including switching models during a project, preserving drafts through keyboard and tab changes, cancelling a connected task, and recovering offline without duplicate writes. Keep optional weights and voice packs downloadable from the app. Disclose service authorization, device support and costs before use.
+
+Verify encrypted migration from the original installation to dev.auvia.personal without requiring intermediate installations. Keep the original data available until recovery is confirmed. Verify subsequent same-signer updates preserve chats, settings and projects. Internal CI artifacts are not release deliverables. The full acceptance requirements below still apply.
+
 ## Numbered roadmap and carryover
 
 | Version | Owner's original milestone | Present status / unfinished work to reconcile |
