@@ -98,8 +98,18 @@ class DockUiTest {
             ui.activityRule.scenario.recreate()
             // Activity recreation can finish before the restored Compose dock is mounted.
             // Keep the persisted shortcut, navigation and draft assertions mandatory.
-            ui.waitUntil(15000) {
-                ui.onAllNodesWithTag("dock-VOICE").fetchSemanticsNodes().size == 1
+            try {
+                ui.waitUntil(15000) {
+                    ui.onAllNodesWithTag("dock-VOICE").fetchSemanticsNodes().size == 1
+                }
+            } catch (failure: androidx.compose.ui.test.ComposeTimeoutException) {
+                val summary = ui.runOnIdle {
+                    val restored = ViewModelProvider(ui.activity)[AuviaModel::class.java]
+                    val dock = restored.state.dock
+                    "loaded=${restored.loaded} tabs=${dock.tabs.map { it.place }} fullChat=${dock.fullChat}"
+                }
+                val chatCount = ui.onAllNodesWithTag("dock-CHAT").fetchSemanticsNodes().size
+                throw AssertionError("Voice shortcut missing after recreation: $summary chatDock=$chatCount", failure)
             }
             ui.onNodeWithTag("dock-VOICE").assertIsDisplayed().performClick()
             ui.onNodeWithText("Find installed voices").assertExists()

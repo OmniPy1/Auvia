@@ -182,7 +182,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WorkspaceScreen(vm: AuviaModel, requested: Place?, action: String, chatId: String, bubbleDraft: String, clearRequest: () -> Unit) {
     val state = vm.state
@@ -278,7 +277,13 @@ private fun WorkspaceScreen(vm: AuviaModel, requested: Place?, action: String, c
                 val layout = adaptiveLayout(maxWidth.value, maxHeight.value,
                     LocalDensity.current.fontScale * state.appearance.typePercent / 100f, page == Place.CHAT)
                 val wide = layout.rail
-                val keyboard = WindowInsets.isImeVisible
+                // Only hide navigation when the IME occupies bottom space.
+                // A floating or hardware IME can report visibility with zero overlap.
+                val ime = WindowInsets.ime
+                val density = LocalDensity.current
+                val keyboard by remember(ime, density) {
+                    derivedStateOf { ime.getBottom(density) > 0 }
+                }
                 val compact = layout.compact
                 Row(Modifier.fillMaxSize()) {
                     if (wide && showDock) Box(Modifier.align(Alignment.CenterVertically).testTag("adaptive-side-dock")) {
