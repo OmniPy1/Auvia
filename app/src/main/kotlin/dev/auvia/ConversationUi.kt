@@ -1,5 +1,7 @@
 package dev.auvia
 
+import kotlinx.coroutines.flow.first
+
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -64,15 +66,16 @@ internal fun readTextSelection(stream: InputStream): String {
 internal fun composerExpanded(imeVisible: Boolean, explicitlyExpanded: Boolean): Boolean =
     imeVisible || explicitlyExpanded
 
-// Keep text input and the voice session at stable composition sites when the
-// composer grows. Moving either to another row would restart the IME or audio.
+internal fun composerImeFraction(current: Int, source: Int, target: Int, visible: Boolean): Float {
+    val full = maxOf(source, target)
+    if (full <= 0) return if (visible) 1f else 0f
+    if (source > 0 && target > 0) return 1f
+    return (current.toFloat() / full).coerceIn(0f, 1f)
+}
+
+// Measure the same editor throughout the system keyboard transition.
 @Composable
-private fun ComposerLayout(expanded: Boolean, content: @Composable () -> Unit) {
-    val ms = LocalStyle.current.transitionMs
-    val expansion = androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (expanded) 1f else 0f,
-        animationSpec = tween(if (ms <= 0) 0 else (ms * 3 / 4).coerceAtLeast(1), easing = motionSettle),
-        label = "Composer text and row")
+private fun ComposerLayout(expandedLabel: Boolean, progressAtMeasure: () -> Float, content: @Composable () -> Unit) {
     Layout(content = content, modifier = Modifier.fillMaxWidth()) { children, bounds ->
         val loose = bounds.copy(minWidth = 0, minHeight = 0)
         val leading = children[0].measure(loose)
@@ -80,7 +83,8 @@ private fun ComposerLayout(expanded: Boolean, content: @Composable () -> Unit) {
         val gap = bounds.maxWidth - leading.width - trailing.width
         // Keep the same editor and cursor. Move the text clear of the buttons
         // before crossing their horizontal space, reversing that path on close.
-        val progress = if (gap < 98.dp.toPx() * fontScale) 1f else expansion.value
+        val motion = progressAtMeasure()
+        val progress = if (!expandedLabel && gap < 98.dp.toPx() * fontScale) 1f else motion
         val horizontal = ((progress - .55f) / .45f).coerceIn(0f, 1f)
         val inset = (5.dp.toPx() * horizontal).roundToInt()
         val left = (leading.width * (1f - horizontal)).roundToInt() + inset
@@ -142,7 +146,7 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
     var expanded by rememberSaveable(vm.chat.id) { mutableStateOf(false) }
     // An old disclosure must not reappear in a new draft or conversation.
     var details by rememberSaveable(vm.chat.id, vm.draft.isNotBlank()) { mutableStateOf(false) }
-    val window = vm.window()
+    val window = if (vm.draft.isBlank()) null else vm.window()
     val canEdit = !vm.busy && !vm.importing && !vm.pictureBusy
     var showHighlights by remember { mutableStateOf(false) }
     var phoneActions by remember(vm.chat.id, vm.draft, vm.foreground, canEdit) { mutableStateOf(false) }
@@ -155,12 +159,17 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
     var typing by remember { mutableStateOf(false) }
     // Read the visibility flag, not animated inset pixels, so the editor changes
     // structure once per keyboard transition. Focus can outlive IME dismissal.
+    val ime = WindowInsets.ime
+    val source = WindowInsets.imeAnimationSource
+    val target = WindowInsets.imeAnimationTarget
+    val density = androidx.compose.ui.platform.LocalDensity.current
     val imeVisible = WindowInsets.isImeVisible
     var wasEditingWithIme by remember(vm.chat.id) { mutableStateOf(false) }
     LaunchedEffect(vm.chat.id, imeVisible, typing, expanded) {
         if (imeVisible) {
             if (typing || expanded) wasEditingWithIme = true
         } else if (wasEditingWithIme) {
+            snapshotFlow { ime.getBottom(density) }.first { it == 0 }
             wasEditingWithIme = false
             expanded = false
             if (typing) focus.clearFocus()
@@ -168,6 +177,19 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
     }
     val visibleDraft = if (vm.busy && vm.liveAsk == vm.draft) "" else vm.draft
     val expandedLayout = composerExpanded(imeVisible && typing, expanded)
+    val manual = androidx.compose.animation.core.animateFloatAsState(
+        if (expanded && !imeVisible) 1f else 0f, tween(ms * 3 / 4, easing = motionSettle),
+        label = "Manual composer expansion")
+    val progressAtMeasure: () -> Float = {
+        val start = source.getBottom(density)
+        val end = target.getBottom(density)
+        val keyboard = if (typing || wasEditingWithIme || expandedLayout)
+            composerImeFraction(ime.getBottom(density), start, end, imeVisible) else 0f
+        maxOf(keyboard, manual.value)
+    }
+    val showModelLabel by remember(progressAtMeasure) {
+        derivedStateOf { progressAtMeasure() >= .85f }
+    }
     val followup = if (vm.attachment == null && visibleDraft.isNotBlank())
         followupWeather(visibleDraft, vm.chat.turns.lastOrNull()) else null
     val route = if (vm.attachment == null && visibleDraft.isNotBlank() && visibleDraft.length <= 512) {
@@ -183,14 +205,13 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
     }
     val onlineDestination = onlineTool || (!vm.localOnly && (route == null || route.path == TurnPath.MODEL))
     val reviewFirst = onlineDestination || route?.path in setOf(TurnPath.PHONE, TurnPath.REMINDER, TurnPath.MEMORY)
-    val radius by androidx.compose.animation.core.animateDpAsState(
-        if (expandedLayout) 28.dp else 32.dp, tween(ms * 3 / 4, easing = motionSettle), label = "Composer corners")
+    val radius = 30.dp
     Surface(Modifier.fillMaxWidth(),
         color = colors.surfaceContainer,
         shape = if (dock.fieldRadius < 0) RoundedCornerShape(radius) else fieldShape(),
         border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = if (typing) .62f else .22f))) {
         Column(Modifier.padding(horizontal = 5.dp, vertical = 6.dp)) {
-            ComposerLayout(expandedLayout) {
+            ComposerLayout(showModelLabel, progressAtMeasure) {
                 Box(Modifier.size(48.dp).softTap(enabled = canEdit) { focus.clearFocus(); menu = true },
                     contentAlignment = Alignment.Center) {
                     Box(Modifier.size(40.dp).background(colors.onSurface.copy(alpha = .075f), CircleShape),
@@ -219,7 +240,7 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
                 }
                 Row(verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    ChatModelMenu(vm, { focus.clearFocus(); go(Place.MODELS) }, Modifier, showLabel = expandedLayout)
+                    ChatModelMenu(vm, { focus.clearFocus(); go(Place.MODELS) }, Modifier, showLabel = showModelLabel)
                     TalkButton(vm, sent)
                     if (vm.busy) IconButton(onClick = vm::stop) {
                         Icon(Icons.Rounded.Stop, "Stop generating")

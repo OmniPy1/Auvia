@@ -1,6 +1,12 @@
 package dev.auvia
 
 import kotlin.math.roundToInt
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -222,7 +228,7 @@ private fun ReasoningControl(vm: AuviaModel, current: String, enabled: Boolean) 
     }
 }
 
-// Keep Material's touch, keyboard, RTL and accessibility slider behavior.
+// The labeled buttons also provide keyboard access to every level.
 // The local track is drawn in Auvia's theme. Only the draw layer animates as you drag.
 @Composable
 private fun ReasoningPill(position: Float, count: Int, label: String, enabled: Boolean,
@@ -272,15 +278,52 @@ private fun ReasoningPill(position: Float, count: Int, label: String, enabled: B
                     Offset(x + dx, center.y + half), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
             }
         }
-        Slider(value = position, onValueChange = change, onValueChangeFinished = commit, enabled = enabled,
-            valueRange = 0f..(count - 1).toFloat(), steps = count - 2,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).testTag("chat-reasoning-slider")
-                .semantics { stateDescription = label },
-            colors = SliderDefaults.colors(thumbColor = Color.Transparent, activeTrackColor = Color.Transparent,
-                inactiveTrackColor = Color.Transparent, activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent,
-                disabledThumbColor = Color.Transparent, disabledActiveTrackColor = Color.Transparent,
-                disabledInactiveTrackColor = Color.Transparent, disabledActiveTickColor = Color.Transparent,
-                disabledInactiveTickColor = Color.Transparent))
+        // Use absolute coordinates on the painted rail, including both end caps.
+        // A relative drag from a padded transparent slider could stop one tick short.
+        val currentPosition = rememberUpdatedState(position)
+        val latestChange by rememberUpdatedState(change)
+        val latestCommit by rememberUpdatedState(commit)
+        val last = (count - 1).toFloat()
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val insetPx = with(density) { 24.dp.toPx() }
+        fun move(x: Float, width: Int) {
+            val fractionAtX = ((x - insetPx) / (width - 2f * insetPx).coerceAtLeast(1f)).coerceIn(0f, 1f)
+            latestChange(((if (rtl) 1f - fractionAtX else fractionAtX) * last).roundToInt().toFloat())
+        }
+        Box(Modifier.matchParentSize().testTag("chat-reasoning-slider")
+            .progressSemantics(position, 0f..last, count - 2)
+            .semantics {
+                contentDescription = "Adjust response level"
+                stateDescription = label
+                if (!enabled) disabled()
+                setProgress { value ->
+                    val next = value.coerceIn(0f, last).roundToInt().toFloat()
+                    if (!enabled || next == position) false else {
+                        latestChange(next)
+                        latestCommit()
+                        true
+                    }
+                }
+            }
+            .pointerInput(enabled, rtl, count, insetPx) {
+                if (enabled) detectTapGestures { point ->
+                    move(point.x, size.width)
+                    latestCommit()
+                }
+            }
+            .pointerInput(enabled, rtl, count, insetPx) {
+                if (enabled) {
+                    var initial = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { initial = currentPosition.value },
+                        onDragCancel = { latestChange(initial) },
+                        onDragEnd = { latestCommit() }
+                    ) { event, _ ->
+                        event.consume()
+                        move(event.position.x, size.width)
+                    }
+                }
+            })
     }
 }
 

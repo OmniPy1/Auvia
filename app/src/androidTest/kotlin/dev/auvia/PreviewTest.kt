@@ -13,7 +13,8 @@ class PreviewTest {
         ui.onNodeWithTag("dock-NOTES").performClick()
         ui.onNodeWithText("New note").performTextInput("Synthetic violet")
         ui.onNodeWithText("Save note", substring = true).performScrollTo().performClick()
-        ui.onNodeWithText("Synthetic violet").assertExists()
+        ui.waitUntil(15000) { ui.onAllNodesWithText("Synthetic violet").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("Synthetic violet").assertIsDisplayed()
         ui.activityRule.scenario.recreate()
         ui.waitUntil(15000) { ui.onAllNodesWithText("Synthetic violet").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("Delete note").performScrollTo().performClick()

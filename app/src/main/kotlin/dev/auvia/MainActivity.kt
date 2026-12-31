@@ -1,5 +1,7 @@
 package dev.auvia
 
+import kotlinx.coroutines.flow.first
+
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -26,6 +28,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -350,10 +354,22 @@ private fun WorkspaceScreen(vm: AuviaModel, requested: Place?, action: String, c
                                 }
                             }
                         }
+                        // While the dock is hidden, keep its footprint only where the
+                        // keyboard has not covered it yet. Avoid a one-frame overshoot.
+                        var dockPixels by remember(state.dock, density) { mutableIntStateOf(0) }
+                        val navInsets = WindowInsets.navigationBars
+                        if (!wide && keyboard && showDock && page == Place.CHAT) {
+                            Spacer(Modifier.layout { measurable, constraints ->
+                                val overlap = (ime.getBottom(this) - navInsets.getBottom(this)).coerceAtLeast(0)
+                                val reserved = (dockPixels - overlap).coerceIn(0, constraints.maxHeight)
+                                val child = measurable.measure(constraints.copy(minHeight = reserved, maxHeight = reserved))
+                                layout(child.width, reserved) { child.placeRelative(0, 0) }
+                            })
+                        }
                         if (!wide && !keyboard && showDock) {
                             val fill = if (page == Place.CHAT) MaterialTheme.colorScheme.surfaceContainerLow
                                 else MaterialTheme.colorScheme.surface
-                            Box(Modifier.fillMaxWidth().background(fill), contentAlignment = Alignment.Center) {
+                            Box(Modifier.fillMaxWidth().background(fill).onSizeChanged { dockPixels = it.height }, contentAlignment = Alignment.Center) {
                                 FloatingDock(false, page, state.dock, onHover = { hover = it }) { open(it) }
                             }
                         }
@@ -636,9 +652,19 @@ private fun Notes(vm: AuviaModel, list: LazyListState, openChat: () -> Unit) {
     val notes = vm.state.notes
     val focus = LocalFocusManager.current
     var revealNewNote by remember { mutableStateOf(false) }
-    LaunchedEffect(revealNewNote) {
+    val notesIme = WindowInsets.ime
+    val notesDensity = LocalDensity.current
+    LaunchedEffect(revealNewNote, notes.size) {
         if (revealNewNote && notes.isNotEmpty()) {
+            // Wait for the lazy list to receive the saved row before positioning it.
+            snapshotFlow { list.layoutInfo.totalItemsCount }.first { it >= 4 }
             list.scrollToItem(3) // Title, composer, search, then the newest note.
+            if (notesIme.getBottom(notesDensity) > 0) {
+                kotlinx.coroutines.withTimeoutOrNull(1500L) {
+                    snapshotFlow { notesIme.getBottom(notesDensity) }.first { it == 0 }
+                }
+                list.scrollToItem(3)
+            }
             revealNewNote = false
         }
     }
