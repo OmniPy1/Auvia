@@ -96,7 +96,12 @@ class DockUiTest {
             val stored = runBlocking { WorkspaceStore(ui.activity.application).load() }
             assertEquals(Place.VOICE,stored.dock.tabs.last().place)
             ui.activityRule.scenario.recreate()
-            ui.onNodeWithTag("dock-VOICE").performClick()
+            // Activity recreation can finish before the restored Compose dock is mounted.
+            // Keep the persisted shortcut, navigation and draft assertions mandatory.
+            ui.waitUntil(15000) {
+                ui.onAllNodesWithTag("dock-VOICE").fetchSemanticsNodes().size == 1
+            }
+            ui.onNodeWithTag("dock-VOICE").assertIsDisplayed().performClick()
             ui.onNodeWithText("Find installed voices").assertExists()
             ui.onNodeWithTag("dock-CHAT").performClick()
             ui.runOnIdle { assertEquals("unsent test",vm.draft) }
