@@ -15,18 +15,26 @@ internal class NetworkPolicy(initiallyOffline: Boolean = true) {
         private set
     private val monitor = Any()
     private val running = mutableSetOf<Call>()
+    private val sessions = mutableSetOf<java.io.Closeable>()
+
+    fun registerSession(session: java.io.Closeable) = synchronized(monitor) {
+        requireOnline()
+        sessions.add(session)
+    }
+    fun unregisterSession(session: java.io.Closeable) = synchronized(monitor) { sessions.remove(session) }
 
     fun requireOnline() {
         if (offline) throw IOException(OFFLINE_NOTICE)
     }
 
     fun setOffline(value: Boolean) {
-        val cancel = synchronized(monitor) {
+        val (cancel, closeSessions) = synchronized(monitor) {
             offline = value
-            if (value) running.toList() else emptyList()
+            if (value) running.toList() to sessions.toList() else emptyList<Call>() to emptyList<java.io.Closeable>()
         }
         // Cancel outside the lock: callbacks may reenter the listener.
         cancel.forEach { it.cancel() }
+        closeSessions.forEach { runCatching { it.close() } }
     }
 
     fun builder() = OkHttpClient.Builder()

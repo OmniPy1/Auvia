@@ -88,7 +88,7 @@ internal fun StudioHome(vm: AuviaModel, list: LazyListState, go: (Place) -> Unit
                 }
             }
             if (group == Section.SYSTEM) item {
-                Text("Private build " + BuildConfig.VERSION_NAME + " · Stored on this device. No cloud sync. Export before uninstalling.",
+                Text("Private build " + BuildConfig.VERSION_NAME + " · Stored on this device. Optional direct Wi-Fi sync. Export before uninstalling.",
                     Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = .76f))
                 UpdateActions(vm)

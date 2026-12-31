@@ -823,7 +823,7 @@ private fun ToolScreen(vm: AuviaModel, list: LazyListState, page: Place, go: (Pl
                     Place.GITHUB -> GitHubControls(vm)
                     Place.CONNECTORS -> ConnectorsDirectory(vm, go)
                     Place.BENCHMARK -> BenchmarkControls(vm)
-                    Place.BACKUPS -> BackupControls(vm)
+                    Place.BACKUPS -> { BackupControls(vm); LanSyncControls(vm) }
                     Place.PRIVACY -> PrivacyControls()
                     Place.DEVICE -> DevicePanel()
                     else -> error("Unexpected tool")
