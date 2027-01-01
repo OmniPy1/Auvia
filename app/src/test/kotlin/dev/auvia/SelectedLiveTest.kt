@@ -36,4 +36,23 @@ class SelectedLiveTest {
         assertTrue(s.endsWith("Read the total"))
         assertFalse(liveTurnPrompt("hello", null, "").contains("Previous exchange"))
     }
+    @Test fun automaticRoutingExcludesUnapprovedHostsAndGemini() {
+        val current = LiveTarget(Route.OPENAI, Route.OPENAI.fixedOrigin, "gpt-4.1")
+        val blocked = listOf(current.copy(host = "https://example.org"),
+            LiveTarget(Route.CUSTOM, "https://example.org", "fast"),
+            LiveTarget(Route.GEMINI, Route.GEMINI.fixedOrigin, LiveWire.model),
+            current.copy(model = "text-embedding-3-small"))
+        assertNull(pickLiveTarget(blocked, current, true, ""))
+        assertEquals(current, pickLiveTarget(blocked + current, current, false, ""))
+    }
+
+    @Test fun automaticRoutingUsesOnlyAvailableChoicesAndTaskHints() {
+        val general = LiveTarget(Route.OPENAI, Route.OPENAI.fixedOrigin, "gpt-4.1")
+        val coding = LiveTarget(Route.MISTRAL, Route.MISTRAL.fixedOrigin, "codestral")
+        val fast = LiveTarget(Route.GROQ, Route.GROQ.fixedOrigin, "instant")
+        val choices = listOf(general, coding, fast)
+        assertEquals(general, pickLiveTarget(choices, coding, true, ""))
+        assertEquals(coding, pickLiveTarget(choices, general, false, "debug kotlin"))
+        assertEquals(fast, pickLiveTarget(choices, general, false, "hello"))
+    }
 }

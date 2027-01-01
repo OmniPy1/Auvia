@@ -633,21 +633,39 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         return "No readable text. Tell the user that image details are unavailable."
     }
 
-    internal suspend fun answerLive(target: LiveTarget, prompt: String, question: String,
+    internal fun liveDestinationValid(target: LiveTarget, original: LiveTarget): Boolean =
+        liveTarget() == original && (target == original || (!localOnly && !state.freeOnly &&
+            target.route != Route.GEMINI && target.route.fixedOrigin.isNotEmpty() &&
+            target.host == target.route.fixedOrigin && state.directModels[target.route.name] == target.model))
+
+    internal suspend fun savedLiveTargets(): List<LiveTarget> {
+        if (localOnly || networkPolicy.offline || state.freeOnly || temporary) return emptyList()
+        val saved = state.directModels
+        return Route.entries.mapNotNull { route ->
+            val name = saved[route.name] ?: return@mapNotNull null
+            if (route == Route.GEMINI || route.fixedOrigin.isEmpty()) return@mapNotNull null
+            val key = try { providerKeys.read(route, route.fixedOrigin) }
+                catch (cancel: CancellationException) { throw cancel }
+                catch (_: Exception) { null }
+            if (key.isNullOrBlank()) null else LiveTarget(route, route.fixedOrigin, name)
+        }
+    }
+
+    internal suspend fun answerLive(target: LiveTarget, original: LiveTarget, prompt: String, question: String,
                                     jpeg: ByteArray?, active: () -> Boolean): String {
-        check(active() && liveTarget() == target)
+        check(active() && liveDestinationValid(target, original))
         val req = if (target.local) {
             val selected = if (state.autoLocalModel) requireNotNull(liveLocalChoice(question)).id else state.weightId
             require(selected.isNotBlank())
             Request(Route.DEVICE, "", selected, prompt)
-        } else Request(target.route, target.host, target.model, prompt, reasoning = chatReasoning)
+        } else Request(target.route, target.host, target.model, prompt, reasoning = if (target == original) chatReasoning else ReasoningLevel.DEFAULT)
         val token = when {
             target.route.direct -> requireNotNull(providerKeys.read(target.route, target.host))
             target.route == Route.WEBUI -> sessionKey
             else -> null
         }
         currentCoroutineContext().ensureActive()
-        check(active() && liveTarget() == target)
+        check(active() && liveDestinationValid(target, original))
         if (jpeg != null) {
             check(!target.local && req.authorized(false, req) && target.route.photoRequestSupported)
             return engines.look(jpeg, target.model, requireNotNull(token), target.route, target.host, prompt)

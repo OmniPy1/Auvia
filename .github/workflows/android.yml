@@ -207,6 +207,56 @@ jobs:
           printf 'sourceCommit=%s\nworkflowRun=%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" >> owner-handoff/owner-build.txt
           cp Auvia-tests.json owner-handoff/
           (cd owner-handoff && sha256sum owner-unsigned.apk owner-build.txt Auvia-tests.json > HANDOFF-SHA256SUMS)
+      - name: Verify Personal package with a disposable emulator-only signer
+        if: github.ref == 'refs/heads/draft/auvia-cohesive-live' && github.event_name == 'push'
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          tmp="$RUNNER_TEMP/personal-test.p12"
+          trap 'rm -f "$tmp"' EXIT
+          export TEST_PASS="$(openssl rand -hex 32)"
+          keytool -genkeypair -keystore "$tmp" -storetype PKCS12 -alias emulator -dname "CN=Disposable emulator test" -keyalg RSA -keysize 2048 -validity 2 -storepass:env TEST_PASS -keypass:env TEST_PASS
+          "$tools/apksigner" sign --ks "$tmp" --ks-pass env:TEST_PASS --out "$RUNNER_TEMP/personal-test.apk" owner-handoff/owner-unsigned.apk
+          "$tools/apksigner" verify --verbose "$RUNNER_TEMP/personal-test.apk"
+          bash .github/check-apk.sh personal "$RUNNER_TEMP/personal-test.apk"
+          mkdir -p verification-tools
+          jar=$(find "$HOME/.gradle/caches/modules-2/files-2.1/com.android.tools.build/apksig" -name 'apksig-[0-9]*.jar' | sort -V | tail -1)
+          test -s "$jar"
+          cp "$jar" verification-tools/apksig.jar
+          cp /usr/share/common-licenses/Apache-2.0 verification-tools/LICENSE
+          cp .github/VerifyPersonal.java verification-tools/
+          javac --release 17 -cp verification-tools/apksig.jar -d verification-tools .github/VerifyPersonal.java
+          pin=$(keytool -exportcert -keystore "$tmp" -alias emulator -storepass:env TEST_PASS | sha256sum | cut -d' ' -f1)
+          java -cp 'verification-tools/*:verification-tools' VerifyPersonal "$RUNNER_TEMP/personal-test.apk" "$pin"
+      - name: Install and reopen Personal on a clean emulator
+        if: github.ref == 'refs/heads/draft/auvia-cohesive-live' && github.event_name == 'push'
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          arch: x86_64
+          avd-name: auvia-personal
+          emulator-boot-timeout: 240
+          emulator-options: -no-window -gpu software -feature -Vulkan -no-snapshot -noaudio -no-boot-anim
+          script: |
+            bash .github/check-emulator.sh
+            adb install "$RUNNER_TEMP/personal-test.apk"
+            adb shell am start -W -n dev.auvia.personal/dev.auvia.MainActivity
+            sleep 5
+            adb shell dumpsys activity activities | grep -E '(ResumedActivity|topResumedActivity)' | grep -F 'dev.auvia.personal/'
+            adb install -r "$RUNNER_TEMP/personal-test.apk"
+            adb shell am start -W -n dev.auvia.personal/dev.auvia.MainActivity
+            sleep 5
+            adb shell dumpsys activity activities | grep -E '(ResumedActivity|topResumedActivity)' | grep -F 'dev.auvia.personal/'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: success() && github.ref == 'refs/heads/draft/auvia-cohesive-live' && github.event_name == 'push'
+        with:
+          name: Personal-unsigned-check
+          path: |
+            owner-handoff/
+            verification-tools/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
       # Public repository: downloadable test APK and non-secret verification metadata only.
       # The APK is signed by the one-run test key, not encrypted or owner-signed.
       - name: Verify plain APK for download

@@ -332,7 +332,9 @@ class ScreenReviewService : Service() {
         if (!allowed()) { main.post { finish("Screen locked or offline.") }; return false }
         bridge?.let { selected ->
             return video && ready && !pause && token == generation &&
-                videoClock.accept(SystemClock.elapsedRealtime()) && selected.accept(bytes, false)
+                videoClock.accept(SystemClock.elapsedRealtime()) && synchronized(selected) {
+                    !ended && !pause && generation == token && selected.accept(bytes, false)
+                }
         }
         val ws = socket ?: return false
         if (!ready || (video && (pause || token != generation)) || (!video && audio?.muted != false)) return false

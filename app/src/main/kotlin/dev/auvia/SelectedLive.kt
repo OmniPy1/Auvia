@@ -24,9 +24,33 @@ internal fun liveTurnPrompt(question: String, visual: String?, prior: String): S
     append("\nSpoken question: " + question)
 }
 
+// Auto selects once, before consent. No audio, prior discussion, or media is
+// sent to rank destinations. Never include custom servers or Gemini implicitly.
+internal fun pickLiveTarget(available: List<LiveTarget>, current: LiveTarget,
+                            visual: Boolean, hint: String): LiveTarget? {
+    val coding = Regex("""(?i)\b(code|coding|debug|python|kotlin|javascript|sql)\b""").containsMatchIn(hint)
+    return available.filter { t ->
+        t.route.fixedOrigin.isNotEmpty() && t.route != Route.GEMINI &&
+            t.route.fixedOrigin == t.host && t.ready(true, false, false, false) &&
+            Request(t.route, t.host, t.model, "Ready").let { it.authorized(false, it) } &&
+            !Regex("(?i)embedding|transcribe|image-gen|tts|moderation").containsMatchIn(t.model)
+    }.maxByOrNull { t ->
+        val id = t.model.lowercase()
+        var score = if (t == current) 2 else 0
+        if (visual && t.route.photoRequestSupported) {
+            score += 10
+            if (listOf("vision", "gpt-4o", "gpt-4.1", "gpt-5", "-vl").any { it in id }) score += 5
+        }
+        if (coding && "cod" in id) score += 5
+        if (!coding && !visual && listOf("mini", "fast", "small", "instant").any { it in id }) score += 3
+        score
+    }
+}
+
 // Session-scoped. No photos, audio or dialogue are written to the workspace.
 internal class SelectedLive(private val vm: AuviaModel, val target: LiveTarget, private val id: String, val images: Boolean) {
     private val chat = vm.chat.id
+    private val original = vm.liveTarget()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private data class Frame(val bytes: ByteArray, val at: Long, val photo: Boolean)
     @Volatile private var frame: Frame? = null
@@ -35,9 +59,9 @@ internal class SelectedLive(private val vm: AuviaModel, val target: LiveTarget, 
     private var task: Job? = null
     private var prior = ""
     val name get() = if (target.local) vm.localName else target.label
-    private fun current() = !closed && LiveCall.ticket == id && vm.liveTarget() == target &&
+    private fun current() = !closed && LiveCall.ticket == id && vm.liveTarget() == original && vm.liveDestinationValid(target, original) &&
         vm.chat.id == chat && !vm.temporary && !vm.busy && !vm.importing && !vm.keyBusy &&
-        target.ready(vm.hasKey, vm.webReady, networkPolicy.offline, vm.state.freeOnly)
+        target.ready(target != original || vm.hasKey, vm.webReady, networkPolicy.offline, vm.state.freeOnly)
 
     @Synchronized fun accept(bytes: ByteArray, photo: Boolean): Boolean {
         if (closed || bytes.isEmpty() || bytes.size > 4 * 1024 * 1024) return false
@@ -89,7 +113,7 @@ internal class SelectedLive(private val vm: AuviaModel, val target: LiveTarget, 
                         LiveCall.status = "Sensitive text detected. Nothing sent."
                         return@launch
                     }
-                    val reply = vm.answerLive(target, prompt, question, if (images) use?.bytes else null) { current() && revision == version }
+                    val reply = vm.answerLive(target, original, prompt, question, if (images) use?.bytes else null) { current() && revision == version }
                     ensureActive()
                     check(current() && revision == version)
                     prior = question.take(500) + "\n" + reply.take(700)
@@ -100,7 +124,10 @@ internal class SelectedLive(private val vm: AuviaModel, val target: LiveTarget, 
                     delay(300)
                 }
                 if (!closed && revision == version && LiveCall.ticket == id && !LiveCall.muted) LiveCall.end()
-            } catch (cancelled: CancellationException) { throw cancelled }
+            } catch (cancelled: CancellationException) {
+                if (!closed && revision == version && LiveCall.ticket == id) LiveCall.end()
+                throw cancelled
+            }
             catch (_: Exception) {
                 if (!closed && LiveCall.ticket == id && revision == version) {
                     LiveCall.end()
