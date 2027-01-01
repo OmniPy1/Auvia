@@ -80,17 +80,17 @@ jobs:
             adb shell wm size 1280x900
             adb shell wm density 160
             adb shell settings put global animator_duration_scale 0
+            adb install app/build/outputs/apk/debug/app-debug.apk
+            adb install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            timeout -k 10s 5m adb shell am instrument -w -e class dev.auvia.PersonalSpeechTest dev.auvia.debug.test/dev.auvia.AuviaTestRunner | tee "$RUNNER_TEMP/speech-result.txt"
+            grep -F 'OK (1 test)' "$RUNNER_TEMP/speech-result.txt" || { adb logcat -d -t 500 | grep -Ei 'sherpa|AndroidRuntime|onnx|fatal signal|auvia.debug' | tail -80; exit 1; }
             adb install "$RUNNER_TEMP/personal-test.apk"
             adb shell am start -W -n dev.auvia.personal/dev.auvia.MainActivity
             sleep 5
             adb shell dumpsys activity activities | grep -E '(ResumedActivity|topResumedActivity)' | grep -F 'dev.auvia.personal/'
-            timeout -k 5s 4m python3 .github/check-personal-tablet.py before
+            timeout -k 5s 4m python3 .github/check-personal-tablet.py before || { adb logcat -b crash -d | tail -90; exit 1; }
             adb install -r "$RUNNER_TEMP/personal-test.apk"
             adb shell am start -W -n dev.auvia.personal/dev.auvia.MainActivity
             sleep 5
             adb shell dumpsys activity activities | grep -E '(ResumedActivity|topResumedActivity)' | grep -F 'dev.auvia.personal/'
             timeout -k 5s 2m python3 .github/check-personal-tablet.py after
-            adb install app/build/outputs/apk/debug/app-debug.apk
-            adb install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-            timeout -k 10s 5m adb shell am instrument -w -e class dev.auvia.PersonalSpeechTest dev.auvia.debug.test/dev.auvia.AuviaTestRunner | tee "$RUNNER_TEMP/speech-result.txt"
-            grep -F 'OK (1 test)' "$RUNNER_TEMP/speech-result.txt"

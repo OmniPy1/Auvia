@@ -218,7 +218,7 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
             LocalStyle.current.highContrast -> colors.outline
             else -> colors.outlineVariant
         })) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 5.dp, vertical = 6.dp)) {
+        Column(Modifier.padding(horizontal = 5.dp, vertical = 6.dp)) {
             ComposerLayout(progressAtMeasure) {
                 Box(Modifier.size(48.dp).softTap(enabled = canEdit, role = Role.Button) { focus.clearFocus(); menu = true },
                     contentAlignment = Alignment.Center) {
