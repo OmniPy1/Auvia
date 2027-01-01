@@ -28,6 +28,11 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.testTag
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -140,6 +145,22 @@ internal fun LivePanel(vm: AuviaModel) {
             finally { waiting = false }
         }
     }
+    fun pickPhoto() {
+        if (waiting || !eligible() || LiveCall.ticket == null) return
+        // Never project the gallery or keep the camera running behind the picker.
+        if (LiveCall.source != LiveSource.VOICE)
+            LiveCall.switchSource?.invoke(LiveSource.VOICE, null, false)
+        if (LiveCall.source != LiveSource.VOICE || LiveCall.ticket == null) return
+        selected = LiveSource.VOICE
+        requestTicket = LiveCall.ticket
+        photo = null
+        error = ""
+        waiting = true
+        runCatching { picker.launch("image/*") }.onFailure {
+            waiting = false
+            error = "Photos unavailable."
+        }
+    }
     val available = eligible()
     val foreground = vm.foreground
     val overlayAllowed = foreground && Settings.canDrawOverlays(context)
@@ -175,7 +196,11 @@ internal fun LivePanel(vm: AuviaModel) {
                     menu = false
                     mini = true
                 }) { Icon(Icons.Rounded.KeyboardArrowDown, "Minimize call") }
-                IconButton(onClick = { details = !details }) {
+                IconButton(enabled = !waiting, onClick = {
+                    menu = false
+                    photo = null
+                    details = !details
+                }) {
                     Icon(Icons.Rounded.Tune, "Call options")
                 }
                 if (!active) IconButton(onClick = { close() }) { Icon(Icons.Rounded.Close, "Close") }
@@ -191,10 +216,10 @@ internal fun LivePanel(vm: AuviaModel) {
             if (active && source == LiveSource.CAMERA && !LiveCall.paused && vm.foreground) {
                 key(front) { LiveLens(front) { LiveCall.end(); error = "Camera unavailable. Call ended." } }
             }
-            if (active && captions && !menu && !details) {
+            if (active && !menu && !details) {
                 val words = LiveCall.spoken
                 val reply = LiveCall.caption
-                if (words.isNotBlank() || reply.isNotBlank()) {
+                if (captions && (words.isNotBlank() || reply.isNotBlank())) {
                     val scroll = rememberScrollState()
                     LaunchedEffect(words, reply) { scroll.scrollTo(scroll.maxValue) }
                     Column(Modifier.heightIn(max = 108.dp).verticalScroll(scroll)) {
@@ -212,7 +237,19 @@ internal fun LivePanel(vm: AuviaModel) {
             if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
             if (!active || menu) {
                 if (!active) Text("Google receives your mic audio for up to 3 minutes. API charges may apply.")
-                SectionTabs(listOf("Voice", "Screen", "Camera"), selected.ordinalForTabs(), enabled = !waiting) {
+                if (active) {
+                    LiveShareTray(selected, photo != null, !waiting && foreground, select = {
+                        selected = it
+                        error = ""
+                        photo = null
+                    }, photos = { pickPhoto() })
+                    if (source != LiveSource.VOICE && selected != source) {
+                        TextButton(onClick = {
+                            LiveCall.switchSource?.invoke(LiveSource.VOICE, null, false)
+                            menu = false
+                        }) { Text("Stop video and keep talking") }
+                    }
+                } else SectionTabs(listOf("Voice", "Screen", "Camera"), selected.ordinalForTabs(), enabled = !waiting) {
                     selected = listOf(LiveSource.VOICE, LiveSource.SCREEN, LiveSource.CAMERA)[it]
                     error = ""
                     photo = null
@@ -227,11 +264,7 @@ internal fun LivePanel(vm: AuviaModel) {
                 if (!available) Text("Select Google Gemini, save a Live key, allow online charges and clear attachments.")
                 else if (active && source == selected && voiceOnly) {
                     val image = photo
-                    if (image == null) SheetAction("Photos", Icons.Rounded.PhotoLibrary, !waiting) {
-                        requestTicket = LiveCall.ticket
-                        waiting = true
-                        runCatching { picker.launch("image/*") }.onFailure { waiting = false; error = "Photos unavailable." }
-                    } else {
+                    if (image != null) {
                         PhotoPreview(image)
                         Button(onClick = {
                             if (requestTicket == LiveCall.ticket && eligible() && LiveCall.photo?.invoke(image) == true) {
@@ -266,21 +299,29 @@ internal fun LivePanel(vm: AuviaModel) {
                 }) }
             }
         }
-        if (vm.state.voice.showVisual) VoiceEdge(Modifier.fillMaxWidth().height(if (active) 84.dp else 44.dp), colors)
-        if (active) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            FilledTonalIconButton(enabled = LiveCall.switchSource != null && !waiting, onClick = {
+        if (!active && vm.state.voice.showVisual) VoiceEdge(Modifier.fillMaxWidth().height(44.dp), colors)
+        if (active) VoiceBar(vm.state.voice.showVisual, colors) {
+            IconButton(enabled = LiveCall.switchSource != null && !waiting, onClick = {
                 menu = !menu
                 details = false
                 selected = source
                 photo = null
                 error = ""
             }) { Icon(if (menu) Icons.Rounded.ExpandLess else Icons.Rounded.Add, "Sharing options") }
-            FilledTonalIconButton(onClick = { LiveCall.control?.invoke("mute") }, enabled = LiveCall.control != null) {
-                Icon(if (LiveCall.muted) Icons.Rounded.MicOff else Icons.Rounded.Mic, if (LiveCall.muted) "Unmute" else "Mute")
-            }
-            if (source != LiveSource.VOICE) FilledTonalIconButton(onClick = { LiveCall.control?.invoke("pause") }) {
+            if (source == LiveSource.VOICE) {
+                IconButton(enabled = LiveCall.switchSource != null && !waiting, onClick = {
+                    menu = true
+                    details = false
+                    selected = LiveSource.CAMERA
+                    photo = null
+                    error = ""
+                }) { Icon(Icons.Rounded.PhotoCamera, "Camera options") }
+            } else IconButton(onClick = { LiveCall.control?.invoke("pause") }) {
                 Icon(if (LiveCall.paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
                     if (LiveCall.paused) "Resume video" else "Pause video")
+            }
+            IconButton(onClick = { LiveCall.control?.invoke("mute") }, enabled = LiveCall.control != null) {
+                Icon(if (LiveCall.muted) Icons.Rounded.MicOff else Icons.Rounded.Mic, if (LiveCall.muted) "Unmute" else "Mute")
             }
             VoiceEnd { close() }
         }
@@ -407,5 +448,50 @@ internal fun VoiceEdge(modifier: Modifier, colors: Pair<Color, Color>, level: Fl
     Canvas(modifier) {
         tide.draw(drawContext.canvas.nativeCanvas, size.width.toInt(), size.height.toInt(),
             colors.first.toArgb(), colors.second.toArgb(), still, level = level, clock = tick?.value)
+    }
+}
+
+
+@Composable
+internal fun VoiceBar(visual: Boolean, colors: Pair<Color, Color>, level: Float? = null,
+                      content: @Composable RowScope.() -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val style = LocalStyle.current
+    Box(Modifier.fillMaxWidth().testTag("voice-control-bar").clip(CircleShape)
+        .background(scheme.surfaceContainerHighest)) {
+        if (visual) VoiceEdge(Modifier.matchParentSize().alpha(if (style.highContrast) .22f else .61f), colors, level)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically,
+            content = content)
+    }
+}
+
+@Composable
+internal fun LiveShareTray(selected: LiveSource, preview: Boolean, enabled: Boolean,
+                           select: (LiveSource) -> Unit, photos: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val ms = LocalStyle.current.transitionMs
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("Camera" to Icons.Rounded.PhotoCamera, "Screen share" to Icons.Rounded.Smartphone,
+            "Photos" to Icons.Rounded.PhotoLibrary).forEachIndexed { index, (label, icon) ->
+            val source = when (index) {
+                0 -> LiveSource.CAMERA
+                1 -> LiveSource.SCREEN
+                else -> LiveSource.VOICE
+            }
+            val chosen = if (index == 2) preview else selected == source
+            val fill by animateColorAsState(if (chosen) scheme.primaryContainer else scheme.surfaceContainerHigh,
+                if (ms == 0) snap() else tween(ms, easing = motionSubtle), label = "Share selection")
+            val tint = if (chosen) scheme.onPrimaryContainer else scheme.onSurface
+            Column(Modifier.weight(1f).heightIn(min = 80.dp).background(fill, MaterialTheme.shapes.large)
+                .softChoice(chosen, Role.Button, enabled) {
+                    if (index == 2) photos() else select(source)
+                }.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) {
+                Icon(icon, null, tint = tint)
+                Text(label, color = tint, style = MaterialTheme.typography.labelLarge,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+        }
     }
 }

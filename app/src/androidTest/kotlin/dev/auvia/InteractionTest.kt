@@ -37,6 +37,43 @@ class InteractionTest {
         }
     }
 
+    @Test fun liveBarAndShareTrayRouteEachChoiceWithoutOpeningHardware() {
+        val vm = model()
+        val selection = androidx.compose.runtime.mutableStateOf(LiveSource.VOICE)
+        val preview = androidx.compose.runtime.mutableStateOf(false)
+        var ends = 0
+        ui.activityRule.scenario.onActivity { activity ->
+            activity.setContentView(androidx.compose.ui.platform.ComposeView(activity).apply {
+                setContent {
+                    AuviaTheme(vm.state) {
+                        androidx.compose.foundation.layout.Column {
+                            LiveShareTray(selection.value, preview.value, true, select = {
+                                selection.value = it
+                                preview.value = false
+                            }, photos = {
+                                selection.value = LiveSource.VOICE
+                                preview.value = true
+                            })
+                            VoiceBar(true, liveColors(), .5f) { VoiceEnd { ends++ } }
+                        }
+                    }
+                }
+            })
+        }
+        ui.onNodeWithTag("voice-control-bar").assertIsDisplayed()
+        ui.onNodeWithText("Camera").performClick().assertIsSelected()
+        ui.onNodeWithText("Screen share").performClick().assertIsSelected()
+        ui.onNodeWithText("Camera").assertIsNotSelected()
+        ui.onNodeWithText("Photos").performClick().assertIsSelected()
+        ui.onNodeWithText("Screen share").assertIsNotSelected()
+        ui.onNodeWithContentDescription("End call").performClick()
+        ui.runOnIdle {
+            assertEquals(1, ends)
+            assertNull(LiveCall.ticket)
+            assertNull(LiveCall.cameraSink)
+        }
+    }
+
     @Test fun oneWaveformNeverOpensVoiceSetup() {
         val vm = model()
         ui.onAllNodesWithContentDescription("Talk to Auvia").assertCountEquals(1)

@@ -366,12 +366,8 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit, configureModels: () ->
                     val prefs = vm.effectiveVoice()
                     if (prefs.look != VoiceLook.GLOW) VoiceGraphic(prefs, phase, level = voice.level,
                         beat = voice.speechBeat, trace = voice.trace, height = 72.dp, expanded = true)
-                    VoiceEdge(Modifier.fillMaxWidth().height(if (prefs.look == VoiceLook.GLOW) 100.dp else 36.dp),
-                        liveColors(), voice.level.coerceIn(0f, 1f))
                 }
-                Row(Modifier.fillMaxWidth().padding(top = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically) {
+                VoiceBar(visual && !inactive, liveColors(), voice.level.coerceIn(0f, 1f)) {
                     if (voice.capturing || muted) {
                         FilledTonalIconButton(onClick = {
                             if (muted) listen() else {
