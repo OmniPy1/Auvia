@@ -153,11 +153,11 @@ jobs:
           from pathlib import Path
           import xml.etree.ElementTree as ET
           import json
-          # 0.14.8 baseline plus continuity and routing regressions.
+          # Preserve the latest cohesive Live baseline plus integrated regressions.
           # Deliberate suite reductions should be reviewed alongside this gate.
-          suites = {"core/build/test-results": 15,
-                    "app/build/test-results": 339,
-                    "app/build/outputs/androidTest-results": 54}
+          suites = {"core/build/test-results": 17,
+                    "app/build/test-results": 374,
+                    "app/build/outputs/androidTest-results": 63}
           report = {}
           ok = True
           for root, minimum in suites.items():

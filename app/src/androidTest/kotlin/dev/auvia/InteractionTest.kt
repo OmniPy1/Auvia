@@ -30,6 +30,25 @@ class InteractionTest {
         }
     }
 
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 34)
+    @Test fun liveTimeLimitIsExplicitBeforeAnySessionStarts() {
+        val vm = model()
+        try {
+            ui.onNodeWithText("Live").assertIsDisplayed().performClick()
+            ui.onNodeWithContentDescription("Call options").performClick()
+            ui.onNodeWithText("3 min").performScrollTo().assertIsSelected()
+            ui.onNodeWithText("10 min").performScrollTo().performClick().assertIsSelected()
+            ui.onNodeWithText("Google receives your mic audio for up to 10 minutes. API charges may apply.")
+                .performScrollTo().assertIsDisplayed()
+            ui.onNodeWithText("30 min").performScrollTo().performClick().assertIsSelected()
+            ui.onNodeWithText("Google receives your mic audio for up to 30 minutes. API charges may apply.")
+                .performScrollTo().assertIsDisplayed()
+            ui.runOnIdle { assertNull(LiveCall.ticket) }
+        } finally {
+            ui.runOnIdle { vm.livePanel = false }
+        }
+    }
+
     @Test fun voiceHasOneAnimationAndBothMediaActions() {
         val vm = model()
         val look = androidx.compose.runtime.mutableStateOf(VoiceLook.RIBBON)

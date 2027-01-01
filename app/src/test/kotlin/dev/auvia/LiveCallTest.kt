@@ -82,6 +82,7 @@ class LiveCallTest {
         val setup = JSONObject(LiveWire.setup()).getJSONObject("setup")
         assertEquals("models/gemini-live-1", setup.getString("model"))
         assertEquals("AUDIO", setup.getJSONObject("generationConfig").getJSONArray("responseModalities").getString(0))
+        assertTrue(setup.getJSONObject("contextWindowCompression").has("slidingWindow"))
         assertFalse(setup.has("tools"))
         assertFalse(setup.has("history"))
     }
@@ -103,6 +104,22 @@ class LiveCallTest {
         assertFalse(gate.deliver(resumed) { fail("Pre-mute mic read"); true })
         assertFalse(gate.deliver(requireNotNull(gate.beginRead())) { false })
         gate.setMuted(true) { fail("Unsent audio must not flush") }
+    }
+
+    @Test fun liveDurationIsExplicitAndBounded() {
+        assertEquals(3, liveSessionMinutes(-1))
+        assertEquals(3, liveSessionMinutes(0))
+        assertEquals(3, liveSessionMinutes(Int.MAX_VALUE))
+        for (minutes in listOf(3, 10, 30)) assertEquals(minutes, liveSessionMinutes(minutes))
+    }
+
+    @Test fun liveErrorsIdentifyAccessAndQuotaWithoutEchoingServerText() {
+        assertTrue(liveFailureMessage(401).contains("API key"))
+        assertTrue(liveFailureMessage(403).contains("permissions"))
+        assertTrue(liveFailureMessage(429).contains("quota"))
+        assertTrue(liveFailureMessage(null, "RESOURCE_EXHAUSTED").contains("quota"))
+        assertTrue(liveFailureMessage(404).contains("model"))
+        assertFalse(liveFailureMessage(null, "private-provider-message").contains("private-provider-message"))
     }
 
     @Test fun microphoneEndPacketHasNoAudioOrVideo() {

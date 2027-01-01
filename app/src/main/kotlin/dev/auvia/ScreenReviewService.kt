@@ -138,7 +138,8 @@ class ScreenReviewService : Service() {
             if (!voiceOnly) openSource(intent.getParcelableExtra("grant", Intent::class.java), intent.getBooleanExtra("pointer", false))
             LiveCall.status = "Connecting to Gemini Live…"
             main.postDelayed({ if (!ready) finish("Gemini Live did not connect.") }, 20000)
-            main.postDelayed({ finish("Three-minute session limit reached.") }, 180000)
+            val minutes = liveSessionMinutes(intent.getIntExtra("durationMinutes", liveSessionOptions.first()))
+            main.postDelayed({ finish("$minutes-minute session limit reached.") }, minutes * 60_000L)
             scope.launch {
                 try {
                     val key = requireNotNull(ProviderKeys(applicationContext).read(Route.GEMINI, Route.GEMINI.fixedOrigin))
@@ -342,7 +343,17 @@ class ScreenReviewService : Service() {
                 if (ended) return
                 try {
                     val data = JSONObject(text)
-                    if (data.has("error") || data.has("goAway")) { main.post { finish("Gemini ended the session.") }; return }
+                    if (data.has("error")) {
+                        val error = data.optJSONObject("error")
+                        val code = error?.optInt("code", 0)?.takeIf { it in 100..599 }
+                        val status = error?.optString("status").orEmpty()
+                        main.post { finish(liveFailureMessage(code, status)) }
+                        return
+                    }
+                    if (data.has("goAway")) {
+                        main.post { finish("Gemini is ending this connection. Start a new call.") }
+                        return
+                    }
                     if (data.has("setupComplete")) main.post {
                         if (ended || ready) return@post
                         try {
@@ -376,10 +387,11 @@ class ScreenReviewService : Service() {
                 } catch (_: Exception) { main.post { finish("Unexpected Gemini response.") } }
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                main.post { finish("Live connection failed. Check Gemini access, quota and network.") }
+                main.post { finish(liveFailureMessage(response?.code)) }
             }
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                main.post { finish("Gemini disconnected.") }
+                main.post { finish(if (code == 1000) "Gemini disconnected." else
+                    "Gemini disconnected (code $code). Start a new call.") }
             }
         })
     }

@@ -1,5 +1,11 @@
 # Change history
 
+## 2027-01-01 · Cumulative 1.0 integration work (not a verified release)
+
+- Added explicitly selected 3-, 10-, or 30-minute Live call limits, with bounded context compression, clear API charge notice and no automatic reconnect. Provider-side limits may end a call early; real service testing remains required.
+- Distinguish credential, permission, rate-limit, unavailable model, invalid configuration and server errors without returning raw provider diagnostics to the UI.
+- Three new Android/JVM regressions for duration and error handling, plus three offline Python tests for the single-run full verification/download command. All Android checks are deferred until the combined integration source is ready.
+
 ## 2027-01-01 · 0.26.0 cohesive Live and downloadable candidate (new verification pending)
 
 - The previous cohesive Live candidate (commit `41149c97a371fad14d12b3878e931ed9b8a19801`, [run 53097067834](https://github.com/OmniPy1/Auvia/actions/runs/53097067834)) executed 17 core, 370 app and 62 installed-app tests without failures or skips, with a separate visual-flow pass. It includes the theme-aware compact Live surface, single voice animation and visible video/screen entries.

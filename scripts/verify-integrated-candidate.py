@@ -31,8 +31,8 @@ STEPS = (
 )
 MINIMA = {
     "core/build/test-results": 17,
-    "app/build/test-results": 372,
-    "app/build/outputs/androidTest-results": 62,
+    "app/build/test-results": 374,
+    "app/build/outputs/androidTest-results": 63,
 }
 
 

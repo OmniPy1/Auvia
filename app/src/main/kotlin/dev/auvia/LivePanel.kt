@@ -79,6 +79,7 @@ internal fun LivePanel(vm: AuviaModel, configure: (Place) -> Unit) {
     var error by remember { mutableStateOf("") }
     var front by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf(vm.liveEntry) }
+    var minutes by remember { mutableIntStateOf(liveSessionOptions.first()) }
     DisposableEffect(Unit) { onDispose { vm.liveEntry = LiveSource.VOICE } }
     var menu by remember(active) { mutableStateOf(false) }
     var details by remember(active) { mutableStateOf(false) }
@@ -123,7 +124,8 @@ internal fun LivePanel(vm: AuviaModel, configure: (Place) -> Unit) {
             context.startForegroundService(Intent(context, ScreenReviewService::class.java)
                 .setAction("start").putExtra("ticket", id).putExtra("grant", grant)
                 .putExtra("voiceOnly", voiceOnly).putExtra("primary", primary).putExtra("accent", accent)
-                .putExtra("still", still).putExtra("camera", camera).putExtra("pointer", !voiceOnly && !camera && pointer))
+                .putExtra("still", still).putExtra("camera", camera).putExtra("pointer", !voiceOnly && !camera && pointer)
+                .putExtra("durationMinutes", liveSessionMinutes(minutes)))
         }.onFailure { LiveCall.end(); LiveCall.status = "Android could not start sharing." }
     }
     val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -238,6 +240,13 @@ internal fun LivePanel(vm: AuviaModel, configure: (Place) -> Unit) {
                     VoiceOption("Captions", "Show both sides of this call.", captions) { captions = it }
                     if (source == LiveSource.CAMERA) TextButton(onClick = { front = !front }) { Text("Switch lens") }
                 }
+                if (!active) {
+                    Text("Call time limit", style = MaterialTheme.typography.labelLarge)
+                    SectionTabs(liveSessionOptions.map { "$it min" }, liveSessionOptions.indexOf(minutes),
+                        enabled = !waiting) { minutes = liveSessionOptions[it] }
+                    Text("Long calls may lose earlier context or end sooner at Google's limits.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
                 Text("Google · " + LiveWire.model + " · No chat history sent. Use the notification to mute or end.",
                     style = MaterialTheme.typography.bodySmall)
             }
@@ -278,7 +287,7 @@ internal fun LivePanel(vm: AuviaModel, configure: (Place) -> Unit) {
             if (!active && LiveCall.status.isNotBlank()) Text(LiveCall.status)
             if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
             if (!active || menu) {
-                if (!active) Text("Google receives your mic audio for up to 3 minutes. API charges may apply.")
+                if (!active) Text("Google receives your mic audio for up to $minutes minutes. API charges may apply.")
                 if (active) {
                     LiveShareTray(selected, photo != null, !waiting && foreground, select = {
                         selected = it
