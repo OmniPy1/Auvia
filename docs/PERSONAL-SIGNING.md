@@ -4,7 +4,13 @@ The original signing key is unavailable. Android does not allow an unrelated cer
 
 The personal identity is not a new package per release: preserve its exact application ID, alias, and certificate forever. Every subsequent release must increment `versionCode` and use a new semantic version tag; never reuse a published tag or replace a published APK.
 
-## One-time owner setup (trusted computer only)
+## Public repository — local signing
+
+Keep the repository public. On a trusted computer with JDK 17 and Android SDK build tools 35.0.0, use `bash scripts/provision-personal-signing.sh create` once only. Back up the key and fingerprint separately from the password. Never run the link step for this public repository.
+
+Use a clean checkout of the verified commit. Prepare the pinned dependencies, then build with `gradle -PauviaPersonal=true :app:assembleRelease` without signing credentials. Review the exact source and unsigned package. Run `bash scripts/sign-personal-local.sh /absolute/path/to/new-output-folder` from the repository root. It prompts locally and checks the certificate and package. This signs a personal build only. It does not approve a stable release or publish anything.
+
+## Legacy private repository setup only
 
 1. Sign into the private [OmniPy1/Auvia repository](https://github.com/OmniPy1/Auvia) as its administrator, and keep the repository private. Install JDK 17+ and the GitHub CLI on your computer.
 2. Open Settings → Environments → `auvia-owner` (create it if missing). Set deployment branches and tags to **Selected branches and tags** and add the exact **branch** `main` only. Remove wildcard or tag rules. Add a required reviewer/approval where supported by your GitHub plan; allow the trusted owner to approve if this is a single-person project. Restrict main writes and require reviewed changes where supported. Do not put any personal signing secrets at the repository or organization level.

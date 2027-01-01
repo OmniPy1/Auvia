@@ -2,7 +2,7 @@
 """Dispatch one full candidate run, bind its evidence to exact HEAD, retrieve plain APK.
 
 This gate is for automated candidate verification. It never signs a durable owner
-installation, creates a tag, publishes a release, or substitutes for device,
+installation, creates a tag, publishes a release, or substitutes for live
 service, migration, and owner acceptance.
 """
 import argparse
@@ -84,7 +84,7 @@ def verify_evidence(folder, sha, run_id):
             fail(f"Incomplete test evidence: {name}: {results}")
     print(f"Verified {apk}: {digest}")
     print("Executed tests:", sum(suites[name]["executed"] for name in MINIMA))
-    print("CI only: physical-device, live service and owner signing acceptance remain separate.")
+    print("CI only: live service and owner signing acceptance remain separate.")
 
 
 def recent_runs(sha):

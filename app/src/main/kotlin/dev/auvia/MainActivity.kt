@@ -187,7 +187,7 @@ class MainActivity : ComponentActivity() {
             vm.stop()
         }
         vm.flush()
-        if (!isChangingConfigurations || vm.voice.capturing) vm.stopVoice()
+        if (LiveCall.bridge == null && (!isChangingConfigurations || vm.voice.capturing)) vm.stopVoice()
         super.onStop()
     }
 }

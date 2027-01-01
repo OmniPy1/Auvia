@@ -62,6 +62,10 @@ internal fun LivePanel(vm: AuviaModel, configure: (Place) -> Unit) {
     val context = LocalContext.current
     val thread = remember { vm.chat.id }
     val route = remember { vm.chatReasoningKey }
+    val target = remember { vm.liveTarget() }
+    val native = target.native
+    val destination = if (target.local) vm.localName else target.label
+    var images by remember { mutableStateOf(false) }
     val active = LiveCall.ticket != null
     val source = LiveCall.source
     val colors = liveColors()
@@ -91,9 +95,12 @@ internal fun LivePanel(vm: AuviaModel, configure: (Place) -> Unit) {
         else arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
     fun granted() = permissions.all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED } &&
         context.getSystemService(NotificationManager::class.java)?.areNotificationsEnabled() == true
-    fun eligible() = vm.loaded && !vm.temporary && !vm.busy && !vm.importing && !vm.voice.running &&
-        !vm.localOnly && !networkPolicy.offline && !vm.state.freeOnly && !vm.keyBusy && vm.hasKey &&
-        vm.state.provider == Route.GEMINI && vm.serverHost == Route.GEMINI.fixedOrigin &&
+    val localReady = !target.local || if (vm.state.autoLocalModel) vm.liveLocalChoice("") != null
+        else vm.state.weightId.isNotBlank() && vm.localStatus == "Ready"
+    val dictation = remember { native || vm.voice.supportsDictation() }
+    fun eligible() = vm.loaded && !vm.temporary && !vm.busy && !vm.importing && (!vm.voice.running || LiveCall.bridge != null) &&
+        !vm.keyBusy && localReady && dictation && target == vm.liveTarget() &&
+        target.ready(vm.hasKey, vm.webReady, networkPolicy.offline, vm.state.freeOnly) &&
         vm.chat.id == thread && route == vm.chatReasoningKey && vm.attachment == null
     fun close() {
         LiveCall.end()
@@ -118,6 +125,7 @@ internal fun LivePanel(vm: AuviaModel, configure: (Place) -> Unit) {
         vm.clearContinuity()
         LiveCall.source = selected
         LiveCall.minimized = false
+        LiveCall.bridge = if (native) null else SelectedLive(vm, target, id, images)
         LiveCall.ticket = id
         LiveCall.status = "Starting…"
         runCatching {
@@ -125,6 +133,7 @@ internal fun LivePanel(vm: AuviaModel, configure: (Place) -> Unit) {
                 .setAction("start").putExtra("ticket", id).putExtra("grant", grant)
                 .putExtra("voiceOnly", voiceOnly).putExtra("primary", primary).putExtra("accent", accent)
                 .putExtra("still", still).putExtra("camera", camera).putExtra("pointer", !voiceOnly && !camera && pointer)
+                .putExtra("selectedModel", !native).putExtra("explicitNativeLive", native)
                 .putExtra("durationMinutes", liveSessionMinutes(minutes)))
         }.onFailure { LiveCall.end(); LiveCall.status = "Android could not start sharing." }
     }
@@ -219,7 +228,7 @@ internal fun LivePanel(vm: AuviaModel, configure: (Place) -> Unit) {
                     source == LiveSource.SCREEN && LiveCall.requestedRegion != PhotoRegion() -> "Sharing selected area"
                     source == LiveSource.SCREEN -> "Sharing screen"
                     source == LiveSource.CAMERA -> "Camera on"
-                    else -> "Live with Gemini"
+                    else -> LiveCall.status
                 } + if (active && LiveCall.muted) " · Muted" else "",
                     Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 if (active) IconButton(enabled = !waiting, onClick = {
@@ -244,10 +253,10 @@ internal fun LivePanel(vm: AuviaModel, configure: (Place) -> Unit) {
                     Text("Call time limit", style = MaterialTheme.typography.labelLarge)
                     SectionTabs(liveSessionOptions.map { "$it min" }, liveSessionOptions.indexOf(minutes),
                         enabled = !waiting) { minutes = liveSessionOptions[it] }
-                    Text("Long calls may lose earlier context or end sooner at Google's limits.",
+                    Text("Long calls may lose earlier context or end sooner at provider limits.",
                         style = MaterialTheme.typography.bodySmall)
                 }
-                Text("Google · " + LiveWire.model + " · No chat history sent. Use the notification to mute or end.",
+                Text("$destination · No previous chat history sent. Use the notification to mute or end.",
                     style = MaterialTheme.typography.bodySmall)
             }
             if (active && source == LiveSource.CAMERA && !LiveCall.paused && vm.foreground) {
@@ -287,7 +296,16 @@ internal fun LivePanel(vm: AuviaModel, configure: (Place) -> Unit) {
             if (!active && LiveCall.status.isNotBlank()) Text(LiveCall.status)
             if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
             if (!active || menu) {
-                if (!active) Text("Google receives your mic audio for up to $minutes minutes. API charges may apply.")
+                if (!active) {
+                    Text("$destination · Up to $minutes minutes")
+                    Text(when {
+                        native -> "Live audio goes to your selected model. API charges may apply."
+                        target.local -> "On-device speech and replies. Auto uses installed models only."
+                        else -> "Spoken text and the last exchange go to ${target.host}. API charges may apply."
+                    }, style = MaterialTheme.typography.bodySmall)
+                    if (!native && target.route.photoRequestSupported)
+                        VoiceOption("Share images", "Send a frame with each visual question. Requires a vision model.", images) { if (!waiting) images = it }
+                }
                 if (active) {
                     LiveShareTray(selected, photo != null, !waiting && foreground, select = {
                         selected = it
@@ -305,7 +323,9 @@ internal fun LivePanel(vm: AuviaModel, configure: (Place) -> Unit) {
                     error = ""
                     photo = null
                 }
-                if (!voiceOnly) Text(if (camera)
+                if (!native && !images && (!voiceOnly || menu))
+                    Text("Text recognition only. No image is sent. Unavailable in strict offline mode.", style = MaterialTheme.typography.bodySmall)
+                if (!voiceOnly && native) Text(if (camera)
                     "Google receives one camera frame per second. Leaving stops the camera."
                     else "Google receives one frame per second. Share one app to keep other apps private. Avoid passwords and notifications.",
                     style = MaterialTheme.typography.bodySmall)
@@ -328,11 +348,13 @@ internal fun LivePanel(vm: AuviaModel, configure: (Place) -> Unit) {
                         vm.temporary -> "Return to a regular chat to start Live."
                         vm.attachment != null -> "Remove the pending attachment before starting Live."
                         vm.busy || vm.importing || vm.keyBusy -> "Waiting for the current task to finish."
-                        offline -> "Strict offline mode is on. Live needs an internet connection."
-                        vm.localOnly || vm.state.provider != Route.GEMINI || vm.serverHost != Route.GEMINI.fixedOrigin ->
-                            "Choose Google Gemini in Online models for Live video and screen sharing."
-                        !vm.hasKey -> "Save a Gemini API key with Live access in Online models."
-                        vm.state.freeOnly -> "Block unverified charges is on. Gemini Live may incur API charges."
+                        !localReady -> "Select or install an offline chat model for Live."
+                        !dictation -> "On-device speech recognition is unavailable. Check your speech language pack."
+                        offline && !target.local -> "Strict offline mode is on. Choose an installed model or change Privacy settings."
+                        target.route.direct && !vm.hasKey -> "Save a key for the selected provider."
+                        target.route.direct && vm.state.freeOnly -> "Unverified charges are blocked."
+                        !target.local && target.model.isBlank() -> "Select a chat model first."
+                        target.route == Route.WEBUI && !vm.webReady -> "Connect to your Open WebUI server."
                         else -> "Close and reopen Live after changing chats or models."
                     }
                     Text(reason, style = MaterialTheme.typography.bodyMedium)
@@ -368,7 +390,7 @@ internal fun LivePanel(vm: AuviaModel, configure: (Place) -> Unit) {
                                 } catch (_: Exception) { error = "Could not prepare photo." }
                                 finally { waiting = false }
                             }
-                        }) { Text("Send this photo to Gemini") }
+                        }) { Text(if (native) "Send photo" else "Use with next question") }
                     }
                 } else if (active && source == selected) {
                     TextButton(onClick = {
@@ -398,7 +420,7 @@ internal fun LivePanel(vm: AuviaModel, configure: (Place) -> Unit) {
         if (!active && vm.state.voice.showVisual) {
             VoiceEdge(Modifier.fillMaxWidth().height(44.dp).clip(CircleShape), colors, level = 0f)
         }
-        if (active) VoiceBar(vm.state.voice.showVisual, colors) {
+        if (active) VoiceBar(vm.state.voice.showVisual, colors, if (native) null else vm.voice.level) {
             IconButton(enabled = LiveCall.switchSource != null && !waiting, onClick = {
                 menu = !menu
                 details = false
@@ -425,7 +447,7 @@ internal fun LivePanel(vm: AuviaModel, configure: (Place) -> Unit) {
                     LiveCall.switchSource == null -> "Connecting…"
                     LiveCall.muted -> "Muted"
                     details -> "Done"
-                    else -> "Auvia Live"
+                    else -> if (native) "Auvia Live" else LiveCall.status
                 }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
             }
             IconButton(onClick = { LiveCall.control?.invoke("mute") }, enabled = LiveCall.control != null) {
@@ -473,7 +495,7 @@ private fun MiniLive(foreground: Boolean, front: Boolean, colors: Pair<Color, Co
                         LiveCall.paused -> "Video paused"
                         LiveCall.source == LiveSource.SCREEN -> "Sharing screen"
                         LiveCall.cameraMode -> "Camera on"
-                        else -> "Auvia Live"
+                        else -> if (LiveCall.bridge == null) "Auvia Live" else LiveCall.status
                     }, Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.labelLarge)
                 }
                 if (LiveCall.cameraMode && foreground && !LiveCall.paused) {

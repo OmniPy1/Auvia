@@ -621,6 +621,40 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
             voice.sessionVisible && state.voice.voiceAutoSend && !networkPolicy.offline) onlineTarget() else null
     }
 
+    internal fun liveLocalChoice(question: String) =
+        chooseLocalModel(question, state.weightId, false, deviceModels.installed)
+
+    internal suspend fun describeLiveFrame(bytes: ByteArray): String {
+        if (!networkPolicy.offline) {
+            try { return withContext(Dispatchers.IO) { recognizeImage(bytes) } }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { /* No readable text. */ }
+        }
+        return "No readable text. Tell the user that image details are unavailable."
+    }
+
+    internal suspend fun answerLive(target: LiveTarget, prompt: String, question: String,
+                                    jpeg: ByteArray?, active: () -> Boolean): String {
+        check(active() && liveTarget() == target)
+        val req = if (target.local) {
+            val selected = if (state.autoLocalModel) requireNotNull(liveLocalChoice(question)).id else state.weightId
+            require(selected.isNotBlank())
+            Request(Route.DEVICE, "", selected, prompt)
+        } else Request(target.route, target.host, target.model, prompt, reasoning = chatReasoning)
+        val token = when {
+            target.route.direct -> requireNotNull(providerKeys.read(target.route, target.host))
+            target.route == Route.WEBUI -> sessionKey
+            else -> null
+        }
+        currentCoroutineContext().ensureActive()
+        check(active() && liveTarget() == target)
+        if (jpeg != null) {
+            check(!target.local && req.authorized(false, req) && target.route.photoRequestSupported)
+            return engines.look(jpeg, target.model, requireNotNull(token), target.route, target.host, prompt)
+        }
+        return engines.infer(req, target.local, if (target.local) null else req, token)
+    }
+
     private fun voiceRequest(): Request {
         val prompt = sharedVoicePrompt(chat, onlineTarget(), voiceGrant,
             useHistory && sharedThread == chat.id && sharedTarget == onlineTarget() && voice.sessionVisible, sharedTurns)

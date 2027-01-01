@@ -38,10 +38,10 @@ class InteractionTest {
             ui.onNodeWithContentDescription("Call options").performClick()
             ui.onNodeWithText("3 min").performScrollTo().assertIsSelected()
             ui.onNodeWithText("10 min").performScrollTo().performClick().assertIsSelected()
-            ui.onNodeWithText("Google receives your mic audio for up to 10 minutes. API charges may apply.")
+            ui.onNodeWithText("Up to 10 minutes", substring = true)
                 .performScrollTo().assertIsDisplayed()
             ui.onNodeWithText("30 min").performScrollTo().performClick().assertIsSelected()
-            ui.onNodeWithText("Google receives your mic audio for up to 30 minutes. API charges may apply.")
+            ui.onNodeWithText("Up to 30 minutes", substring = true)
                 .performScrollTo().assertIsDisplayed()
             ui.runOnIdle { assertNull(LiveCall.ticket) }
         } finally {

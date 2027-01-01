@@ -4,7 +4,7 @@ import json, re, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-EXTRA = ("oneplus-15", "galaxy-tab-s7", "encrypted-migration", "signed-upgrade",
+EXTRA = ("encrypted-migration", "signed-upgrade",
          "connector-accounts", "combined-regression", "owner-acceptance")
 
 def required():

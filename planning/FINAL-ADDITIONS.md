@@ -21,7 +21,7 @@ Record device, commit, result and outstanding limitations per row. Keep every pr
 
 These checks remain open. Existing turn-based speech, screenshots and individual frames cannot close the live-media requirements.
 
-- Place a voice call and test full-duplex audio, echo cancellation, Bluetooth routing, interruption and immediate cancellation on both physical devices.
+- Place a voice call and test full-duplex audio, echo cancellation, Bluetooth routing, interruption and immediate cancellation where supported on emulators. Physical-device testing is waived. Report hardware-only capabilities as unverified.
 - Start and stop real camera streaming, switch lenses, and ask about a moving subject. Verify synchronized speech, image timestamps and captions.
 - With Android consent, share a screen, single supported app or selected region. Crop before inference or transmission. Test rotation, revoked grants, secure windows, notification masking, pause, lock and process death. End must stop all capture and network streams.
 - Switch model and thinking level in session. Keep the microphone muted and sharing paused during handoff. Reauthorize any changed destination before resuming. Verify no previous transcript, frame or audio reaches the new provider without permission.

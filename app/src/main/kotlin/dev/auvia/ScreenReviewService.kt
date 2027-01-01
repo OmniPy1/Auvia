@@ -36,6 +36,7 @@ internal class VideoClock {
 internal enum class LiveSource { VOICE, CAMERA, SCREEN }
 
 internal object LiveCall {
+    @Volatile var bridge: SelectedLive? = null
     var requestedRegion = PhotoRegion()
     var minimized by mutableStateOf(false)
     val expanded get() = ticket != null && !minimized
@@ -55,6 +56,8 @@ internal object LiveCall {
     fun end() {
         cameraSink = null
         control?.invoke("end")
+        bridge?.close()
+        bridge = null
         ticket = null
         caption = ""
         spoken = ""
@@ -80,6 +83,7 @@ class ScreenReviewService : Service() {
     @Volatile private var generation = 0
     private val offlineStop = java.io.Closeable { main.post { finish("Offline mode enabled.") } }
     private var started = false
+    private var bridge: SelectedLive? = null
     private val videoClock = VideoClock()
     private var voiceOnly = false
     private var cameraMode = false
@@ -120,10 +124,12 @@ class ScreenReviewService : Service() {
             LiveCall.paused = false
             cameraMode = intent.getBooleanExtra("camera", false)
             voiceOnly = intent.getBooleanExtra("voiceOnly", false)
+            bridge = LiveCall.bridge
+            check((bridge != null) == intent.getBooleanExtra("selectedModel", false))
             LiveCall.control = ::action
             notifyCall()
             check(allowed())
-            networkPolicy.registerSession(offlineStop)
+            if (bridge?.target?.local != true) networkPolicy.registerSession(offlineStop)
             registerReceiver(lock, IntentFilter(Intent.ACTION_SCREEN_OFF), Context.RECEIVER_NOT_EXPORTED)
             receiverAdded = true
             primary = intent.getIntExtra("primary", Color.WHITE)
@@ -136,6 +142,18 @@ class ScreenReviewService : Service() {
                 pointer.recolor(color, tint, reduced)
             }
             if (!voiceOnly) openSource(intent.getParcelableExtra("grant", Intent::class.java), intent.getBooleanExtra("pointer", false))
+            val selected = bridge
+            if (selected != null) {
+                ready = true
+                if (!cameraMode && !voiceOnly) startFrames()
+                LiveCall.switchSource = ::changeSource
+                LiveCall.photo = { bytes -> ready && voiceOnly && selected.accept(bytes, true) }
+                val limit = liveSessionMinutes(intent.getIntExtra("durationMinutes", 3))
+                main.postDelayed({ finish("$limit-minute session limit reached.") }, limit * 60_000L)
+                selected.start()
+                return START_NOT_STICKY
+            }
+            check(intent.getBooleanExtra("explicitNativeLive", false))
             LiveCall.status = "Connecting to Gemini Live…"
             main.postDelayed({ if (!ready) finish("Gemini Live did not connect.") }, 20000)
             val minutes = liveSessionMinutes(intent.getIntExtra("durationMinutes", liveSessionOptions.first()))
@@ -206,10 +224,11 @@ class ScreenReviewService : Service() {
             LiveCall.paused = false
             notifyCall()
             openSource(grant, bubble)
+            bridge?.reset()
         }.onFailure { finish("Could not switch sharing. Call ended.") }
     }
 
-    private fun allowed() = !ended && !networkPolicy.offline &&
+    private fun allowed() = !ended && (bridge?.target?.local == true || !networkPolicy.offline) &&
         getSystemService(KeyguardManager::class.java)?.isDeviceLocked == false &&
         getSystemService(PowerManager::class.java)?.isInteractive == true
 
@@ -220,7 +239,7 @@ class ScreenReviewService : Service() {
         val source = if (cameraMode) "Camera" else "Screen"
         val notification = Notification.Builder(this, "auvia_live")
             .setSmallIcon(android.R.drawable.ic_menu_view).setOngoing(true).setOnlyAlertOnce(true)
-            .setContentTitle("Auvia Live · Google Gemini")
+            .setContentTitle("Auvia Live · " + (bridge?.name ?: "Google Gemini"))
             .setContentText((if (voiceOnly) "Voice only" else if (pause) "$source paused" else "$source shared") +
                 (if (LiveCall.muted) " · Mic muted" else " · Mic on"))
             .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java)
@@ -239,6 +258,7 @@ class ScreenReviewService : Service() {
                 val muted = !LiveCall.muted
                 audio?.setMuted(muted, ::flushMicrophone)
                 LiveCall.muted = muted
+                bridge?.reset()
             }
             "pause" -> {
                 pause = !pause
@@ -247,6 +267,7 @@ class ScreenReviewService : Service() {
                     if (pause) LiveCall.cameraSink = null else bindCamera()
                 }
                 LiveCall.paused = pause
+                bridge?.reset()
             }
             else -> { finish("Session ended."); return }
         }
@@ -309,6 +330,10 @@ class ScreenReviewService : Service() {
 
     private fun send(video: Boolean, bytes: ByteArray, token: Int = generation): Boolean {
         if (!allowed()) { main.post { finish("Screen locked or offline.") }; return false }
+        bridge?.let { selected ->
+            return video && ready && !pause && token == generation &&
+                videoClock.accept(SystemClock.elapsedRealtime()) && selected.accept(bytes, false)
+        }
         val ws = socket ?: return false
         if (!ready || (video && (pause || token != generation)) || (!video && audio?.muted != false)) return false
         if (video && !videoClock.accept(SystemClock.elapsedRealtime())) return false
@@ -407,6 +432,9 @@ class ScreenReviewService : Service() {
         scope.cancel()
         socket?.cancel()
         socket = null
+        bridge?.close()
+        if (LiveCall.bridge === bridge) LiveCall.bridge = null
+        bridge = null
         runCatching { audio?.close() }
         if (started) releaseSource()
         if (receiverAdded) runCatching { unregisterReceiver(lock) }
