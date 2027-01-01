@@ -19,6 +19,51 @@ class InteractionTest {
     }
 
     @androidx.test.filters.SdkSuppress(minSdkVersion = 34)
+    @Test fun chatHeaderOpensLiveEvenBeforeProviderSetup() {
+        val vm = model()
+        ui.onNodeWithText("Live").assertIsDisplayed().performClick()
+        ui.onNodeWithText("Camera").performScrollTo().performClick().assertIsSelected()
+        ui.onNodeWithText("Screen").performScrollTo().performClick().assertIsSelected()
+        ui.runOnIdle {
+            assertNull(LiveCall.ticket)
+            vm.livePanel = false
+        }
+    }
+
+    @Test fun voiceHasOneAnimationAndBothMediaActions() {
+        val vm = model()
+        val look = androidx.compose.runtime.mutableStateOf(VoiceLook.RIBBON)
+        val visual = androidx.compose.runtime.mutableStateOf(true)
+        var target = LiveSource.VOICE
+        ui.activityRule.scenario.onActivity { activity ->
+            activity.setContentView(androidx.compose.ui.platform.ComposeView(activity).apply {
+                setContent {
+                    AuviaTheme(vm.state) {
+                        androidx.compose.foundation.layout.Column {
+                            VoiceLiveButtons(true) { target = it }
+                            ChatVoiceBar(VoicePrefs(look = look.value, showVisual = true), visual.value,
+                                VoicePhase.LISTEN, .5f, 0, FloatArray(32)) { VoiceEnd {} }
+                        }
+                    }
+                }
+            })
+        }
+        for (style in VoiceLook.entries) {
+            ui.runOnIdle { look.value = style }
+            ui.onAllNodesWithTag("voice-control-bar").assertCountEquals(1)
+            val active = if (style == VoiceLook.GLOW) "voice-edge" else "voice-visual-LISTEN-" + style.name
+            ui.onNodeWithTag(active, useUnmergedTree = true).assertIsDisplayed()
+            if (style != VoiceLook.GLOW) ui.onNodeWithTag("voice-edge", useUnmergedTree = true).assertDoesNotExist()
+        }
+        ui.runOnIdle { visual.value = false }
+        ui.onNodeWithTag("voice-edge", useUnmergedTree = true).assertDoesNotExist()
+        ui.onNodeWithText("Live video").assertIsDisplayed().performClick()
+        ui.runOnIdle { assertEquals(LiveSource.CAMERA, target) }
+        ui.onNodeWithText("Share screen").assertIsDisplayed().performClick()
+        ui.runOnIdle { assertEquals(LiveSource.SCREEN, target) }
+    }
+
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 34)
     @Test fun liveInheritsWorkspaceAndKeepsOverridesSeparate() {
         val vm = model()
         val initial = ui.runOnIdle { vm.state }

@@ -58,7 +58,7 @@ import kotlinx.coroutines.*
 
 @android.annotation.TargetApi(34)
 @Composable
-internal fun LivePanel(vm: AuviaModel) {
+internal fun LivePanel(vm: AuviaModel, configure: (Place) -> Unit) {
     val context = LocalContext.current
     val thread = remember { vm.chat.id }
     val route = remember { vm.chatReasoningKey }
@@ -78,7 +78,8 @@ internal fun LivePanel(vm: AuviaModel) {
     var captions by remember { mutableStateOf(vm.state.voice.liveTranscript) }
     var error by remember { mutableStateOf("") }
     var front by remember { mutableStateOf(false) }
-    var selected by remember { mutableStateOf(LiveSource.VOICE) }
+    var selected by remember { mutableStateOf(vm.liveEntry) }
+    DisposableEffect(Unit) { onDispose { vm.liveEntry = LiveSource.VOICE } }
     var menu by remember(active) { mutableStateOf(false) }
     var details by remember(active) { mutableStateOf(false) }
     var waiting by remember { mutableStateOf(false) }
@@ -312,7 +313,27 @@ internal fun LivePanel(vm: AuviaModel) {
                     }
                     VoiceOption("Floating pointer", "Tap to return. Drag to point on a whole-screen share.", pointer) { pointer = it }
                 }
-                if (!available) Text("Select Google Gemini, save a Live key, allow online charges and clear attachments.")
+                if (!available) {
+                    val offline = networkPolicy.offline
+                    val reason = when {
+                        vm.temporary -> "Return to a regular chat to start Live."
+                        vm.attachment != null -> "Remove the pending attachment before starting Live."
+                        vm.busy || vm.importing || vm.keyBusy -> "Waiting for the current task to finish."
+                        offline -> "Strict offline mode is on. Live needs an internet connection."
+                        vm.localOnly || vm.state.provider != Route.GEMINI || vm.serverHost != Route.GEMINI.fixedOrigin ->
+                            "Choose Google Gemini in Online models for Live video and screen sharing."
+                        !vm.hasKey -> "Save a Gemini API key with Live access in Online models."
+                        vm.state.freeOnly -> "Block unverified charges is on. Gemini Live may incur API charges."
+                        else -> "Close and reopen Live after changing chats or models."
+                    }
+                    Text(reason, style = MaterialTheme.typography.bodyMedium)
+                    if (!vm.temporary && vm.attachment == null && !vm.busy && !vm.importing && !vm.keyBusy) {
+                        OutlinedButton(onClick = {
+                            close()
+                            configure(if (offline) Place.PRIVACY else Place.PROVIDERS)
+                        }) { Text(if (offline) "Privacy settings" else "Online model settings") }
+                    }
+                }
                 else if (active && source == selected && voiceOnly) {
                     val image = photo
                     if (image != null) {
@@ -358,8 +379,8 @@ internal fun LivePanel(vm: AuviaModel) {
                         ask.launch(permissions)
                     }
                 }) { Text(when {
-                    camera -> "Share camera"
-                    !voiceOnly -> "Choose screen to share"
+                    camera -> "Start live video"
+                    !voiceOnly -> "Start screen sharing"
                     active -> "Continue with voice only"
                     else -> "Start voice call"
                 }) }
@@ -587,6 +608,7 @@ internal fun VoiceEdge(modifier: Modifier, colors: Pair<Color, Color>, level: Fl
 
 @Composable
 internal fun VoiceBar(visual: Boolean, colors: Pair<Color, Color>, level: Float? = null,
+                      waveform: (@Composable () -> Unit)? = null,
                       content: @Composable RowScope.() -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val style = LocalStyle.current
@@ -606,8 +628,19 @@ internal fun VoiceBar(visual: Boolean, colors: Pair<Color, Color>, level: Float?
     }, contentAlignment = Alignment.Center) {
         Box(Modifier.fillMaxWidth().clip(CircleShape).background(fill)
             .border(1.dp, rim.copy(alpha = if (style.highContrast) .8f else .24f), CircleShape)) {
-            if (visual) VoiceEdge(Modifier.matchParentSize().alpha(if (style.highContrast) .24f else .82f),
-                rim to colors.second, level)
+            if (visual) {
+                if (waveform == null) {
+                    VoiceEdge(Modifier.matchParentSize().testTag("voice-edge").alpha(if (style.highContrast) .24f else .82f),
+                        rim to colors.second, level)
+                } else {
+                    Box(Modifier.matchParentSize().alpha(if (style.highContrast) .22f else .56f),
+                        contentAlignment = Alignment.Center) {
+                        MaterialTheme(colorScheme = scheme.copy(primary = rim, secondary = colors.second)) {
+                            waveform()
+                        }
+                    }
+                }
+            }
             CompositionLocalProvider(LocalContentColor provides scheme.onSurface) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically,

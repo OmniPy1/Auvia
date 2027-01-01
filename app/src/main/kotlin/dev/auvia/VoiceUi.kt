@@ -93,7 +93,7 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit, configureModels: () ->
     var original by remember(thread) { mutableStateOf("") }
     var choice by remember(thread) { mutableStateOf<VoiceDraftChoice?>(null) }
 
-    fun available() = vm.foreground && vm.loaded && !vm.busy && !vm.importing && !vm.listing &&
+    fun available() = !vm.livePanel && vm.foreground && vm.loaded && !vm.busy && !vm.importing && !vm.listing &&
         vm.chat.id == thread && vm.lookup == null && vm.pending == null && vm.pendingPhone == null &&
         vm.pendingReminder == null && vm.pendingFacts.isEmpty() && !vm.requestPicture && !vm.pictureBusy
     fun localReady() = vm.localOnly && vm.localStatus == "Ready" && !vm.temporary &&
@@ -263,7 +263,15 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit, configureModels: () ->
     }
     if (unavailable) ActionSheet(onDismissRequest = { unavailable = false }, scrollBody = true,
         title = { Text("Voice input unavailable") },
-        text = { Text("This device needs Android 12 or later and an on-device speech recognizer. You can still type or use your keyboard’s voice input.") },
+        text = {
+            Text("Dictation requires Android 12 or later and an on-device speech recognizer.")
+            if (android.os.Build.VERSION.SDK_INT >= 34) {
+                VoiceLiveButtons(true) { source ->
+                    unavailable = false
+                    vm.openLive(source)
+                }
+            }
+        },
         confirmButton = { TextButton(onClick = { unavailable = false }) { Text("Got it") } })
 
     if (!voice.sessionVisible) return
@@ -296,17 +304,19 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit, configureModels: () ->
                     style = MaterialTheme.typography.titleMedium)
                 IconButton(onClick = { options = !options }) { Icon(Icons.Rounded.Tune, "Voice options") }
             }
+            if (android.os.Build.VERSION.SDK_INT >= 34) {
+                VoiceLiveButtons(!vm.busy && !vm.importing && !voice.ending) { source ->
+                    endSession()
+                    vm.openLive(source)
+                }
+            }
+            else Text("Live camera and screen sharing require Android 14 or later.",
+                style = MaterialTheme.typography.bodySmall)
             Column(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 260.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (options) {
                     TextButton(onClick = { showText = !showText }) {
                         Text(if (showText) "Hide text" else "Show text")
-                    }
-                    if (android.os.Build.VERSION.SDK_INT >= 34 && !vm.temporary && vm.attachment == null && !vm.busy) {
-                        SheetAction("Auvia Live", Icons.Rounded.PhotoCamera) {
-                            endSession()
-                            vm.livePanel = true
-                        }
                     }
                     LiveColorsPicker()
                     if (muted && available() && vm.attachment == null && !vm.temporary) {
@@ -362,12 +372,7 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit, configureModels: () ->
                         }
                     }
                 }
-                if (visual && !inactive) {
-                    val prefs = vm.effectiveVoice()
-                    if (prefs.look != VoiceLook.GLOW) VoiceGraphic(prefs, phase, level = voice.level,
-                        beat = voice.speechBeat, trace = voice.trace, height = 72.dp, expanded = true)
-                }
-                VoiceBar(visual && !inactive, liveColors(), voice.level.coerceIn(0f, 1f)) {
+                ChatVoiceBar(vm.effectiveVoice(), visual && !inactive, phase, voice.level, voice.speechBeat, voice.trace) {
                     if (voice.capturing || muted) {
                         FilledTonalIconButton(onClick = {
                             if (muted) listen() else {
@@ -827,4 +832,31 @@ private fun PronunciationControls(prefs: VoicePrefs, playing: Boolean, apply: (V
         }) { Text("Save") }
         TextButton(enabled = !playing && sound.isNotBlank(), onClick = { preview(sound.trim()) }) { Text("Preview") }
     }
+}
+
+
+@Composable
+internal fun VoiceLiveButtons(enabled: Boolean, start: (LiveSource) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("Live video" to LiveSource.CAMERA, "Share screen" to LiveSource.SCREEN).forEach { (name, source) ->
+            Row(Modifier.weight(1f).heightIn(min = 48.dp)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.shapes.large)
+                .softTap(enabled) { start(source) }.padding(horizontal = 6.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (source == LiveSource.CAMERA) Icons.Rounded.PhotoCamera else Icons.Rounded.Smartphone,
+                    null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                Text(name, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ChatVoiceBar(prefs: VoicePrefs, visual: Boolean, phase: VoicePhase, level: Float, beat: Int,
+                          trace: FloatArray, controls: @Composable RowScope.() -> Unit) {
+    val wave: (@Composable () -> Unit)? = if (prefs.look == VoiceLook.GLOW) null else {
+        { VoiceGraphic(prefs, phase, level = level, beat = beat, trace = trace, height = 56.dp, expanded = true) }
+    }
+    VoiceBar(visual && prefs.showVisual, liveColors(), level.coerceIn(0f, 1f), waveform = wave, content = controls)
 }

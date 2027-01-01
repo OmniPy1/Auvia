@@ -195,7 +195,7 @@ jobs:
           (cd owner-handoff && sha256sum owner-unsigned.apk owner-build.txt Auvia-tests.json > HANDOFF-SHA256SUMS)
       # Single-use encrypted delivery for this draft push only. No owner signing material.
       - name: Seal checked test APK for private retrieval
-        if: github.event_name == 'push' && github.ref == 'refs/heads/draft/auvia-cohesive-live' && github.event.before == '70ccc6bc9b3809057ae33b7ebe8d38124b5ca389'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/draft/auvia-cohesive-live' && github.event.before == 'b5ea37678047b5313f90422dc0b2487c6a3b5feb'
         id: transfer
         run: |
           set -euo pipefail

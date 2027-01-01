@@ -402,6 +402,13 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
     } ?: false
 
     internal var livePanel by mutableStateOf(false)
+    internal var liveEntry by mutableStateOf(LiveSource.VOICE)
+    internal fun openLive(source: LiveSource) {
+        if (livePanel || LiveCall.ticket != null) return
+        stopVoice()
+        liveEntry = source
+        livePanel = true
+    }
     internal var liveCommand by mutableStateOf<PhoneDraft?>(null)
     internal fun reviewLiveCommand(words: String) {
         if (busy || importing || !foreground || temporary || draft.isNotBlank() || attachment != null) return

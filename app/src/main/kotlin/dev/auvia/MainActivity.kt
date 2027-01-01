@@ -382,7 +382,7 @@ private fun WorkspaceScreen(vm: AuviaModel, requested: Place?, action: String, c
                 }
             }
             // The secure Live window and action sheets must inherit the workspace palette.
-            if (Build.VERSION.SDK_INT >= 34 && vm.livePanel) LivePanel(vm)
+            if (Build.VERSION.SDK_INT >= 34 && vm.livePanel) LivePanel(vm) { open(it) }
             vm.liveCommand?.let { command -> PhoneActions(vm, command) { vm.liveCommand = null } }
             if (library) ConversationLibrary(vm, searchOnOpen = searchDrawer, close = { library = false }, go = { library = false; open(it) }) {
                 library = false

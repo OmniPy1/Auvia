@@ -53,6 +53,17 @@ internal fun WorkspaceHeader(vm: AuviaModel, page: Place, compact: Boolean, back
             overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically) {
+            if (chat && !vm.livePanel && !vm.voice.sessionVisible && android.os.Build.VERSION.SDK_INT >= 34) {
+                val focus = androidx.compose.ui.platform.LocalFocusManager.current
+                Box(Modifier.heightIn(min = 48.dp).softTap(enabled = ready) {
+                    focus.clearFocus()
+                    vm.openLive(LiveSource.VOICE)
+                }, contentAlignment = Alignment.Center) {
+                    Text("Live", Modifier.background(colors.primaryContainer, CircleShape)
+                        .padding(horizontal = 12.dp, vertical = 8.dp), maxLines = 1,
+                        color = colors.primary, style = MaterialTheme.typography.labelLarge)
+                }
+            }
             if (chat) Box(Modifier.background(fill, CircleShape)) {
                 if (active) button(Icons.Rounded.MoreVert, "Conversation menu") { menu = true }
                 else button(Icons.Rounded.Search, "Search conversations", ready) { library(true) }
