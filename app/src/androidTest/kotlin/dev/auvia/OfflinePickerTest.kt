@@ -54,7 +54,9 @@ class OfflinePickerTest {
                 SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "tiny-stories"))
             modelButton.performClick()
             ui.onNodeWithTag("chat-browse-models").performClick()
-            ui.onNodeWithText("tiny-stories").performScrollTo().assertIsDisplayed()
+            // The outgoing model summary can still show the name during the transition.
+            val offlineRow = hasText("tiny-stories") and hasText("Offline · ", substring = true) and hasClickAction()
+            ui.onNode(offlineRow).performScrollTo().assertIsDisplayed()
                 .assert(hasContentDescription("Selected"))
             ui.onNodeWithContentDescription("Close model picker").performClick()
             ui.waitUntil(5000) { ui.onAllNodesWithText("Choose a model").fetchSemanticsNodes().isEmpty() }
