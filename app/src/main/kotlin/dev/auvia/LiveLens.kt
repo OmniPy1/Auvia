@@ -21,14 +21,14 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 @Composable
-internal fun LiveLens(front: Boolean, failure: () -> Unit) {
+internal fun LiveLens(front: Boolean, compact: Boolean = false, failure: () -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val preview = remember(context) { PreviewView(context).apply {
         implementationMode = PreviewView.ImplementationMode.COMPATIBLE
         scaleType = PreviewView.ScaleType.FIT_CENTER
     } }
-    AndroidView(factory = { preview }, modifier = Modifier.fillMaxWidth().height(210.dp))
+    AndroidView(factory = { preview }, modifier = Modifier.fillMaxWidth().height(if (compact) 104.dp else 166.dp))
     DisposableEffect(owner, preview, front) {
         val stopped = AtomicBoolean(false)
         val executor = Executors.newSingleThreadExecutor()

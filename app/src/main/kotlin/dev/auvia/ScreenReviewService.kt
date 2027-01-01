@@ -22,6 +22,17 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.TimeUnit
 
+// A source change must not create a burst of images on the same Live socket.
+internal class VideoClock {
+    private var last: Long? = null
+    @Synchronized fun accept(now: Long): Boolean {
+        val previous = last
+        if (previous != null && now - previous < 1000L) return false
+        last = now
+        return true
+    }
+}
+
 internal enum class LiveSource { VOICE, CAMERA, SCREEN }
 
 internal object LiveCall {
@@ -63,6 +74,7 @@ class ScreenReviewService : Service() {
     @Volatile private var pause = false
     @Volatile private var generation = 0
     private var started = false
+    private val videoClock = VideoClock()
     private var voiceOnly = false
     private var cameraMode = false
     private var receiverAdded = false
@@ -143,7 +155,7 @@ class ScreenReviewService : Service() {
 
     private fun openSource(grant: Intent?, bubble: Boolean) {
         if (cameraMode) {
-            LiveCall.cameraSink = { jpeg -> if (ready && !pause) send(true, jpeg) }
+            bindCamera()
         } else if (!voiceOnly) {
             val manager = requireNotNull(getSystemService(MediaProjectionManager::class.java))
             val owner = requireNotNull(manager.getMediaProjection(Activity.RESULT_OK, requireNotNull(grant)))
@@ -155,6 +167,11 @@ class ScreenReviewService : Service() {
             if (bubble) pointer.show(primary, accent, still)
             if (ready) startFrames()
         }
+    }
+
+    private fun bindCamera() {
+        val token = generation
+        LiveCall.cameraSink = { jpeg -> if (ready && !pause) send(true, jpeg, token) }
     }
 
     private fun startFrames() {
@@ -207,6 +224,9 @@ class ScreenReviewService : Service() {
             "pause" -> {
                 pause = !pause
                 generation++
+                if (cameraMode) {
+                    if (pause) LiveCall.cameraSink = null else bindCamera()
+                }
                 LiveCall.paused = pause
             }
             else -> { finish("Session ended."); return }
@@ -267,6 +287,7 @@ class ScreenReviewService : Service() {
         if (!allowed()) { main.post { finish("Screen locked or offline.") }; return false }
         val ws = socket ?: return false
         if (!ready || (video && (pause || token != generation)) || (!video && audio?.muted != false)) return false
+        if (video && !videoClock.accept(SystemClock.elapsedRealtime())) return false
         val packet = LiveWire.packet(video, bytes)
         if (ended || (video && (pause || token != generation)) || (!video && audio?.muted != false)) return false
         if (ws.queueSize() > 512000 || !ws.send(packet)) {

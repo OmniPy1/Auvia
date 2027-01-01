@@ -4,8 +4,32 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import java.nio.ByteBuffer
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 
 class LiveCallTest {
+    @Test fun switchingSourcesCannotExceedOneImagePerSecond() {
+        val clock = VideoClock()
+        assertTrue(clock.accept(100L))
+        assertFalse(clock.accept(100L))
+        assertFalse(clock.accept(1099L))
+        assertTrue(clock.accept(1100L))
+    }
+
+    @Test fun compactCallStaysReachableAcrossDragAndResize() {
+        val bubble = MiniPosition()
+        fun place(w: Int, h: Int) = bubble.calculatePosition(IntRect(0, 0, 0, 0),
+            IntSize(w, h), LayoutDirection.Ltr, IntSize(120, 80))
+        assertEquals(IntOffset(180, 0), place(300, 400))
+        bubble.move(-550f, 500f)
+        assertEquals(IntOffset(0, 320), place(300, 400))
+        assertEquals(IntOffset(0, 0), place(100, 70))
+        bubble.move(48f, 13f)
+        assertEquals(IntOffset(0, 0), place(100, 70))
+    }
+
     @Test fun pcmMeterUsesSignedLittleEndianAndOnlyTheWrittenSlice() {
         val pcm = byteArrayOf(0, 0, 0x42, 0x0b, 0xbe.toByte(), 0xf4.toByte(), 0, -128)
         assertEquals(0f, pcmStrength(pcm, 0, 2), .0001f)

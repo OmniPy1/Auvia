@@ -30,6 +30,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.window.SecureFlagPolicy
+import kotlin.math.roundToInt
 import kotlinx.coroutines.*
 
 @android.annotation.TargetApi(34)
@@ -70,6 +81,7 @@ internal fun LivePanel(vm: AuviaModel) {
     }
     fun start(grant: Intent?) {
         if (!eligible() || !granted() || requestTicket != LiveCall.ticket ||
+            (selected == LiveSource.SCREEN) != (grant != null) ||
             (selected == LiveSource.SCREEN && pointer && !Settings.canDrawOverlays(context))) {
             error = "Access changed. Review your selection."
             return
@@ -138,6 +150,12 @@ internal fun LivePanel(vm: AuviaModel) {
         }
     }
     DisposableEffect(Unit) { onDispose { LiveCall.end() } }
+    var mini by remember(active) { mutableStateOf(false) }
+    if (active && mini) {
+        MiniLive(vm.foreground, front, colors, vm.state.voice.showVisual,
+            expand = { mini = false }, end = { close() })
+        return
+    }
     val ms = LocalStyle.current.transitionMs
     AuviaSheet({ close() }, secure = true) {
         Column(Modifier.fillMaxWidth().weight(1f, fill = false).animateContentSize(tween(ms)).verticalScroll(rememberScrollState()),
@@ -151,6 +169,12 @@ internal fun LivePanel(vm: AuviaModel) {
                     else -> "Live with Gemini"
                 } + if (active && LiveCall.muted) " · Muted" else "",
                     Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                if (active) IconButton(enabled = !waiting, onClick = {
+                    photo = null
+                    details = false
+                    menu = false
+                    mini = true
+                }) { Icon(Icons.Rounded.KeyboardArrowDown, "Minimize call") }
                 IconButton(onClick = { details = !details }) {
                     Icon(Icons.Rounded.Tune, "Call options")
                 }
@@ -244,21 +268,80 @@ internal fun LivePanel(vm: AuviaModel) {
         }
         if (vm.state.voice.showVisual) VoiceEdge(Modifier.fillMaxWidth().height(if (active) 84.dp else 44.dp), colors)
         if (active) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                FilledTonalIconButton(enabled = LiveCall.switchSource != null && !waiting, onClick = {
-                    menu = !menu
-                    details = false
-                    selected = source
-                    photo = null
-                    error = ""
-                }) { Icon(if (menu) Icons.Rounded.ExpandLess else Icons.Rounded.Add, "Sharing options") }
-                FilledTonalIconButton(onClick = { LiveCall.control?.invoke("mute") }, enabled = LiveCall.control != null) {
-                    Icon(if (LiveCall.muted) Icons.Rounded.MicOff else Icons.Rounded.Mic, if (LiveCall.muted) "Unmute" else "Mute")
-                }
-                if (source != LiveSource.VOICE) FilledTonalIconButton(onClick = { LiveCall.control?.invoke("pause") }) {
-                    Icon(if (LiveCall.paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                        if (LiveCall.paused) "Resume video" else "Pause video")
-                }
+            FilledTonalIconButton(enabled = LiveCall.switchSource != null && !waiting, onClick = {
+                menu = !menu
+                details = false
+                selected = source
+                photo = null
+                error = ""
+            }) { Icon(if (menu) Icons.Rounded.ExpandLess else Icons.Rounded.Add, "Sharing options") }
+            FilledTonalIconButton(onClick = { LiveCall.control?.invoke("mute") }, enabled = LiveCall.control != null) {
+                Icon(if (LiveCall.muted) Icons.Rounded.MicOff else Icons.Rounded.Mic, if (LiveCall.muted) "Unmute" else "Mute")
+            }
+            if (source != LiveSource.VOICE) FilledTonalIconButton(onClick = { LiveCall.control?.invoke("pause") }) {
+                Icon(if (LiveCall.paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                    if (LiveCall.paused) "Resume video" else "Pause video")
+            }
             VoiceEnd { close() }
+        }
+    }
+}
+
+internal class MiniPosition : PopupPositionProvider {
+    private var offset by mutableStateOf(IntOffset(0, 0))
+    private var placed = IntOffset.Zero
+    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize,
+        layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+        val maxX = (windowSize.width - popupContentSize.width).coerceAtLeast(0)
+        val maxY = (windowSize.height - popupContentSize.height).coerceAtLeast(0)
+        placed = IntOffset((maxX + offset.x).coerceIn(0, maxX), offset.y.coerceIn(0, maxY))
+        origin = maxX
+        return placed
+    }
+    private var origin = 0
+    fun move(x: Float, y: Float) {
+        offset = IntOffset(placed.x - origin + x.roundToInt(), placed.y + y.roundToInt())
+    }
+}
+
+@Composable
+private fun MiniLive(foreground: Boolean, front: Boolean, colors: Pair<Color, Color>,
+                     visual: Boolean, expand: () -> Unit, end: () -> Unit) {
+    val position = remember { MiniPosition() }
+    Popup(popupPositionProvider = position, properties = PopupProperties(
+        focusable = false, dismissOnClickOutside = false, securePolicy = SecureFlagPolicy.SecureOn)) {
+        Surface(Modifier.padding(8.dp).width(172.dp), shape = MaterialTheme.shapes.extraLarge,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 6.dp) {
+            Column(Modifier.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.fillMaxWidth().pointerInput(position) {
+                    detectDragGestures { change, delta ->
+                        change.consume()
+                        position.move(delta.x, delta.y)
+                    }
+                }, contentAlignment = Alignment.Center) {
+                    if (visual) VoiceEdge(Modifier.fillMaxWidth().height(48.dp), colors)
+                    Text(when {
+                        LiveCall.paused -> "Video paused"
+                        LiveCall.source == LiveSource.SCREEN -> "Sharing screen"
+                        LiveCall.cameraMode -> "Camera on"
+                        else -> "Auvia Live"
+                    }, Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.labelLarge)
+                }
+                if (LiveCall.cameraMode && foreground && !LiveCall.paused) {
+                    LiveLens(front, compact = true) {
+                        LiveCall.switchSource?.invoke(LiveSource.VOICE, null, false) ?: LiveCall.end()
+                        expand()
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    IconButton(onClick = expand) { Icon(Icons.Rounded.ExpandLess, "Expand call") }
+                    IconButton(onClick = { LiveCall.control?.invoke("mute") }) {
+                        Icon(if (LiveCall.muted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                            if (LiveCall.muted) "Unmute" else "Mute")
+                    }
+                    VoiceEnd(end)
+                }
+            }
         }
     }
 }

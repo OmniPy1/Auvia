@@ -111,22 +111,33 @@ internal fun SectionTabs(labels: List<String>, selected: Int, enabled: Boolean =
         val limit = if (constraints.hasBoundedHeight) (maxHeight * .4f).coerceIn(48.dp, 156.dp) else 156.dp
         Column(Modifier.fillMaxWidth().heightIn(max = limit).verticalScroll(rememberScrollState())) {
             labels.indices.chunked(count).forEach { row ->
-                Row(Modifier.fillMaxWidth()) {
-                    row.forEach { i ->
-                        val active = i == selected
-                        val ms = LocalStyle.current.transitionMs
-                        val tint by animateColorAsState(
-                            if (active) MaterialTheme.colorScheme.primary.copy(alpha = .12f)
-                            else MaterialTheme.colorScheme.primary.copy(alpha = 0f),
-                            if (ms == 0) snap() else tween(ms, easing = motionSubtle), label = "Tab selection")
-                        Box(Modifier.weight(sizes[i].toFloat()).heightIn(min = 48.dp)
-                            .background(tint, MaterialTheme.shapes.large)
-                            .softChoice(active, Role.Tab, enabled) { select(i) },
-                            contentAlignment = Alignment.Center) {
-                            Text(labels[i], Modifier.padding(horizontal = 4.dp), style = style, textAlign = TextAlign.Center,
-                                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
-                                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
+                val ms = LocalStyle.current.transitionMs
+                val total = row.sumOf { sizes[it] }.toFloat()
+                val index = selected.coerceIn(row.first(), row.last())
+                val start = row.takeWhile { it < index }.sumOf { sizes[it] } / total
+                val span = sizes[index] / total
+                val motion = if (ms == 0) snap<Float>() else tween<Float>(ms, easing = motionSettle)
+                val left by animateFloatAsState(start, motion, label = "Tab position")
+                val width by animateFloatAsState(span, motion, label = "Tab width")
+                val opacity by animateFloatAsState(if (selected in row) .14f else 0f, motion, label = "Tab visibility")
+                Box(Modifier.fillMaxWidth()) {
+                    Box(Modifier.matchParentSize()) {
+                        Box(Modifier.offset { androidx.compose.ui.unit.IntOffset((left * room).toInt(), 0) }
+                            .fillMaxWidth(width.coerceIn(0f, 1f)).fillMaxHeight()
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = opacity.coerceIn(0f, 1f)),
+                                MaterialTheme.shapes.large))
+                    }
+                    Row(Modifier.fillMaxWidth()) {
+                        row.forEach { i ->
+                            val active = i == selected
+                            Box(Modifier.weight(sizes[i].toFloat()).heightIn(min = 48.dp)
+                                .softChoice(active, Role.Tab, enabled) { select(i) },
+                                contentAlignment = Alignment.Center) {
+                                Text(labels[i], Modifier.padding(horizontal = 4.dp), style = style, textAlign = TextAlign.Center,
+                                    maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
+                            }
                         }
                     }
                 }
