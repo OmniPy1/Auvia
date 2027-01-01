@@ -70,6 +70,14 @@ internal class SelectedLive(private val vm: AuviaModel, val target: LiveTarget, 
         return true
     }
     @Synchronized fun clearFrame() { frame = null }
+    fun interruptTurn() {
+        if (!current() || LiveCall.muted || LiveCall.status !in setOf("Thinking", "Speaking")) return
+        // Do not carry an interrupted answer into the next provider request.
+        prior = ""
+        LiveCall.caption = ""
+        LiveCall.spoken = ""
+        reset()
+    }
     fun reset() {
         revision++
         task?.cancel()

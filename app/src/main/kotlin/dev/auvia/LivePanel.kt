@@ -114,9 +114,10 @@ internal fun LivePanel(vm: AuviaModel, configure: (Place) -> Unit) {
         context.getSystemService(NotificationManager::class.java)?.areNotificationsEnabled() == true
     val localReady = !target.local || if (vm.state.autoLocalModel) vm.liveLocalChoice("") != null
         else vm.state.weightId.isNotBlank() && vm.localStatus == "Ready"
+    val canSee = native || images || !networkPolicy.offline
     val dictation = remember(native) { native || vm.voice.supportsDictation() }
     fun eligible() = vm.loaded && !vm.temporary && !vm.busy && !vm.importing && (!vm.voice.running || LiveCall.bridge != null) &&
-        !vm.keyBusy && localReady && dictation && (!automatic || active || suggestion != null) &&
+        !vm.keyBusy && localReady && dictation && (active || voiceOnly || canSee) && (!automatic || active || suggestion != null) &&
         (explicitRealtime || vm.liveDestinationValid(target, original)) &&
         target.ready((target != original && !explicitRealtime) || vm.hasKey, vm.webReady, networkPolicy.offline, vm.state.freeOnly) &&
         vm.chat.id == thread && route == vm.chatReasoningKey && vm.attachment == null
@@ -126,7 +127,7 @@ internal fun LivePanel(vm: AuviaModel, configure: (Place) -> Unit) {
         vm.livePanel = false
     }
     fun start(grant: Intent?) {
-        if (!eligible() || !granted() || requestTicket != LiveCall.ticket ||
+        if (!eligible() || (!voiceOnly && !canSee) || !granted() || requestTicket != LiveCall.ticket ||
             (selected == LiveSource.SCREEN) != (grant != null) ||
             (selected == LiveSource.SCREEN && pointer && !Settings.canDrawOverlays(context))) {
             error = "Access changed. Review your selection."
@@ -196,6 +197,7 @@ internal fun LivePanel(vm: AuviaModel, configure: (Place) -> Unit) {
     }
     fun pickPhoto() {
         if (waiting || !eligible() || LiveCall.ticket == null) return
+        if (!canSee) { error = "Photo analysis is unavailable offline."; return }
         // Never project the gallery or keep the camera running behind the picker.
         if (LiveCall.source != LiveSource.VOICE)
             LiveCall.switchSource?.invoke(LiveSource.VOICE, null, false)
@@ -298,6 +300,11 @@ internal fun LivePanel(vm: AuviaModel, configure: (Place) -> Unit) {
                         Icon(Icons.Rounded.KeyboardArrowDown, "Minimize call")
                     }
                 }
+                if (!native && !LiveCall.muted && LiveCall.status in setOf("Thinking", "Speaking")) {
+                    TextButton(enabled = !waiting, onClick = {
+                        LiveCall.bridge?.interruptTurn()
+                    }) { Text("Interrupt and talk") }
+                }
                 if (captions && (words.isNotBlank() || reply.isNotBlank())) {
                     val scroll = rememberScrollState()
                     LaunchedEffect(words, reply) { scroll.scrollTo(scroll.maxValue) }
@@ -374,7 +381,7 @@ internal fun LivePanel(vm: AuviaModel, configure: (Place) -> Unit) {
                     }
                     VoiceOption("Floating pointer", "Tap to return. Drag to point on a whole-screen share.", pointer) { pointer = it }
                 }
-                if (!available) {
+                if (!available || (!voiceOnly && !canSee)) {
                     val offline = networkPolicy.offline
                     val reason = when {
                         vm.temporary -> "Return to a regular chat to start Live."
@@ -382,6 +389,7 @@ internal fun LivePanel(vm: AuviaModel, configure: (Place) -> Unit) {
                         vm.busy || vm.importing || vm.keyBusy -> "Waiting for the current task to finish."
                         automatic && options == null -> "Checking saved models…"
                         automatic && suggestion == null -> "No eligible saved online model. Choose Selected model."
+                        !voiceOnly && !canSee -> "Visual analysis is unavailable offline. Choose Voice."
                         !localReady -> "Select or install an offline chat model for Live."
                         !dictation -> "On-device speech recognition is unavailable. Check your speech language pack."
                         offline && !target.local -> "Strict offline mode is on. Choose an installed model or change Privacy settings."
@@ -470,6 +478,13 @@ internal fun LivePanel(vm: AuviaModel, configure: (Place) -> Unit) {
                     photo = null
                     error = ""
                 }) { Icon(Icons.Rounded.PhotoCamera, "Camera options") }
+                IconButton(enabled = LiveCall.switchSource != null && !waiting, onClick = {
+                    menu = true
+                    details = false
+                    selected = LiveSource.SCREEN
+                    photo = null
+                    error = ""
+                }) { Icon(Icons.Rounded.Smartphone, "Screen sharing options") }
             } else IconButton(onClick = { LiveCall.control?.invoke("pause") }) {
                 Icon(if (LiveCall.paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
                     if (LiveCall.paused) "Resume video" else "Pause video")

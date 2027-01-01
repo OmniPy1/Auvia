@@ -27,11 +27,13 @@ STEPS = (
     "Count executed test cases",
     "Checksum verified candidate deliverables",
     "Assemble personal package without signing credentials",
+    "Verify Personal package with a disposable emulator-only signer",
+    "Install and reopen Personal on a clean emulator",
     "Verify plain APK for download",
 )
 MINIMA = {
     "core/build/test-results": 17,
-    "app/build/test-results": 374,
+    "app/build/test-results": 385,
     "app/build/outputs/androidTest-results": 63,
 }
 
@@ -53,6 +55,8 @@ def verify_jobs(jobs):
     if len(candidates) != 1 or candidates[0].get("conclusion") != "success":
         fail("No successful candidate job.")
     steps = {step["name"]: step for step in candidates[0].get("steps", [])}
+    if any(sum(s["name"] == name for s in candidates[0].get("steps", [])) != 1 for name in STEPS):
+        fail("Missing or ambiguous verification step.")
     for name in STEPS:
         if steps.get(name, {}).get("conclusion") != "success":
             fail(f"Missing or unsuccessful required step: {name}")
@@ -85,6 +89,42 @@ def verify_evidence(folder, sha, run_id):
     print(f"Verified {apk}: {digest}")
     print("Executed tests:", sum(suites[name]["executed"] for name in MINIMA))
     print("CI only: live service and owner signing acceptance remain separate.")
+
+
+def verify_personal(owner, candidate, sha, run_id):
+    names = {"owner-unsigned.apk", "owner-build.txt", "Auvia-tests.json"}
+    for line in (owner / "HANDOFF-SHA256SUMS").read_text().splitlines():
+        parts = line.split()
+        if len(parts) != 2 or parts[1] not in names:
+            fail("Unexpected or duplicate handoff file.")
+        name = parts[1]
+        names.remove(name)
+        path = owner / name
+        if path.is_symlink() or not path.is_file():
+            fail("Invalid handoff path.")
+        with path.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != parts[0]:
+                fail("Personal package checksum mismatch.")
+    if names:
+        fail("Missing handoff checksums.")
+    if (owner / "Auvia-tests.json").read_bytes() != (candidate / "Auvia-tests.json").read_bytes():
+        fail("Personal test record differs from the verified candidate.")
+    lines = (owner / "owner-build.txt").read_text().splitlines()
+    meta = dict(line.split("=", 1) for line in lines)
+    if (len(lines) != 5 or set(meta) != {"sourceCommit", "workflowRun", "package", "versionName", "versionCode"}
+            or meta["sourceCommit"] != sha or meta["workflowRun"] != str(run_id)
+            or meta["package"] != "dev.auvia.personal"
+            or not re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+", meta["versionName"])
+            or not re.fullmatch(r"[1-9][0-9]*", meta["versionCode"])):
+        fail("Unexpected Personal identity or revision.")
+    other = (candidate / "Auvia-build.txt").read_text().splitlines()
+    for key in ("versionName", "versionCode"):
+        if [x for x in other if x.startswith(key + "=")] != [key + "=" + meta[key]]:
+            fail("Personal and test versions differ.")
+    with (owner / "owner-unsigned.apk").open("rb") as stream:
+        if stream.read(4) != bytes.fromhex("504b0304"):
+            fail("Invalid Personal package.")
+    return meta
 
 
 def recent_runs(sha):
@@ -138,6 +178,10 @@ def main():
     subprocess.run(["gh", "run", "download", str(run_id), "--repo", REPO, "--name", ARTIFACT,
                     "--dir", str(args.output)], check=True)
     verify_evidence(args.output, sha, run_id)
+    personal = args.output / "personal"
+    subprocess.run(["gh", "run", "download", str(run_id), "--repo", REPO,
+                    "--name", "Personal-unsigned-check", "--dir", str(personal)], check=True)
+    verify_personal(personal / "owner-handoff", args.output, sha, run_id)
     if api(f"git/ref/heads/{BRANCH}")["object"]["sha"] != sha:
         fail("Integration HEAD changed during download. Reverify the final source.")
 

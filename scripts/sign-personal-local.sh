@@ -15,14 +15,21 @@ store="$keys/auvia-personal.p12"
 pin="$keys/certificate.sha256"
 [[ -f $store && ! -L $store && -f $pin && ! -L $pin ]]
 expected=$(cat "$pin")
-[[ $expected =~ ^[a-f0-9]{64}$ ]]
-apk=app/build/outputs/apk/release/app-release-unsigned.apk
+[[ $expected =~ ^[a-f0-9]{64}$ && $expected == "$(cat docs/personal-certificate.sha256)" ]]
+[[ $# == 1 || $# == 6 ]]
+apk=${2:-app/build/outputs/apk/release/app-release-unsigned.apk}
 signer="${ANDROID_HOME:?Android SDK required}/build-tools/35.0.0/apksigner"
 tmp=$(mktemp -d)
 trap 'unset OWNER_PASSWORD; rm -rf -- "$tmp"' EXIT
 cp "$apk" "$tmp/input.apk"
 bash .github/check-apk.sh personal "$tmp/input.apk" > "$tmp/metadata"
-python3 .github/check-final-release.py "$tmp/metadata"
+if [[ $# == 6 ]]; then
+    [[ $(sha256sum "$tmp/input.apk" | cut -d' ' -f1) == "$3" ]]
+    python3 .github/check-final-release.py --reviewed-local "$tmp/metadata" "$tmp/input.apk" "$4" "$5" "$6"
+    printf 'workflowRun=%s\nunsignedSha256=%s\n' "$5" "$3" >> "$tmp/provenance"
+else
+    python3 .github/check-final-release.py "$tmp/metadata"
+fi
 cat "$tmp/metadata"
 sha256sum "$tmp/input.apk"
 read -rs -p "Personal signing password: " OWNER_PASSWORD
@@ -36,7 +43,11 @@ unset OWNER_PASSWORD
 grep -Fx "Number of signers: 1" "$tmp/certificate.txt"
 grep -Fx "Signer #1 certificate SHA-256 digest: $expected" "$tmp/certificate.txt"
 bash .github/check-apk.sh personal "$tmp/Auvia.apk" | diff "$tmp/metadata" -
+if [[ $# == 6 ]]; then
+    [[ $(git rev-parse HEAD) == "$6" && $(gh api repos/OmniPy1/Auvia/git/ref/heads/integration/auvia-1.0-final --jq .object.sha) == "$6" ]]
+fi
 mkdir "$dest"
 cp "$tmp"/{Auvia.apk,metadata,certificate.txt} "$dest/"
 git rev-parse HEAD > "$dest/checkout.txt"
+if [[ $# == 6 ]]; then cat "$tmp/provenance" >> "$dest/checkout.txt"; fi
 (cd "$dest" && sha256sum Auvia.apk metadata certificate.txt checkout.txt > SHA256SUMS)

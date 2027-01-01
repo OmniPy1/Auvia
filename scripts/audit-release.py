@@ -5,14 +5,22 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 EXTRA = ("encrypted-migration", "signed-upgrade",
-         "connector-accounts", "combined-regression", "owner-acceptance")
+         "connector-accounts", "combined-regression", "owner-acceptance",
+         "provider-accounts", "license-security", "tablet-recovery", "phone-recovery")
 
 def required():
     gates = re.findall(r"^\| (AC-F\d+) \|", (ROOT/"planning/ACCEPTANCE-CRITERIA.md").read_text(), re.M)
     sections = re.findall(r"^\| (\d+) \|", (ROOT/"planning/DIRECTIVE-AUDIT.md").read_text(), re.M)
     if sorted(gates) != [f"AC-F{i:02}" for i in range(1,73)] or sorted(map(int, sections)) != list(range(1,30)):
         raise ValueError("Review changed acceptance inventory before proceeding")
-    return gates + ["section-"+s for s in sections] + list(EXTRA)
+    additions = (ROOT/"planning/FINAL-ADDITIONS.md").read_text()
+    rows = re.findall(r"^\| ([A-Za-z][^|]+?) \|", additions, re.M)
+    live = re.findall(r"^- (.+)$", additions, re.M)
+    if len(rows) != 11 or rows[0] != "Area" or len(live) != 6:
+        raise ValueError("Review changed additions before proceeding")
+    return (gates + ["section-"+s for s in sections] + list(EXTRA)
+            + ["addition-" + re.sub("[^a-z]+", "-", name.lower()) for name in rows[1:]]
+            + ["live-" + str(i) for i in range(1, len(live)+1)])
 
 def audit(records, revision):
     if not re.fullmatch("[0-9a-f]{40}", revision) or not isinstance(records, list):

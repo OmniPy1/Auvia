@@ -2,7 +2,7 @@ name: Integration source checks
 on:
   push:
     branches: ['integration/auvia-1.0-final']
-    paths: ['app/**', 'core/**', 'scripts/**', '.github/workflows/integration-check.yml']
+    paths: ['app/**', 'core/**', 'scripts/**', '.github/check-personal-tablet.py', '.github/workflows/integration-check.yml']
 permissions:
   contents: read
 jobs:
@@ -26,3 +26,66 @@ jobs:
         run: python3 scripts/test_integrated_candidate.py
       - name: Test source and compile instrumentation
         run: gradle --console=plain --continue :core:test :app:testReleaseUnitTest :app:compileDebugAndroidTestKotlin :app:lintRelease
+      - name: Check actual executed cases
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          for module, floor in [('core',17), ('app',385)]:
+              cases = [c for file in Path(module+'/build/test-results').rglob('TEST-*.xml') for c in ET.parse(file).iter('testcase')]
+              print(module, len(cases), 'executed')
+              if len(cases) < floor or any(c.find(k) is not None for c in cases for k in ('failure','error','skipped')):
+                  raise SystemExit('Incomplete source tests')
+              if module == 'app' and sum('RealtimeWireTest' in c.get('classname','') for c in cases) < 3:
+                  raise SystemExit('Missing Realtime cases')
+          PY
+      - name: Build only an ephemeral emulator fixture
+        run: |
+          gradle --console=plain -PauviaPersonal=true :app:assembleRelease
+          gradle --stop
+          sudo chown "$(id -un)" /dev/kvm
+          mkdir owner-handoff
+          cp app/build/outputs/apk/release/app-release-unsigned.apk owner-handoff/owner-unsigned.apk
+      - name: Verify Personal package with a disposable emulator-only signer
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          tmp="$RUNNER_TEMP/personal-test.p12"
+          trap 'rm -f "$tmp"' EXIT
+          export TEST_PASS="$(openssl rand -hex 32)"
+          keytool -genkeypair -keystore "$tmp" -storetype PKCS12 -alias emulator -dname "CN=Disposable emulator test" -keyalg RSA -keysize 2048 -validity 2 -storepass:env TEST_PASS -keypass:env TEST_PASS
+          "$tools/apksigner" sign --ks "$tmp" --ks-pass env:TEST_PASS --out "$RUNNER_TEMP/personal-test.apk" owner-handoff/owner-unsigned.apk
+          "$tools/apksigner" verify --verbose "$RUNNER_TEMP/personal-test.apk"
+          bash .github/check-apk.sh personal "$RUNNER_TEMP/personal-test.apk"
+          mkdir -p verification-tools
+          jar=$(find "$HOME/.gradle/caches/modules-2/files-2.1/com.android.tools.build/apksig" -name 'apksig-[0-9]*.jar' | sort -V | tail -1)
+          test -s "$jar"
+          cp "$jar" verification-tools/apksig.jar
+          cp /usr/share/common-licenses/Apache-2.0 verification-tools/LICENSE
+          cp .github/VerifyPersonal.java verification-tools/
+          javac --release 17 -cp verification-tools/apksig.jar -d verification-tools .github/VerifyPersonal.java
+          pin=$(keytool -exportcert -keystore "$tmp" -alias emulator -storepass:env TEST_PASS | sha256sum | cut -d' ' -f1)
+          java -cp 'verification-tools/*:verification-tools' VerifyPersonal "$RUNNER_TEMP/personal-test.apk" "$pin"
+      - name: Install and reopen Personal on a clean emulator
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          arch: x86_64
+          avd-name: auvia-personal
+          emulator-boot-timeout: 240
+          emulator-options: -no-window -gpu software -feature -Vulkan -no-snapshot -noaudio -no-boot-anim
+          script: |
+            bash .github/check-emulator.sh
+            adb shell wm size 1280x900
+            adb shell wm density 160
+            adb shell settings put global animator_duration_scale 0
+            adb install "$RUNNER_TEMP/personal-test.apk"
+            adb shell am start -W -n dev.auvia.personal/dev.auvia.MainActivity
+            sleep 5
+            adb shell dumpsys activity activities | grep -E '(ResumedActivity|topResumedActivity)' | grep -F 'dev.auvia.personal/'
+            timeout -k 5s 4m python3 .github/check-personal-tablet.py before
+            adb install -r "$RUNNER_TEMP/personal-test.apk"
+            adb shell am start -W -n dev.auvia.personal/dev.auvia.MainActivity
+            sleep 5
+            adb shell dumpsys activity activities | grep -E '(ResumedActivity|topResumedActivity)' | grep -F 'dev.auvia.personal/'
+            timeout -k 5s 2m python3 .github/check-personal-tablet.py after

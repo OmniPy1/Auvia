@@ -168,7 +168,7 @@ jobs:
           # Preserve the latest cohesive Live baseline plus integrated regressions.
           # Deliberate suite reductions should be reviewed alongside this gate.
           suites = {"core/build/test-results": 17,
-                    "app/build/test-results": 374,
+                    "app/build/test-results": 385,
                     "app/build/outputs/androidTest-results": 63}
           report = {}
           ok = True
@@ -208,7 +208,7 @@ jobs:
           cp Auvia-tests.json owner-handoff/
           (cd owner-handoff && sha256sum owner-unsigned.apk owner-build.txt Auvia-tests.json > HANDOFF-SHA256SUMS)
       - name: Verify Personal package with a disposable emulator-only signer
-        if: github.ref == 'refs/heads/draft/auvia-cohesive-live' && github.event_name == 'push'
+        if: ((github.ref == 'refs/heads/draft/auvia-cohesive-live' && github.event_name == 'push') || (github.ref == 'refs/heads/integration/auvia-1.0-final' && github.event_name == 'workflow_dispatch' && !inputs.stable && !inputs.publish))
         run: |
           set -euo pipefail
           tools="$ANDROID_HOME/build-tools/35.0.0"
@@ -229,7 +229,7 @@ jobs:
           pin=$(keytool -exportcert -keystore "$tmp" -alias emulator -storepass:env TEST_PASS | sha256sum | cut -d' ' -f1)
           java -cp 'verification-tools/*:verification-tools' VerifyPersonal "$RUNNER_TEMP/personal-test.apk" "$pin"
       - name: Install and reopen Personal on a clean emulator
-        if: github.ref == 'refs/heads/draft/auvia-cohesive-live' && github.event_name == 'push'
+        if: ((github.ref == 'refs/heads/draft/auvia-cohesive-live' && github.event_name == 'push') || (github.ref == 'refs/heads/integration/auvia-1.0-final' && github.event_name == 'workflow_dispatch' && !inputs.stable && !inputs.publish))
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: 35
@@ -239,16 +239,21 @@ jobs:
           emulator-options: -no-window -gpu software -feature -Vulkan -no-snapshot -noaudio -no-boot-anim
           script: |
             bash .github/check-emulator.sh
+            adb shell wm size 1280x900
+            adb shell wm density 160
+            adb shell settings put global animator_duration_scale 0
             adb install "$RUNNER_TEMP/personal-test.apk"
             adb shell am start -W -n dev.auvia.personal/dev.auvia.MainActivity
             sleep 5
             adb shell dumpsys activity activities | grep -E '(ResumedActivity|topResumedActivity)' | grep -F 'dev.auvia.personal/'
+            timeout -k 5s 4m python3 .github/check-personal-tablet.py before
             adb install -r "$RUNNER_TEMP/personal-test.apk"
             adb shell am start -W -n dev.auvia.personal/dev.auvia.MainActivity
             sleep 5
             adb shell dumpsys activity activities | grep -E '(ResumedActivity|topResumedActivity)' | grep -F 'dev.auvia.personal/'
+            timeout -k 5s 2m python3 .github/check-personal-tablet.py after
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: success() && github.ref == 'refs/heads/draft/auvia-cohesive-live' && github.event_name == 'push'
+        if: success() && ((github.ref == 'refs/heads/draft/auvia-cohesive-live' && github.event_name == 'push') || (github.ref == 'refs/heads/integration/auvia-1.0-final' && github.event_name == 'workflow_dispatch' && !inputs.stable && !inputs.publish))
         with:
           name: Personal-unsigned-check
           path: |
