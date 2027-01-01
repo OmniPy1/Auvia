@@ -23,11 +23,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.Role
@@ -60,6 +68,10 @@ internal fun LivePanel(vm: AuviaModel) {
     val primary = colors.first.toArgb()
     val accent = colors.second.toArgb()
     val still = LocalStyle.current.reduceMotion || !vm.state.voice.showVisual
+    val updateColors = LiveCall.updateColors
+    LaunchedEffect(active, updateColors, primary, accent, still) {
+        if (active) updateColors?.invoke(primary, accent, still)
+    }
     var region by remember { mutableStateOf(PhotoRegion()) }
     var editingRegion by remember { mutableStateOf(false) }
     var pointer by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
@@ -103,6 +115,7 @@ internal fun LivePanel(vm: AuviaModel) {
         val id = java.util.UUID.randomUUID().toString()
         vm.clearContinuity()
         LiveCall.source = selected
+        LiveCall.minimized = false
         LiveCall.ticket = id
         LiveCall.status = "Starting…"
         runCatching {
@@ -176,17 +189,27 @@ internal fun LivePanel(vm: AuviaModel) {
         }
     }
     DisposableEffect(Unit) { onDispose { LiveCall.end() } }
-    var mini by remember(active) { mutableStateOf(false) }
-    if (active && mini) {
+    if (active && LiveCall.minimized) {
         MiniLive(vm.foreground, front, colors, vm.state.voice.showVisual,
-            expand = { mini = false }, end = { close() })
+            expand = { LiveCall.minimized = false }, end = { close() })
         return
     }
     val ms = LocalStyle.current.transitionMs
-    AuviaSheet({ close() }, secure = true) {
+    fun toggleDetails() {
+        menu = false
+        photo = null
+        details = !details
+    }
+    LiveSurface(active, menu || details, close = { close() }, back = {
+        when {
+            waiting -> Unit
+            menu || details -> { menu = false; details = false; photo = null }
+            else -> LiveCall.minimized = true
+        }
+    }) {
         Column(Modifier.fillMaxWidth().weight(1f, fill = false).animateContentSize(tween(ms)).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            if (!active || details || menu) Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(if (!active) "Auvia Live" else when {
                     LiveCall.switchSource == null -> LiveCall.status
                     LiveCall.paused -> "Video paused"
@@ -200,23 +223,20 @@ internal fun LivePanel(vm: AuviaModel) {
                     photo = null
                     details = false
                     menu = false
-                    mini = true
+                    LiveCall.minimized = true
                 }) { Icon(Icons.Rounded.KeyboardArrowDown, "Minimize call") }
-                IconButton(enabled = !waiting, onClick = {
-                    menu = false
-                    photo = null
-                    details = !details
-                }) {
+                if (!active) IconButton(enabled = !waiting, onClick = { toggleDetails() }) {
                     Icon(Icons.Rounded.Tune, "Call options")
                 }
                 if (!active) IconButton(onClick = { close() }) { Icon(Icons.Rounded.Close, "Close") }
             }
             if (details) {
+                LiveColorsPicker()
                 if (active) {
                     if (LiveCall.switchSource != null) LiveAudioRoutes()
                     VoiceOption("Captions", "Show both sides of this call.", captions) { captions = it }
                     if (source == LiveSource.CAMERA) TextButton(onClick = { front = !front }) { Text("Switch lens") }
-                } else LiveColorsPicker()
+                }
                 Text("Google · " + LiveWire.model + " · No chat history sent. Use the notification to mute or end.",
                     style = MaterialTheme.typography.bodySmall)
             }
@@ -226,6 +246,20 @@ internal fun LivePanel(vm: AuviaModel) {
             if (active && !menu && !details) {
                 val words = LiveCall.spoken
                 val reply = LiveCall.caption
+                if (source != LiveSource.VOICE) Row(Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(when {
+                        LiveCall.paused -> "Video paused"
+                        source == LiveSource.CAMERA -> "Camera on"
+                        LiveCall.requestedRegion != PhotoRegion() -> "Sharing selected area"
+                        else -> "Sharing screen"
+                    }, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                    if (source == LiveSource.CAMERA && !LiveCall.paused)
+                        TextButton(onClick = { front = !front }) { Text("Switch lens") }
+                    IconButton(onClick = { LiveCall.minimized = true }) {
+                        Icon(Icons.Rounded.KeyboardArrowDown, "Minimize call")
+                    }
+                }
                 if (captions && (words.isNotBlank() || reply.isNotBlank())) {
                     val scroll = rememberScrollState()
                     LaunchedEffect(words, reply) { scroll.scrollTo(scroll.maxValue) }
@@ -331,7 +365,9 @@ internal fun LivePanel(vm: AuviaModel) {
                 }) }
             }
         }
-        if (!active && vm.state.voice.showVisual) VoiceEdge(Modifier.fillMaxWidth().height(44.dp), colors)
+        if (!active && vm.state.voice.showVisual) {
+            VoiceEdge(Modifier.fillMaxWidth().height(44.dp).clip(CircleShape), colors, level = 0f)
+        }
         if (active) VoiceBar(vm.state.voice.showVisual, colors) {
             IconButton(enabled = LiveCall.switchSource != null && !waiting, onClick = {
                 menu = !menu
@@ -352,10 +388,20 @@ internal fun LivePanel(vm: AuviaModel) {
                 Icon(if (LiveCall.paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
                     if (LiveCall.paused) "Resume video" else "Pause video")
             }
+            Box(Modifier.weight(1f).heightIn(min = 48.dp)
+                .semantics { contentDescription = "Call options" }
+                .softTap(enabled = !waiting) { toggleDetails() }, contentAlignment = Alignment.Center) {
+                Text(when {
+                    LiveCall.switchSource == null -> "Connecting…"
+                    LiveCall.muted -> "Muted"
+                    details -> "Done"
+                    else -> "Auvia Live"
+                }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+            }
             IconButton(onClick = { LiveCall.control?.invoke("mute") }, enabled = LiveCall.control != null) {
                 Icon(if (LiveCall.muted) Icons.Rounded.MicOff else Icons.Rounded.Mic, if (LiveCall.muted) "Unmute" else "Mute")
             }
-            VoiceEnd { close() }
+            IconButton(onClick = { close() }) { Icon(Icons.Rounded.Close, "End call") }
         }
     }
 }
@@ -434,41 +480,96 @@ internal fun VoiceEnd(close: () -> Unit) {
     }
 }
 
+// Read from the same composition as Chat. The live window has its own secure Android surface.
+internal val LiveThemeEvidence = SemanticsPropertyKey<List<Int>>("LiveThemeColors")
+
 @Composable
-internal fun liveColors(): Pair<Color, Color> {
+internal fun LiveSurface(active: Boolean, expanded: Boolean, close: () -> Unit, back: () -> Unit,
+                        content: @Composable ColumnScope.() -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val key = LocalStyle.current.finish.name
+    val colors = liveColors()
+    val evidence = Modifier.testTag("live-surface").semantics {
+        this[LiveThemeEvidence] = listOf(scheme.background.toArgb(), colors.first.toArgb(), colors.second.toArgb())
+    }
+    if (!active) {
+        AuviaSheet(close, secure = true) {
+            Column(evidence.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+        }
+        return
+    }
+    Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+        Box(Modifier.fillMaxSize()) {
+            Popup(alignment = Alignment.BottomCenter, onDismissRequest = back,
+                properties = PopupProperties(focusable = true, dismissOnClickOutside = true,
+                    securePolicy = SecureFlagPolicy.SecureOn)) {
+                val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+                val fill by animateColorAsState(if (expanded) scheme.surfaceContainer else scheme.background,
+                    tween(LocalStyle.current.transitionMs), label = "Live surface")
+                CompositionLocalProvider(LocalContentColor provides scheme.onSurface) {
+                    Column(evidence.widthIn(max = 560.dp).fillMaxWidth().navigationBarsPadding()
+                        .clip(shape).background(fill).padding(horizontal = 18.dp, vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally, content = content)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun glowKey(): String {
+    val style = LocalStyle.current
+    return "glow-v2-" + style.finish.name + "-" + MaterialTheme.colorScheme.primary.toArgb()
+}
+
+@Composable
+private fun glowIndex(): Int {
+    val key = glowKey()
     val prefs = LocalContext.current.getSharedPreferences("voice_colors", 0)
     var index by remember(key) { mutableIntStateOf(prefs.getInt(key, -1)) }
     DisposableEffect(key, prefs) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { store, changed ->
-            if (changed == key) index = store.getInt(key, -1)
+            if (changed == key || changed == null) index = store.getInt(key, -1)
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-    if (index !in pastels.indices) return scheme.primary to scheme.tertiary
-    val palette = if (scheme.surface.luminance() > .5f) inks else pastels
-    return Color(palette[index]) to Color(palette[(index + 2) % palette.size])
+    return index
 }
+
+internal fun livePalette(scheme: ColorScheme, index: Int): Pair<Color, Color> {
+    val palette = if (scheme.surface.luminance() > .5f) inks else pastels
+    val primary = palette.getOrNull(index)?.let { Color(it) } ?: scheme.primary
+    // Keep the moving highlight in the chosen hue instead of adding a fixed pink/blue stop.
+    return primary to primary.copy(alpha = .68f).compositeOver(scheme.background)
+}
+
+@Composable
+internal fun liveColors(): Pair<Color, Color> = livePalette(MaterialTheme.colorScheme, glowIndex())
 
 @Composable
 internal fun LiveColorsPicker() {
     val theme = LocalStyle.current.finish
+    val key = glowKey()
+    val selected = glowIndex()
     val prefs = LocalContext.current.getSharedPreferences("voice_colors", 0)
     val palette = if (MaterialTheme.colorScheme.surface.luminance() > .5f) inks else pastels
-    Text("Voice glow · " + theme.title)
+    Text("Voice glow · " + theme.title, style = MaterialTheme.typography.labelLarge)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
         palette.forEachIndexed { i, color ->
-            val name = listOf("Lilac", "Rose", "Blue", "Sage", "Teal", "Peach")[i]
-            Box(Modifier.weight(1f).height(48.dp).softTap(onClickLabel = name) {
-                prefs.edit().putInt(theme.name, i).apply()
-            }, contentAlignment = Alignment.Center) {
+            val name = accentNames[i]
+            Box(Modifier.weight(1f).height(48.dp).semantics { contentDescription = name }
+                .softChoice(selected == i, Role.RadioButton) {
+                    prefs.edit().putInt(key, i).apply()
+                }, contentAlignment = Alignment.Center) {
+                if (selected == i) Box(Modifier.size(38.dp).border(2.dp, Color(color), CircleShape))
                 Box(Modifier.size(28.dp).background(Color(color), CircleShape))
             }
         }
     }
-    TextButton(onClick = { prefs.edit().remove(theme.name).apply() }) { Text("Follow theme colors") }
+    TextButton(onClick = { prefs.edit().remove(key).apply() }) {
+        if (selected !in palette.indices) Icon(Icons.Rounded.Check, null)
+        Text("Follow theme colors")
+    }
 }
 
 @Composable
@@ -489,12 +590,30 @@ internal fun VoiceBar(visual: Boolean, colors: Pair<Color, Color>, level: Float?
                       content: @Composable RowScope.() -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val style = LocalStyle.current
-    Box(Modifier.fillMaxWidth().testTag("voice-control-bar").clip(CircleShape)
-        .background(scheme.surfaceContainerHighest)) {
-        if (visual) VoiceEdge(Modifier.matchParentSize().alpha(if (style.highContrast) .22f else .61f), colors, level)
-        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically,
-            content = content)
+    val shade = colors.first.copy(alpha = .085f).compositeOver(scheme.surfaceContainer)
+    val ms = style.transitionMs
+    val fill by animateColorAsState(shade, tween(ms), label = "Bar color")
+    val rim by animateColorAsState(colors.first, tween(ms), label = "Bar highlight")
+    Box(Modifier.fillMaxWidth().testTag("voice-control-bar").drawBehind {
+        if (visual && !style.highContrast && size.minDimension > 0f) {
+            val extra = 12.dp.toPx()
+            drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(
+                listOf(Color.Transparent, rim.copy(alpha = .16f), Color.Transparent),
+                startY = -extra, endY = size.height + extra),
+                topLeft = androidx.compose.ui.geometry.Offset(0f, -extra),
+                size = androidx.compose.ui.geometry.Size(size.width, size.height + 2f * extra))
+        }
+    }, contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().clip(CircleShape).background(fill)
+            .border(1.dp, rim.copy(alpha = if (style.highContrast) .8f else .24f), CircleShape)) {
+            if (visual) VoiceEdge(Modifier.matchParentSize().alpha(if (style.highContrast) .24f else .82f),
+                rim to colors.second, level)
+            CompositionLocalProvider(LocalContentColor provides scheme.onSurface) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically,
+                    content = content)
+            }
+        }
     }
 }
 
@@ -512,7 +631,7 @@ internal fun LiveShareTray(selected: LiveSource, preview: Boolean, enabled: Bool
                 else -> LiveSource.VOICE
             }
             val chosen = if (index == 2) preview else selected == source
-            val fill by animateColorAsState(if (chosen) scheme.primaryContainer else scheme.surfaceContainerHigh,
+            val fill by animateColorAsState(if (chosen) scheme.primaryContainer else scheme.background,
                 if (ms == 0) snap() else tween(ms, easing = motionSubtle), label = "Share selection")
             val tint = if (chosen) scheme.onPrimaryContainer else scheme.onSurface
             Column(Modifier.weight(1f).heightIn(min = 80.dp).background(fill, MaterialTheme.shapes.large)

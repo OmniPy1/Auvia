@@ -167,7 +167,8 @@ internal fun AuviaSheet(onDismissRequest: () -> Unit, allowClose: Boolean = true
         properties = ModalBottomSheetProperties(securePolicy = if (secure)
             androidx.compose.ui.window.SecureFlagPolicy.SecureOn else androidx.compose.ui.window.SecureFlagPolicy.Inherit),
         shape = RoundedCornerShape(topStart = corner, topEnd = corner),
-        containerColor = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 0.dp,
+        containerColor = if (secure) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.surfaceContainer,
+        contentColor = MaterialTheme.colorScheme.onSurface, tonalElevation = 0.dp,
         scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = .62f),
         dragHandle = {
             Box(Modifier.padding(top = 10.dp).size(36.dp, 4.dp)

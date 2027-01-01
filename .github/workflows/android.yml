@@ -195,7 +195,7 @@ jobs:
           (cd owner-handoff && sha256sum owner-unsigned.apk owner-build.txt Auvia-tests.json > HANDOFF-SHA256SUMS)
       # Single-use encrypted delivery for this draft push only. No owner signing material.
       - name: Seal checked test APK for private retrieval
-        if: github.event_name == 'push' && github.ref == 'refs/heads/draft/auvia-cohesive-live' && github.event.before == 'e4d9c8df02144302ce018d21ae5a602e0022fd19'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/draft/auvia-cohesive-live' && github.event.before == '70ccc6bc9b3809057ae33b7ebe8d38124b5ca389'
         id: transfer
         run: |
           set -euo pipefail
@@ -203,29 +203,29 @@ jobs:
           sha256sum Auvia-candidate.apk
           cat > "$RUNNER_TEMP/recipient.crt" <<'CERT'
           -----BEGIN CERTIFICATE-----
-          MIIENTCCAp2gAwIBAgIUCNHnQLbZbwkkbn+BG16F0p3L9UIwDQYJKoZIhvcNAQEL
-          BQAwKjEoMCYGA1UEAwwfU2luZ2xlIEF1dmlhIGNhbmRpZGF0ZSB0cmFuc2ZlcjAe
-          Fw0yNzAxMDEwNTE4NTFaFw0yNzAxMDMwNTE4NTFaMCoxKDAmBgNVBAMMH1Npbmds
-          ZSBBdXZpYSBjYW5kaWRhdGUgdHJhbnNmZXIwggGiMA0GCSqGSIb3DQEBAQUAA4IB
-          jwAwggGKAoIBgQCz5rszBBj7Y3M7J9r85AM+JuzaG8Ck6AzXSa4xAFs4jjpQpOkL
-          RUm2rhc3sFgtPuApeQPAKxD5oxqErMMNsyXN3bpdTWbkUDHL+W4BBAGgD4G7FWwV
-          8QJdlPYGt0t8E2X1JAdUduR7YKcLggqLcJneT/P9MONfDqgcvnzR0SOexwGk0wWL
-          CIF3z7jcBnfzNsih08pGI79sqZCFRLSct2nXasCxWRln2D7gOlofG0/FGJ4wuOrN
-          8b0vIJMo4381TuK6MSTwJkrEWZVMzXd6FvKelLdOLi6dBnJdeTL9Mli5papB/oC0
-          1+umtMXCxVONfLGlZ0drW+5ipe48mG7zML42FR0RiFeWFvVLtWpP1N3t5265B7eC
-          NaHVYoc+zpP8EqRrBLkvsVuDBB3ltKV4/yNd8a8QLGFw+Mkz74nME8+H3cHsc/Vf
-          rk1gPQJuxRW+CqkDvILZf4p7fpX43EKRMoG1H1ZDKHCzL7fZRbwhB94tsW178KvH
-          5smJ+DbyTXBBDnsCAwEAAaNTMFEwHQYDVR0OBBYEFKpQM+kvNHnpcKqqxkm2ArQn
-          xYEvMB8GA1UdIwQYMBaAFKpQM+kvNHnpcKqqxkm2ArQnxYEvMA8GA1UdEwEB/wQF
-          MAMBAf8wDQYJKoZIhvcNAQELBQADggGBAExHqyZhwzIVk/Bn+um/DWjguSDUNZkW
-          k3YCKKJYPcsuKlwcbeE8LiYSnHcjr+l4d662l8PO1T9u4PsDjqumUtrqKWZilCeq
-          bJYubOwlPQIdyqvEjLDY9Ldlql3zcdu+0LHpntKjiSy4jU+QA8ct3mpPDN//UQIn
-          o/dk2VnoNdkyk8K3rDZwAOjzkRstA5/MJK4EeCWrl3bFR5t8KEWuvXYHxL3OB9pQ
-          qT7XA/wkKqAUL56Tjpz+X69oPDX99Gbg0HCGdp1Pie4+6AaIAFrpJAnK2wK47oXZ
-          PnpvICPj31xV7Gu3xAHcxwZ+DIcC84aUWAHsmwftWpJF9+EAuAE5m7uaQ7c9QKhW
-          ZDZhqVvcN7GorhHRvNCb8Sgg1dzweAZDmZaxCCwFdnR1RKmK7+Ph+kj7P83mZNlr
-          cB5o4hne6G5usELWQF/ugXkjEPqg3m5RVGJ1Jf4nzZ16ZovP/wvfGfsL+jx4UT4Q
-          OEybqyZhBjDYVvseovC2vanl39wKePcPjg==
+          MIIEOTCCAqGgAwIBAgIUVQOYXBBjnHfiX2yudOge8z3zunQwDQYJKoZIhvcNAQEL
+          BQAwLDEqMCgGA1UEAwwhQXV2aWEgdGhlbWUgdmVyaWZpY2F0aW9uIHRyYW5zZmVy
+          MB4XDTI3MDEwMTA1NDkyMVoXDTI3MDEwMzA1NDkyMVowLDEqMCgGA1UEAwwhQXV2
+          aWEgdGhlbWUgdmVyaWZpY2F0aW9uIHRyYW5zZmVyMIIBojANBgkqhkiG9w0BAQEF
+          AAOCAY8AMIIBigKCAYEAwGE3L5nLhniYP/TLcCzjwZPm1dGbfw0ZbgCDmSlQ7T4m
+          CkwqV8I+fSCF25K4zIsJv4ydNWPW+ctUXFZchRWm8HM4otAeGEaR0cn6IAyiYa2v
+          nvbRG/2btscVuJUsrHinvEeDzM/u0nGxzzB813F5G6H009N5Zw8bw8/L9eKLYcBY
+          2dcGrWRatBQTeUM+WcYwmohh4X8lgLPi66fzZTdqglMLFIHa5kMnvsM61zwAS5wm
+          EgX2x/njD4xsHj+I6DhaW+RyEudzI/HDbtV5EgWUWbBvltOi0g5lW2JAKi0u/Kx6
+          TRIBg9f3QdjHCaGr+W1U73T86dx7Pzaq7LiHi/c6v+hBo5PngenASYP7D0PGa5mq
+          Y5dn+yqX4eHxig1zpn5EU8uRYiA89+x00TZKNaxTmBjsnBluYbBEOvVCofjLAkGp
+          JwrgMTzuo80l4jr9saPmc/KQGH/hk80jAuAqXZz3gLMjDRqSQqZlHG9l9VzzPzRJ
+          Y3b1rBs5cjyQVHBprkptAgMBAAGjUzBRMB0GA1UdDgQWBBQKJrsmNLE7r1o7pZcO
+          NnYVs+Y51TAfBgNVHSMEGDAWgBQKJrsmNLE7r1o7pZcONnYVs+Y51TAPBgNVHRMB
+          Af8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBgQAm2FOWpX+CVF6e0Q9TSJ30p1uk
+          QbRQEYCnHkGJIF/oPAtDoHT0UUeHQHYXKBFAzmIOe34HUhlcj91+lVtDK7Kx6cIn
+          xdWnz0T64UcAlfEK0JLijW9TFo2Abb+qEtFnKFhN6fBC8DZ5MLPi23/5GPVqB7pp
+          cR5yYEkiTgoqQ4yrSMnAfQTy4fJzCU/etkFEy0x9q065i4ebfdbHTjyzy5ffg9hr
+          V1Y3Fen7+ybXvv1nBaUSUc8l5aF290kVQ9//fGA6B3wzDGAdARXuCZMWFAC4KTBo
+          f8odeAFMBF/X52syxzpF8bo98RUBxyfyUYyG0vNQ4mFQWLVD80ThDsNZOJK5Rrts
+          hx06ZcVKgVr2rLm2w8osH39Ey2U+7ACRT84VzvbvE7F7P4XDi/luLHb3t4SOzufh
+          H6VP0TmR1wkQq/JUheC0DYkzThaCgApMpL6xSBYLAwuEe+asFkOjmPljd0XKt2D/
+          cW15SxGHm+vFzZXSSlZxbWzgYREYg/+zx9egVSM=
           -----END CERTIFICATE-----
           CERT
           openssl cms -encrypt -binary -aes-256-gcm -outform DER -in Auvia-candidate.apk -out candidate.cms -recip "$RUNNER_TEMP/recipient.crt" -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256

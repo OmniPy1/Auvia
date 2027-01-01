@@ -23,7 +23,7 @@ android {
         versionCode = 57
         versionName = "0.26.0"
         manifestPlaceholders["auviaLabel"] = when {
-            candidateBuild -> "Auvia Test 43"
+            candidateBuild -> "Auvia Test 44"
             personalBuild -> "Auvia Personal"
             else -> "@string/app_name"
         }
@@ -49,7 +49,7 @@ android {
         getByName("release") {
             isDebuggable = false
             if (candidateBuild) {
-                applicationIdSuffix = ".candidate260"
+                applicationIdSuffix = ".candidate261"
                 signingConfig = signingConfigs.getByName("privateCandidate")
             } else {
                 if (personalBuild) applicationIdSuffix = ".personal"

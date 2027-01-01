@@ -1,6 +1,7 @@
 package dev.auvia
 
 import androidx.compose.ui.test.*
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.ViewModelProvider
 import org.junit.Assert.*
@@ -15,6 +16,69 @@ class InteractionTest {
         ui.activityRule.scenario.onActivity { vm = ViewModelProvider(it)[AuviaModel::class.java] }
         ui.waitUntil(15000) { vm.loaded }
         return vm
+    }
+
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 34)
+    @Test fun liveInheritsWorkspaceAndKeepsOverridesSeparate() {
+        val vm = model()
+        val initial = ui.runOnIdle { vm.state }
+        fun show(finish: Finish, accent: Int) {
+            ui.runOnIdle {
+                vm.update(ThemeDraft(Appearance(finish = finish), accent).applyTo(initial))
+                vm.livePanel = true
+            }
+        }
+        fun verify(finish: Finish, accent: Int, overrideIndex: Int = -1) {
+            val scheme = staticColors(finish, finish == Finish.BLACK, accent)
+            val colors = livePalette(scheme, overrideIndex)
+            val expected = listOf(scheme.background.toArgb(), colors.first.toArgb(), colors.second.toArgb())
+            ui.onNodeWithTag("live-surface").assert(SemanticsMatcher.expectValue(LiveThemeEvidence, expected))
+        }
+        try {
+            show(Finish.BLACK, 4)
+            verify(Finish.BLACK, 4)
+            ui.onNodeWithContentDescription("Call options").performClick()
+            ui.onNodeWithContentDescription("Powder blue").performScrollTo().performClick()
+            ui.onNodeWithContentDescription("Powder blue").assertIsSelected()
+            verify(Finish.BLACK, 4, 2)
+            show(Finish.LIGHT, 3)
+            verify(Finish.LIGHT, 3)
+            show(Finish.MIDNIGHT, 1)
+            verify(Finish.MIDNIGHT, 1)
+            show(Finish.BLACK, 4)
+            verify(Finish.BLACK, 4, 2)
+            ui.onNodeWithText("Follow theme colors").performScrollTo().performClick()
+            verify(Finish.BLACK, 4)
+        } finally {
+            ui.runOnIdle { vm.livePanel = false; vm.update(initial) }
+        }
+    }
+
+    @Test fun compactLiveWindowKeepsControlsOnScreen() {
+        val vm = model()
+        val expanded = androidx.compose.runtime.mutableStateOf(false)
+        var ended = false
+        ui.activityRule.scenario.onActivity { activity ->
+            activity.setContentView(androidx.compose.ui.platform.ComposeView(activity).apply {
+                setContent {
+                    AuviaTheme(vm.state) {
+                        LiveSurface(true, expanded.value, {}, { expanded.value = false }) {
+                            if (expanded.value) LiveShareTray(LiveSource.VOICE, false, true, {}, {})
+                            VoiceBar(true, liveColors(), .55f) {
+                                androidx.compose.material3.TextButton(onClick = { expanded.value = true }) {
+                                    androidx.compose.material3.Text("Show sources")
+                                }
+                                VoiceEnd { ended = true }
+                            }
+                        }
+                    }
+                }
+            })
+        }
+        ui.onNodeWithText("Show sources").assertIsDisplayed().performClick()
+        ui.onNodeWithText("Screen share").assertIsDisplayed()
+        ui.onNodeWithContentDescription("End call").assertIsDisplayed().performClick()
+        ui.runOnIdle { assertTrue(ended) }
     }
 
     @androidx.test.filters.SdkSuppress(minSdkVersion = 34)

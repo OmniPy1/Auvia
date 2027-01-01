@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -28,7 +31,9 @@ internal fun LiveLens(front: Boolean, compact: Boolean = false, failure: () -> U
         implementationMode = PreviewView.ImplementationMode.COMPATIBLE
         scaleType = PreviewView.ScaleType.FIT_CENTER
     } }
-    AndroidView(factory = { preview }, modifier = Modifier.fillMaxWidth().height(if (compact) 104.dp else 166.dp))
+    val backdrop = MaterialTheme.colorScheme.background.toArgb()
+    AndroidView(factory = { preview }, update = { it.setBackgroundColor(backdrop) },
+        modifier = Modifier.fillMaxWidth().height(if (compact) 104.dp else 166.dp).clip(MaterialTheme.shapes.large))
     DisposableEffect(owner, preview, front) {
         val stopped = AtomicBoolean(false)
         val executor = Executors.newSingleThreadExecutor()

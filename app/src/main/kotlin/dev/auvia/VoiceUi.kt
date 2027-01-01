@@ -240,8 +240,8 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit, configureModels: () ->
     LaunchedEffect(interruptionAuthorized) { voice.setHandsFreeInterrupt(interruptionAuthorized) }
 
     if (!vm.busy) FilledIconButton(enabled = available(), colors = IconButtonDefaults.filledIconButtonColors(
-        containerColor = MaterialTheme.colorScheme.onSurface,
-        contentColor = MaterialTheme.colorScheme.surface), onClick = {
+        containerColor = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary), onClick = {
         focus.clearFocus()
         voice.stop()
         when {

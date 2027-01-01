@@ -196,8 +196,6 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun WorkspaceScreen(vm: AuviaModel, requested: Place?, action: String, chatId: String, bubbleDraft: String, clearRequest: () -> Unit) {
     val state = vm.state
-    if (Build.VERSION.SDK_INT >= 34 && vm.livePanel) LivePanel(vm)
-    vm.liveCommand?.let { action -> PhoneActions(vm, action) { vm.liveCommand = null } }
     var page by rememberSaveable { mutableStateOf(state.dock.start) }
     var initialized by rememberSaveable { mutableStateOf(false) }
     var library by rememberSaveable { mutableStateOf(false) }
@@ -286,7 +284,7 @@ private fun WorkspaceScreen(vm: AuviaModel, requested: Place?, action: String, c
         val accent = MaterialTheme.colorScheme.primary
         Surface(Modifier.fillMaxSize()) {
             BoxWithConstraints(Modifier.safeDrawingPadding().imePadding()) {
-                val showDock = vm.loaded && !(state.dock.fullChat && page == Place.CHAT)
+                val showDock = vm.loaded && !LiveCall.expanded && !(state.dock.fullChat && page == Place.CHAT)
                 val layout = adaptiveLayout(maxWidth.value, maxHeight.value,
                     LocalDensity.current.fontScale * state.appearance.typePercent / 100f, page == Place.CHAT)
                 val wide = layout.rail
@@ -383,6 +381,9 @@ private fun WorkspaceScreen(vm: AuviaModel, requested: Place?, action: String, c
                     }
                 }
             }
+            // The secure Live window and action sheets must inherit the workspace palette.
+            if (Build.VERSION.SDK_INT >= 34 && vm.livePanel) LivePanel(vm)
+            vm.liveCommand?.let { command -> PhoneActions(vm, command) { vm.liveCommand = null } }
             if (library) ConversationLibrary(vm, searchOnOpen = searchDrawer, close = { library = false }, go = { library = false; open(it) }) {
                 library = false
                 returnToDraft()
@@ -538,7 +539,9 @@ private fun Chat(vm: AuviaModel, list: LazyListState, search: Boolean, setSearch
                     }
                 }
             }
-            Column(Modifier.fillMaxWidth().heightIn(max = (available * .6f).coerceAtLeast(96.dp))
+            if (LiveCall.expanded) {
+                Spacer(Modifier.height(96.dp))
+            } else Column(Modifier.fillMaxWidth().heightIn(max = (available * .6f).coerceAtLeast(96.dp))
                 .verticalScroll(rememberScrollState())) {
                 if (!vm.busy && !vm.temporary) InterruptedReplies(vm)
                 Composer(vm, go) { top() }

@@ -10,6 +10,18 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 
 class LiveCallTest {
+    @Test fun liveAccentTracksEveryStaticThemeAndPalette() {
+        for (finish in Finish.entries) for (i in pastels.indices) {
+            val scheme = staticColors(finish, finish == Finish.BLACK, i)
+            assertEquals(scheme.primary, livePalette(scheme, -1).first)
+            assertEquals(scheme.primary, livePalette(scheme, 99).first)
+            val light = finish == Finish.LIGHT || finish == Finish.WARM
+            val palette = if (light) inks else pastels
+            val chosen = (i + 1) % palette.size
+            assertEquals(androidx.compose.ui.graphics.Color(palette[chosen]), livePalette(scheme, chosen).first)
+        }
+    }
+
     @Test fun switchingSourcesCannotExceedOneImagePerSecond() {
         val clock = VideoClock()
         assertTrue(clock.accept(100L))

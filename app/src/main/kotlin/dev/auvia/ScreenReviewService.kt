@@ -37,6 +37,9 @@ internal enum class LiveSource { VOICE, CAMERA, SCREEN }
 
 internal object LiveCall {
     var requestedRegion = PhotoRegion()
+    var minimized by mutableStateOf(false)
+    val expanded get() = ticket != null && !minimized
+    var updateColors by mutableStateOf<((Int, Int, Boolean) -> Unit)?>(null)
     var source by mutableStateOf(LiveSource.VOICE)
     var switchSource by mutableStateOf<((LiveSource, Intent?, Boolean) -> Unit)?>(null)
     var photo: ((ByteArray) -> Boolean)? = null
@@ -85,7 +88,7 @@ class ScreenReviewService : Service() {
         override fun onReceive(context: Context, intent: Intent) = finish("Screen locked. Session ended.")
     }
     private var primary = Color.WHITE
-    private var accent = Color.WHITE
+    @Volatile private var accent = Color.WHITE
     private var still = false
     private var callback: MediaProjection.Callback? = null
     private fun observer(owner: MediaProjection) = object : MediaProjection.Callback() {
@@ -126,6 +129,12 @@ class ScreenReviewService : Service() {
             primary = intent.getIntExtra("primary", Color.WHITE)
             accent = intent.getIntExtra("accent", Color.WHITE)
             still = intent.getBooleanExtra("still", false)
+            LiveCall.updateColors = { color, tint, reduced ->
+                primary = color
+                accent = tint
+                still = reduced
+                pointer.recolor(color, tint, reduced)
+            }
             if (!voiceOnly) openSource(intent.getParcelableExtra("grant", Intent::class.java), intent.getBooleanExtra("pointer", false))
             LiveCall.status = "Connecting to Gemini Live…"
             main.postDelayed({ if (!ready) finish("Gemini Live did not connect.") }, 20000)
@@ -382,6 +391,7 @@ class ScreenReviewService : Service() {
         if (started && LiveCall.ticket == ticket) {
             LiveCall.cameraSink = null
             LiveCall.requestedRegion = PhotoRegion()
+            LiveCall.updateColors = null
             LiveCall.switchSource = null
             LiveCall.photo = null
             LiveCall.control = null

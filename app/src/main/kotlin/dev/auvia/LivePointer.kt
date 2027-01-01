@@ -13,11 +13,21 @@ internal class LivePointer(private val context: Context) {
     @Volatile var point: Pair<Float, Float>? = null
         private set
 
-    fun show(primary: Int, accent: Int, still: Boolean) {
+    private var primary = Color.TRANSPARENT
+    private var accent = Color.TRANSPARENT
+    private var still = true
+    fun recolor(color: Int, tint: Int, reduced: Boolean) {
+        primary = color
+        accent = tint
+        still = reduced
+        marker?.invalidate()
+    }
+    fun show(color: Int, tint: Int, reduced: Boolean) {
+        recolor(color, tint, reduced)
         check(Settings.canDrawOverlays(context))
         val tide = LiveTide()
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = accent
+            this.color = accent
             style = Paint.Style.STROKE
             strokeWidth = size * .075f
         }
@@ -37,6 +47,7 @@ internal class LivePointer(private val context: Context) {
             override fun onDraw(canvas: Canvas) {
                 tide.draw(canvas, width, height, primary, accent, still, orb = true)
                 if (!still && android.animation.ValueAnimator.areAnimatorsEnabled()) postInvalidateOnAnimation()
+                paint.color = accent
                 canvas.drawCircle(width * .5f, height * .5f, width * .38f, paint)
                 updatePoint()
             }
@@ -106,21 +117,46 @@ internal class LiveTide {
         }
         val now = android.os.SystemClock.uptimeMillis()
         val animate = !still && android.animation.ValueAnimator.areAnimatorsEnabled()
-        val target = if (animate) level ?: LiveMeter.read(now) else 0f
+        val target = if (animate) (level ?: LiveMeter.read(now)).takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f else 0f
+        if (!animate) strength = 0f
         val dt = (now - last).coerceIn(1L, 80L)
         last = now
         val tau = if (target > strength) 54f else 210f
         strength += (target - strength) * (1f - kotlin.math.exp(-dt.toFloat() / tau))
         val t = if (animate) now / 900.0 else 0.0
         val breath = (.5 + .5 * kotlin.math.sin(if (clock == null) t * 1.34 else clock * 2.0 * Math.PI)).toFloat()
+        if (!orb) {
+            // Wide, diffused light rises from the lower edge. A finer highlight follows speech.
+            for (i in 0..5) {
+                val phase = t * (.76 + i * .09) + i * 1.34
+                val drift = kotlin.math.sin(phase).toFloat()
+                val swell = (.5 + .5 * kotlin.math.cos(phase * 1.25)).toFloat()
+                val lift = .08f * breath + strength * (.18f + .28f * swell)
+                ink.shader = if (i % 3 == 1) tint else main
+                ink.alpha = (74 + 40 * breath + 48 * strength).toInt()
+                canvas.save()
+                canvas.translate(w * (.05f + .18f * i + .105f * drift), h * (1.08f - lift))
+                canvas.scale(w * (.30f + swell * .14f), h * (.70f + .24f * swell + lift))
+                canvas.drawCircle(0f, 0f, 1f, ink)
+                canvas.restore()
+            }
+            ink.shader = main
+            ink.alpha = (180 + 60 * breath).toInt()
+            canvas.save()
+            canvas.translate(w * (.5f + .12f * kotlin.math.sin(t).toFloat()), h * 1.01f)
+            canvas.scale(w * .8f, h * (.16f + .08f * breath + .14f * strength))
+            canvas.drawCircle(0f, 0f, 1f, ink)
+            canvas.restore()
+            return
+        }
         for (i in 0..4) {
             val phase = t * (1 + i * .12) + i * 1.5
             val dx = kotlin.math.cos(phase).toFloat()
             val dy = kotlin.math.sin(phase * 1.7).toFloat()
-            val x = if (orb) .5f + dx * .13f else .1f + .20f*i + dx*.11f
-            val y = if (orb) .5f + dy * .11f else 1f - (.04f + .16f * strength) * (1f + dy)
-            val rx = if (orb) .32f + .08f * breath else .44f
-            val ry = if (orb) rx else .32f + .18f * breath + .24f * strength + dy*.09f
+            val x = .5f + dx * .13f
+            val y = .5f + dy * .11f
+            val rx = .30f + .07f * breath + .09f * strength
+            val ry = rx
             canvas.save()
             canvas.translate(w*x, h*y)
             canvas.scale(w*rx, h*ry)
