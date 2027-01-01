@@ -258,7 +258,7 @@ internal fun scanActions(vm: AuviaModel): ScanActions {
                                         session.photo = session.originalPhoto
                                     }) { Text("Reset image") }
                                 }
-                                Text("Check extracted text and remove sensitive details before adding it to the draft.",
+                                Text("Review before adding to chat.",
                                     style = MaterialTheme.typography.bodySmall)
                                 OutlinedTextField(text, { if (it.length <= 32000) session.review = it },
                                     Modifier.fillMaxWidth(), shape = fieldShape(), label = { Text("Recognized text") },
@@ -294,7 +294,7 @@ internal fun scanActions(vm: AuviaModel): ScanActions {
                                         }
                                     }
                                 }) { Text("Describe on device · Gemini Nano") }
-                                Text("Review the description before adding it to any model’s draft.")
+
                                 Button(enabled = ready, onClick = {
                                     approval = ScanApproval(photo, vm.state.provider, vm.serverHost, vm.model, target)
                                 }) { Text("Describe with selected AI") }

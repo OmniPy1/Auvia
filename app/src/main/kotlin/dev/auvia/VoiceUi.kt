@@ -318,7 +318,7 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit, configureModels: () ->
                         if (android.os.Build.VERSION.SDK_INT >= 34) TextButton(onClick = {
                             endSession()
                             vm.livePanel = true
-                        }) { Text("Auvia Live · Screen or camera") }
+                        }) { Text("Auvia Live") }
                         if (!vm.localOnly) Text(vm.state.provider.label + " · " + vm.serverHost +
                             " · Online requests may cost money.", style = MaterialTheme.typography.bodySmall)
                     }
@@ -346,14 +346,14 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit, configureModels: () ->
                     when {
                         canRecover -> Text("These words may be incomplete. You can keep them in your draft for review. Nothing was sent.")
                         interrupted -> Unit
-                        muted -> Text("Tap the microphone to start a new phrase.")
+                        muted -> Text("Tap the mic to resume.")
                         voice.capturing && direct && vm.localOnly -> Text(if (vm.state.voice.voiceAutoSend)
                             "Local replies stay here. Live searches go online when you finish speaking."
                             else "Auvia will answer aloud. Live lookups need approval.")
                         voice.capturing -> Text(when {
-                            vm.draft.isNotBlank() -> "Your draft stays separate. You can choose what to keep."
+                            vm.draft.isNotBlank() -> "Your draft stays separate."
                             vm.temporary || vm.attachment != null ->
-                                "Speech will go into your draft for review."
+                                "Dictating to draft"
                             vm.localOnly -> if (vm.state.voice.voiceAutoSend)
                                 "Auvia will try your on-device model. Live searches go online."
                                 else "Auvia will try your on-device model. Live lookups need approval."
@@ -370,7 +370,7 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit, configureModels: () ->
                         }
                         VoiceOption("Hands-free", if (vm.localOnly)
                             "Listen again after replies. On a headset, sustained sound can interrupt playback."
-                            else "Listen again and auto-send to this model. Charges may apply. On a headset, sustained sound can interrupt playback.", handsFree) {
+                            else "Auto-send follow-ups. Charges may apply. Headset sound can interrupt.", handsFree) {
                             handsFree = it
                             if (!it) voice.setHandsFreeInterrupt(false)
                         }

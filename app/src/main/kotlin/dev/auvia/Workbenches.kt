@@ -229,18 +229,7 @@ internal fun Workbenches(vm: AuviaModel, chat: () -> Unit) {
     }
     val ink = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            Bench.entries.forEach { item ->
-                val active = bench == item
-                Box(Modifier.heightIn(min = 48.dp).softChoice(active, role = Role.Tab, onClick = { bench = item }),
-                    contentAlignment = Alignment.Center) {
-                    Text(item.title, color = if (active) ink.primary else ink.onSurface,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
-                }
-            }
-        }
+        SectionTabs(Bench.entries.map { it.title }, bench.ordinal) { bench = Bench.entries[it] }
         LaunchedEffect(bench) { scroll.scrollToItem(0) }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = scroll,
             verticalArrangement = Arrangement.spacedBy(vm.state.dock.gap.dp),

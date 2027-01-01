@@ -105,7 +105,7 @@ internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modi
                                 open = false
                                 vm.stopVoice()
                                 vm.livePanel = true
-                            }) { Text("Auvia Live · Screen or camera") }
+                            }) { Text("Auvia Live") }
                         }
                         if (vm.draft.isNotBlank()) ContextReview(vm)
                     } else {
@@ -492,4 +492,3 @@ internal fun ToolLine(place: Place, click: () -> Unit) {
         Icon(Icons.Rounded.ChevronRight, null)
     }
 }
-

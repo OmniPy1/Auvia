@@ -1,5 +1,6 @@
 package dev.auvia
 
+import androidx.compose.ui.graphics.toArgb
 import android.Manifest
 import android.app.Activity
 import android.app.NotificationManager
@@ -31,6 +32,9 @@ internal fun LivePanel(vm: AuviaModel) {
     var pointer by remember { mutableStateOf(false) }
     var captions by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
+    val primary = MaterialTheme.colorScheme.primary.toArgb()
+    val accent = MaterialTheme.colorScheme.tertiary.toArgb()
+    var voiceOnly by remember { mutableStateOf(true) }
     var camera by remember { mutableStateOf(false) }
     var front by remember { mutableStateOf(false) }
     val permissions = if (camera) arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.CAMERA)
@@ -59,7 +63,8 @@ internal fun LivePanel(vm: AuviaModel) {
         runCatching {
             context.startForegroundService(Intent(context, ScreenReviewService::class.java)
                 .setAction("start").putExtra("ticket", id).putExtra("grant", grant)
-                .putExtra("camera", camera).putExtra("pointer", !camera && pointer))
+                .putExtra("voiceOnly", voiceOnly).putExtra("primary", primary).putExtra("accent", accent)
+                .putExtra("camera", camera).putExtra("pointer", !voiceOnly && !camera && pointer))
         }.onFailure { LiveCall.end(); LiveCall.status = "Android could not start sharing." }
     }
     val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { response ->
@@ -85,36 +90,56 @@ internal fun LivePanel(vm: AuviaModel) {
         }
     }
     DisposableEffect(Unit) { onDispose { LiveCall.end() } }
-    Dialog(onDismissRequest = { close() }, properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn)) {
-        Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    Dialog(onDismissRequest = { close() }, properties = DialogProperties(usePlatformDefaultWidth = !active, securePolicy = SecureFlagPolicy.SecureOn)) {
+        Surface(modifier = if (active) Modifier.fillMaxSize() else Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Auvia Live", style = MaterialTheme.typography.headlineSmall)
-                Text("Google · " + LiveWire.model, color = MaterialTheme.colorScheme.primary)
+                if (!active) Text("Google · " + LiveWire.model, color = MaterialTheme.colorScheme.primary)
+                if (active) {
+                    androidx.compose.ui.viewinterop.AndroidView(
+                        factory = { ctx ->
+                            object : android.view.View(ctx) {
+                                private val tide = LiveTide()
+                                override fun onDraw(canvas: android.graphics.Canvas) {
+                                    tide.draw(canvas, width, height, primary, accent)
+                                    postInvalidateOnAnimation()
+                                }
+                            }
+                        }, modifier = Modifier.fillMaxWidth().height(if (camera) 96.dp else 220.dp)
+                    )
+                    Text(when {
+                        voiceOnly -> "Voice only"
+                        LiveCall.paused -> "Video paused"
+                        camera -> "Camera on"
+                        else -> "Sharing your screen"
+                    } + if (LiveCall.muted) " · Mic muted" else " · Mic on")
+                }
                 if (LiveCall.status.isNotBlank()) Text(LiveCall.status)
                 if (!active) {
-                    Row {
-                        FilterChip(!camera, { camera = false }, label = { Text("Screen") }, enabled = !waiting)
-                        Spacer(Modifier.width(8.dp))
-                        FilterChip(camera, { camera = true }, label = { Text("Camera") }, enabled = !waiting)
+                    SectionTabs(listOf("Voice", "Screen", "Camera"),
+                        if (voiceOnly) 0 else if (camera) 2 else 1, enabled = !waiting) {
+                        voiceOnly = it == 0
+                        camera = it == 2
                     }
-                    Text("Separate Gemini Live call · 3 minutes maximum. Google receives microphone audio and about one " +
+                    if (voiceOnly) Text("Up to 3 minutes. Google receives microphone audio only. API charges and Google’s data policies apply. No chat history is added.")
+                    else Text("Separate Gemini Live call · 3 minutes maximum. Google receives microphone audio and about one " +
                         (if (camera) "camera" else "screen") + " image per second. API charges and Google’s data policies apply. No chat history is added.")
-                    if (camera) {
+                    if (voiceOnly) Text("Use the notification to mute or end the call.") else if (camera) {
                         Text("Leaving Auvia ends a camera call.")
                     } else {
                         Text("Choose one app in Android’s picker when possible. For the whole screen, hide notifications and avoid passwords or private messages. The top 12% and bottom 6% are masked. Other sensitive details may still be visible.")
                     }
-                    Text("Use the notification to mute, pause sharing or end. Pause stops new images. End stops the call. Return here to review spoken alarms, calendar events or message drafts. Auvia cannot tap other apps.")
+                    if (!voiceOnly) Text("Mute, pause video or end from the notification. Review phone actions here. Auvia cannot tap other apps.")
                     if (!available) Text("Choose Google Gemini in Online models, save a key with Live access, allow unverified charges and remove any attachment. Local and other models stay separate.")
                     else {
-                        if (!camera) Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            Text("Drag a pointer over apps", Modifier.weight(1f))
+                        if (!camera && !voiceOnly) Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Text("Floating voice bubble · tap to return, drag to point", Modifier.weight(1f))
                             Switch(pointer, { pointer = it }, enabled = !waiting)
                         }
-                        if (!camera && pointer) Text("Use whole-screen sharing for the ring to align. Drag it beside the control you mean. It cannot tap other apps.")
+                        if (!voiceOnly && !camera && pointer) Text("Use whole-screen sharing for the ring to align. Drag it beside the control you mean. It cannot tap other apps.")
                         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
-                        if (!foreground) Text("Return to Auvia to continue.") else if (!camera && pointer && !Settings.canDrawOverlays(context)) {
+                        if (!foreground) Text("Return to Auvia to continue.") else if (!voiceOnly && !camera && pointer && !Settings.canDrawOverlays(context)) {
                             TextButton(onClick = {
                                 runCatching { context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                                     Uri.parse("package:" + context.packageName))) }
@@ -124,7 +149,7 @@ internal fun LivePanel(vm: AuviaModel) {
                             Button(onClick = { ask.launch(permissions) }) { Text(if (camera) "Allow camera, mic and controls" else "Allow microphone and controls") }
                         } else Button(enabled = vm.foreground && !waiting, onClick = {
                             if (eligible() && granted()) runCatching {
-                                if (camera) {
+                                if (camera || voiceOnly) {
                                     start(null)
                                     return@runCatching
                                 }
@@ -132,11 +157,11 @@ internal fun LivePanel(vm: AuviaModel) {
                                 val manager = requireNotNull(context.getSystemService(MediaProjectionManager::class.java))
                                 consent.launch(manager.createScreenCaptureIntent())
                             }.onFailure { waiting = false; error = "Screen capture unavailable." }
-                        }) { Text(if (camera) "Start live camera call" else "Choose screen and start call") }
+                        }) { Text(if (voiceOnly) "Start voice call" else if (camera) "Start live camera call" else "Choose screen and start call") }
                     }
                     TextButton(onClick = { close() }) { Text("Close") }
                 } else {
-                    Button(onClick = { close() }, modifier = Modifier.fillMaxWidth()) { Text("End call and sharing") }
+                    Button(onClick = { close() }, modifier = Modifier.fillMaxWidth()) { Text(if (voiceOnly) "End call" else "End call and sharing") }
                     if (camera && !LiveCall.paused && vm.foreground) {
                         key(front) { LiveLens(front) { LiveCall.end(); error = "Camera unavailable. Call ended." } }
                         TextButton(onClick = { front = !front }) { Text("Switch lens") }
@@ -145,7 +170,7 @@ internal fun LivePanel(vm: AuviaModel) {
                         TextButton(onClick = { LiveCall.control?.invoke("mute") }) {
                             Text(if (LiveCall.muted) "Unmute" else "Mute")
                         }
-                        TextButton(onClick = { LiveCall.control?.invoke("pause") }) {
+                        if (!voiceOnly) TextButton(onClick = { LiveCall.control?.invoke("pause") }) {
                             Text(if (LiveCall.paused) "Resume video" else "Pause video")
                         }
                     }

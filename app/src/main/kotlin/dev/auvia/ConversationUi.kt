@@ -357,18 +357,7 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
     if (menu) AuviaSheet({ menu = false }) {
         var tab by rememberSaveable { mutableIntStateOf(0) }
         SheetHeader({ menu = false }, "Close attachments") { Text("Add to chat") }
-        Row(Modifier.fillMaxWidth().selectableGroup()) {
-            listOf("Files", "Tools").forEachIndexed { index, label ->
-                val active = tab == index
-                Box(Modifier.weight(1f).heightIn(min = 48.dp)
-                    .softChoice(active, androidx.compose.ui.semantics.Role.Tab) { tab = index },
-                    contentAlignment = Alignment.Center) {
-                    Text(label, style = MaterialTheme.typography.titleSmall,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                        color = if (active) colors.primary else colors.onSurfaceVariant)
-                }
-            }
-        }
+        SectionTabs(listOf("Files", "Tools"), tab) { tab = it }
         key(tab) {
             Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState())
                 .testTag("attachment-actions").enterPage(tab)) {
@@ -395,18 +384,22 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
                         }
                     }
                     HorizontalDivider(Modifier.padding(vertical = 4.dp), color = colors.outlineVariant.copy(alpha = .4f))
+                    if (android.os.Build.VERSION.SDK_INT >= 34 && !vm.temporary && vm.attachment == null &&
+                        !vm.voice.sessionVisible && !vm.voice.running) {
+                        SheetAction("Auvia Live", Icons.Rounded.PlayArrow, canEdit) {
+                            menu = false
+                            vm.livePanel = true
+                        }
+                    }
                     SheetAction("Screenshot", Icons.Rounded.PhotoLibrary) { menu = false; scans.screenshots() }
                     SheetAction("Any file", Icons.Rounded.AttachFile) { menu = false; anyFile() }
                     SheetAction("Audio or video", Icons.Rounded.PlayArrow) { menu = false; mediaFile() }
                     SheetAction("Scan PDF page", Icons.Rounded.PictureAsPdf) { menu = false; choosePdf() }
                     if (vm.canAttach) SheetAction("Upload whole file", Icons.Rounded.CloudUpload) { menu = false; upload() }
                     HorizontalDivider(Modifier.padding(vertical = 8.dp), color = colors.outlineVariant.copy(alpha = .4f))
-                    Text("Review excerpts on device. Photo descriptions and whole-file uploads need separate approval.",
-                        Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                    Text("Latin OCR runs locally; ML Kit may send Google diagnostics.",
-                        Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    Text("Review locally. Uploads need approval. ML Kit may send OCR diagnostics to Google.",
+                        Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant)
                 } else {
                     if (!vm.temporary && vm.attachment == null && (vm.chat.turns.isNotEmpty() || vm.draft.isNotBlank())) {
                         SheetAction("Save chat snapshot", Icons.Rounded.Bookmark, canEdit && !vm.voice.running) {

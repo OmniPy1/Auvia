@@ -58,6 +58,7 @@ class ScreenReviewService : Service() {
     @Volatile private var pause = false
     @Volatile private var generation = 0
     private var started = false
+    private var voiceOnly = false
     private var cameraMode = false
     private var receiverAdded = false
     private val lock = object : BroadcastReceiver() {
@@ -91,6 +92,7 @@ class ScreenReviewService : Service() {
             LiveCall.muted = false
             LiveCall.paused = false
             cameraMode = intent.getBooleanExtra("camera", false)
+            voiceOnly = intent.getBooleanExtra("voiceOnly", false)
             LiveCall.control = ::action
             notifyCall()
             check(allowed())
@@ -98,13 +100,13 @@ class ScreenReviewService : Service() {
             receiverAdded = true
             if (cameraMode) {
                 LiveCall.cameraSink = { jpeg -> if (ready && !pause) send(true, jpeg) }
-            } else {
+            } else if (!voiceOnly) {
                 val grant = requireNotNull(intent.getParcelableExtra("grant", Intent::class.java))
                 val manager = requireNotNull(getSystemService(MediaProjectionManager::class.java))
                 projection = requireNotNull(manager.getMediaProjection(Activity.RESULT_OK, grant))
                 projection?.registerCallback(callback, main)
                 frames.start()
-                if (intent.getBooleanExtra("pointer", false)) pointer.show()
+                if (intent.getBooleanExtra("pointer", false)) pointer.show(intent.getIntExtra("primary", 0xffffab7b.toInt()), intent.getIntExtra("accent", 0xffffab7b.toInt()))
             }
             LiveCall.status = "Connecting to Gemini Live…"
             main.postDelayed({ if (!ready) finish("Gemini Live did not connect.") }, 20000)
@@ -131,16 +133,16 @@ class ScreenReviewService : Service() {
         val notification = Notification.Builder(this, "auvia_live")
             .setSmallIcon(android.R.drawable.ic_menu_view).setOngoing(true).setOnlyAlertOnce(true)
             .setContentTitle("Auvia Live · Google Gemini")
-            .setContentText((if (pause) "$source paused" else "$source shared") +
+            .setContentText((if (voiceOnly) "Voice only" else if (pause) "$source paused" else "$source shared") +
                 (if (LiveCall.muted) " · Mic muted" else " · Mic on"))
             .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE))
             .addAction(android.R.drawable.ic_btn_speak_now, if (LiveCall.muted) "Unmute" else "Mute", command("mute"))
-            .addAction(android.R.drawable.ic_media_pause, if (pause) "Resume" else "Pause", command("pause"))
+            .apply { if (!voiceOnly) this.addAction(android.R.drawable.ic_media_pause, if (pause) "Resume" else "Pause", command("pause")) }
             .addAction(android.R.drawable.ic_delete, "End", command("end"))
             .setDeleteIntent(command("end")).build()
         startForeground(8042, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
-            (if (cameraMode) 0 else ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION))
+            (if (cameraMode || voiceOnly) 0 else ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION))
     }
 
     private fun action(name: String) {
@@ -239,7 +241,7 @@ class ScreenReviewService : Service() {
                             duplex.muted = LiveCall.muted
                             duplex.start { send(false, it) }
                             ready = true
-                            if (!cameraMode) {
+                            if (!cameraMode && !voiceOnly) {
                                 val bounds = requireNotNull(getSystemService(WindowManager::class.java)).maximumWindowMetrics.bounds
                                 attach(bounds.width(), bounds.height())
                             }

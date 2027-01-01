@@ -51,6 +51,9 @@ internal class LiveDuplex(private val context: Context, private val failed: () -
                     while (!closed && generation.get() == id && offset < data.size) {
                         val n = track.write(data, offset, minOf(1920, data.size - offset))
                         check(n > 0)
+                        if (!closed && generation.get() == id) {
+                            LiveMeter.sample(data, offset, n)
+                        }
                         offset += n
                     }
                 }
@@ -82,11 +85,13 @@ internal class LiveDuplex(private val context: Context, private val failed: () -
     }
     fun interrupt() {
         generation.incrementAndGet()
+        LiveMeter.clear()
         queue.clear()
         if (!closed) speaker?.run { pause(); flush(); play() }
     }
     fun close() {
         closed = true
+        LiveMeter.clear()
         output?.interrupt()
         queue.clear()
         runCatching { microphone?.stop() }
@@ -96,4 +101,21 @@ internal class LiveDuplex(private val context: Context, private val failed: () -
         previousMode?.let { mode -> runCatching { manager.mode = mode } }
         manager.abandonAudioFocusRequest(focus)
     }
+}
+
+
+internal object LiveMeter {
+    @Volatile private var level = 0f
+    @Volatile private var at = 0L
+    fun clear() { level = 0f }
+    fun sample(bytes: ByteArray, start: Int, count: Int) {
+        var energy = 0.0
+        for (i in start until (start + count - 1) step 2) {
+            val v = (bytes[i].toInt() and 255) or (bytes[i + 1].toInt() shl 8)
+            energy += v.toDouble() * v
+        }
+        level = (kotlin.math.sqrt(energy / maxOf(1, count / 2)) / 5500).toFloat().coerceAtMost(1f)
+        at = android.os.SystemClock.uptimeMillis()
+    }
+    fun read(now: Long) = if (now - at < 130) level else 0f
 }

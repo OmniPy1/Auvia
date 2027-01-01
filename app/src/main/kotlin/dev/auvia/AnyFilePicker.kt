@@ -110,6 +110,7 @@ internal fun anyFilePicker(vm: AuviaModel, mediaOnly: Boolean = false): () -> Un
                 if (current.media) {
                     val media = runInterruptible(Dispatchers.IO) { inspectMedia(context, current.uri) }
                     mediaInfo = media
+                    if (Build.VERSION.SDK_INT >= 27) mediaPosition = media.initialPreviewMs()
                     field = TextFieldValue(media.summary())
                 } else if (current.search) {
                     if (review == null) review = runInterruptible(Dispatchers.IO) {
@@ -228,13 +229,13 @@ internal fun anyFilePicker(vm: AuviaModel, mediaOnly: Boolean = false): () -> Un
                         current.media && mediaInfo != null -> {
                             val media = requireNotNull(mediaInfo)
                             Text("Media information", style = MaterialTheme.typography.titleMedium)
-                            Text("Metadata and selected frame previews only. No full audio transcription or video interpretation. The recording stays on device. You can share a single frame separately.",
+                            Text("Local preview only. No transcription or full video analysis. Sharing a frame requires approval.",
                                 style = MaterialTheme.typography.bodySmall)
                             if (media.video) {
                                 if (Build.VERSION.SDK_INT < 27) Text("Scaled video frame preview requires Android 8.1 or newer.")
                                 else if (media.positions.isEmpty()) Text("Frame preview needs a known duration up to 24 hours.")
                                 else {
-                                    Text("Preview a nearby keyframe · up to six evenly sampled positions")
+                                    Text("Choose a frame")
                                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         media.positions.forEach { at ->
                                             FilterChip(selected = mediaPosition == at, enabled = !scanBusy && (mediaPosition == null || frame != null || frameError),

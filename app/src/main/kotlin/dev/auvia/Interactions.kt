@@ -114,7 +114,13 @@ internal fun SectionTabs(labels: List<String>, selected: Int, enabled: Boolean =
                 Row(Modifier.fillMaxWidth()) {
                     row.forEach { i ->
                         val active = i == selected
+                        val ms = LocalStyle.current.transitionMs
+                        val tint by animateColorAsState(
+                            if (active) MaterialTheme.colorScheme.primary.copy(alpha = .12f)
+                            else MaterialTheme.colorScheme.primary.copy(alpha = 0f),
+                            if (ms == 0) snap() else tween(ms, easing = motionSubtle), label = "Tab selection")
                         Box(Modifier.weight(sizes[i].toFloat()).heightIn(min = 48.dp)
+                            .background(tint, MaterialTheme.shapes.large)
                             .softChoice(active, Role.Tab, enabled) { select(i) },
                             contentAlignment = Alignment.Center) {
                             Text(labels[i], Modifier.padding(horizontal = 4.dp), style = style, textAlign = TextAlign.Center,
@@ -150,7 +156,10 @@ internal fun AuviaSheet(onDismissRequest: () -> Unit, allowClose: Boolean = true
         shape = RoundedCornerShape(topStart = corner, topEnd = corner),
         containerColor = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 0.dp,
         scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = .62f),
-        dragHandle = null) {
+        dragHandle = {
+            Box(Modifier.padding(top = 10.dp).size(36.dp, 4.dp)
+                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .32f), RoundedCornerShape(50)))
+        }) {
         CompositionLocalProvider(LocalCloseSheet provides hide) {
             Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp), content = content)

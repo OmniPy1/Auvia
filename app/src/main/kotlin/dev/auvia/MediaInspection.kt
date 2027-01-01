@@ -56,6 +56,8 @@ internal data class MediaInspection(
     }
 }
 
+internal fun MediaInspection.initialPreviewMs(): Long? = positions.let { it.getOrNull(it.size / 2) }
+
 private fun mediaCancellation() {
     if (Thread.currentThread().isInterrupted) throw InterruptedIOException()
 }

@@ -48,7 +48,7 @@ internal fun InterruptedReplies(vm: AuviaModel) {
                     ReviewDraft(vm, "Restore question to draft", item.question) { open = false }
                     var confirm by remember { mutableStateOf(false) }
                     TextButton(onClick = { confirm = true }) { Text("Discard checkpoint") }
-                    if (confirm) AlertDialog(onDismissRequest = { confirm = false },
+                    if (confirm) ActionSheet(onDismissRequest = { confirm = false },
                         title = { Text("Discard saved fragment?") },
                         text = { Text("Your draft and completed messages will stay in this chat.") },
                         confirmButton = { TextButton(onClick = { vm.discardRecovery(item) }) { Text("Discard") } },

@@ -4,6 +4,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MediaInspectionTest {
+    @Test fun automaticPreviewUsesOnlyValidVideoSamples() {
+        val clip = MediaInspection(1001L, true, true, null, null, null, null, null)
+        assertEquals(600L, clip.initialPreviewMs())
+        assertEquals(0L, clip.copy(durationMs = 1L).initialPreviewMs())
+        assertNull(clip.copy(video = false).initialPreviewMs())
+        assertNull(clip.copy(durationMs = null).initialPreviewMs())
+        assertNull(clip.copy(durationMs = Long.MAX_VALUE).initialPreviewMs())
+    }
+
     @Test fun distinguishesMediaTypesAndExtensions() {
         assertTrue(likelyMedia("audio/wav", "file"))
         assertTrue(likelyMedia("application/octet-stream", "Lecture.MP4"))
