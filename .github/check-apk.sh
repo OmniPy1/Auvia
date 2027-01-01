@@ -19,8 +19,11 @@ expected_code=$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*([0-
 expected_name=$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([0-9]+\.[0-9]+\.[0-9]+)"[[:space:]]*$/\1/p' "$build_file")
 expected_package=dev.auvia
 if [[ "$mode" == candidate ]]; then
-    suffix=$(sed -nE 's/^[[:space:]]*applicationIdSuffix[[:space:]]*=[[:space:]]*"(\.candidate[0-9]+)"[[:space:]]*$/\1/p' "$build_file")
-    [[ "$suffix" =~ ^\.candidate[0-9]+$ ]] || { echo "Invalid candidate suffix in $build_file" >&2; exit 1; }
+    suffix=.candidate262
+    if [[ -n "${GITHUB_RUN_ID+x}" || -n "${GITHUB_RUN_ATTEMPT+x}" ]]; then
+        [[ "${GITHUB_RUN_ID:-}" =~ ^[1-9][0-9]*$ && "${GITHUB_RUN_ATTEMPT:-}" =~ ^[1-9][0-9]{0,5}$ ]] || exit 1
+        printf -v suffix '.candidate%s%06d' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+    fi
     expected_package+="${suffix}"
 elif [[ "$mode" == personal ]]; then
     expected_package+=".personal"

@@ -6,6 +6,14 @@ plugins {
 val candidateBuild = providers.gradleProperty("auviaCandidate").orNull == "true"
 val personalBuild = providers.gradleProperty("auviaPersonal").orNull == "true"
 require(!(candidateBuild && personalBuild)) { "Candidate and personal identities are mutually exclusive" }
+// Each CI attempt uses a fresh test signer. Keep prior installations intact.
+val testRun = providers.environmentVariable("GITHUB_RUN_ID").orNull
+val testAttempt = providers.environmentVariable("GITHUB_RUN_ATTEMPT").orNull
+val testIdentity = if (candidateBuild && (testRun != null || testAttempt != null)) {
+    require(testRun != null && testRun.matches(Regex("[1-9][0-9]*")))
+    require(testAttempt != null && testAttempt.matches(Regex("[1-9][0-9]{0,5}")))
+    requireNotNull(testRun) + requireNotNull(testAttempt).padStart(6, '0')
+} else "262"
 val ownerStore = System.getenv("AUVIA_RELEASE_STORE")
 android {
     namespace = "dev.auvia"
@@ -23,7 +31,7 @@ android {
         versionCode = 57
         versionName = "0.26.0"
         manifestPlaceholders["auviaLabel"] = when {
-            candidateBuild -> "Auvia Test 44"
+            candidateBuild -> "Auvia Test ${testRun?.takeLast(6) ?: "local"}-${testAttempt ?: "1"}"
             personalBuild -> "Auvia Personal"
             else -> "@string/app_name"
         }
@@ -49,7 +57,7 @@ android {
         getByName("release") {
             isDebuggable = false
             if (candidateBuild) {
-                applicationIdSuffix = ".candidate261"
+                applicationIdSuffix = ".candidate$testIdentity"
                 signingConfig = signingConfigs.getByName("privateCandidate")
             } else {
                 if (personalBuild) applicationIdSuffix = ".personal"
