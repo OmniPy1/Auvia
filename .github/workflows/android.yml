@@ -37,6 +37,8 @@ jobs:
         run: python3 .github/test_promotion.py
       - name: Test fail-closed final release lock
         run: python3 .github/check-final-release.py --self-test
+      - name: Test integrated single-run candidate retrieval gate
+        run: python3 scripts/test_integrated_candidate.py
       - name: Check for already verified identical candidate source
         if: github.event.repository.private == true
         id: evidence

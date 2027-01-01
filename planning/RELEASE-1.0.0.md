@@ -4,6 +4,20 @@
 
 The owner requires the final 1.0.0 version to deliver **all previously approved features, tweaks, modifications, animations, integrations and reliability requirements fully, not partially**. This restores the owner's original numbered roadmap (as supplied in the screenshot) without removing additions implemented during intervening development. The latest verified build is 0.25.0, but a passing candidate is not proof of complete feature scope. Earlier partial features remain open and must be completed before stable 1.0.0.
 
+## Consolidated delivery · January 1, 2027
+
+The owner has superseded per-milestone full builds: develop the remaining requirements together on `integration/auvia-1.0-final`. This branch is intentionally outside the automated push triggers for both Android workflows. Use local focused tests and source reviews during implementation, without creating or distributing a separate APK for each change. Once all integrated implementation work is ready, push the complete source and run **one full candidate verification** from the exact integration HEAD. If it fails, fix the cause and reverify the corrected integrated commit; never waive installed or visual tests.
+
+From a clean clone checked out to the pushed integration branch (Python 3.11+ and authenticated GitHub CLI required), the single verification and retrieval command is:
+
+```bash
+python3 scripts/verify-integrated-candidate.py
+````
+
+This dispatches the full Android verification with signing and publishing disabled, checks the successful run and installed/visual steps on the exact source commit, and downloads an ordinary unencrypted candidate APK with matching checksum and test evidence. To recover an existing dispatch, use `--run-id <id>` instead of dispatching again. The output is a test APK, not the durable owner-signed 1.0.0 release. The repository is public by owner choice; the ordinary CI artifact is accessible through Actions. Keep user data, provider credentials and signing secrets protected. This change does not disable encrypted user-data backups or secure storage.
+
+All mandatory feature contracts and acceptance requirements remain in force. The earlier per-milestone verification cadence below is superseded, not the feature scope. Actual provider calls, real OnePlus/tablet testing, permanent signing, migration/upgrade verification and owner acceptance cannot be inferred from this command. Do not sign or publish stable 1.0.0 until those gates are fulfilled.
+
 ## Single installation deliverable
 
 Deliver one cumulative, owner-signed Auvia Personal 1.0.0 APK. All numbered milestones are internal development and verification checkpoints. The owner must not need to install a chain of intermediate APKs. Preserve the verified 0.26.0 baseline and later composer, navigation, widget, voice and data-preservation corrections. Test the combined source together after the last functional change. Record the exact tested commit, package, version, signing certificate fingerprint, APK checksum and acceptance evidence before release.
@@ -43,7 +57,7 @@ For each requirement, maintain a traceable entry: original requirement ID/sectio
 Before declaring or publishing 1.0.0:
 
 - Every approved requirement reconciled against source and evidence; no unexplained gaps, unused controls, placeholder or partial workflows, skipped acceptance categories or known release-blocking defects.
-- Every numbered release independently completes its required full verification; fast development checks and exact-source promotion evidence are not substitutes for missing release checks.
+- The complete integrated source passes one full verification after the last functional change; fast development checks and exact-source promotion evidence are not substitutes for missing installed/visual release checks.
 - Permanent owner-controlled signing for the new personal package, recoverable key procedure, encrypted backup from old installs, restore and successful same-signer in-place upgrades verified without losing conversations/settings. No claim that a new key can update a differently signed package.
 - Real test journeys on the OnePlus 15 and Galaxy Tab S7, including screen sizes, navigation, accessibility, reduced motion, voice/microphone/Bluetooth, resource pressure, actual model loads, battery/thermal behavior, widget refresh and cross-device synchronization. Measure performance; do not promise unsupported FPS.
 - Real supported provider and connector account authorization, read/write effects, charges, disconnect, revocation and denial checked with owner-controlled test accounts and explicit approvals. No API key disclosure, unattended consequential actions, silent data egress or automatic paid requests.
@@ -54,4 +68,4 @@ External credentials, physical devices, provider entitlements, approved data-sha
 
 ## Execution and verification
 
-Use the [delivery queue](DELIVERY.md) for tasks, [development workflow](DEVELOPMENT-WORKFLOW.md) for fast vs. full builds, and [verification record](VERIFICATION.md) for evidence. Carry unfinished 0.14.8–0.23.0 features forward as explicitly tracked work before 1.0.0. Do not reset version history or skip 0.24, 0.25 or 0.26. The final stable dispatch must additionally require a completed evidence register and owner acceptance; an automated final-release guard must be wired and exercised before enabling 1.0.0 signing/publication.
+Use the [delivery queue](DELIVERY.md) for tasks, [development workflow](DEVELOPMENT-WORKFLOW.md) for fast vs. full builds, and [verification record](VERIFICATION.md) for evidence. Carry unfinished 0.14.8–0.23.0 features forward as explicitly tracked work before 1.0.0. Do not reset version history or omit the 0.24, 0.25 or 0.26 requirements; these are internal milestones, not separate installation deliverables. The final stable dispatch must additionally require a completed evidence register and owner acceptance; an automated final-release guard must be wired and exercised before enabling 1.0.0 signing/publication.
