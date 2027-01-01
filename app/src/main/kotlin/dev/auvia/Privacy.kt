@@ -16,9 +16,7 @@ import androidx.compose.ui.unit.dp
 internal object PrivacySettings {
     private fun prefs(c: Context) = c.getSharedPreferences("privacy-ui", Context.MODE_PRIVATE)
     fun locked(c: Context) = prefs(c).getBoolean("lock", false)
-    fun protected(c: Context) = prefs(c).getBoolean("screen", false)
     fun setLock(c: Context, value: Boolean) = prefs(c).edit().putBoolean("lock", value).commit()
-    fun setProtection(c: Context, value: Boolean) = prefs(c).edit().putBoolean("screen", value).commit()
     fun strictOffline(c: Context) = prefs(c).getBoolean("strictOffline", false)
     fun setStrictOffline(c: Context, enabled: Boolean): Boolean {
         // Block existing and new calls before persisting. On failure stay offline for this process.
@@ -51,7 +49,6 @@ internal fun LockedAuvia(error: String, unlock: () -> Unit) {
 internal fun PrivacyControls() {
     val activity = LocalActivity.current as? MainActivity ?: return
     var lock by remember { mutableStateOf(PrivacySettings.locked(activity)) }
-    var screen by remember { mutableStateOf(PrivacySettings.protected(activity)) }
     var strict by remember { mutableStateOf(networkPolicy.offline) }
     var error by remember { mutableStateOf("") }
     Text("Privacy and security", style = MaterialTheme.typography.titleLarge)
@@ -74,7 +71,7 @@ internal fun PrivacyControls() {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("Lock when leaving Auvia")
-            Text("Use your phone's screen lock. Also hides widget details and blocks screenshots and recent-app previews.",
+            Text("Use your phone's screen lock. Widget details stay hidden. Screenshots and recording remain available.",
                 style = MaterialTheme.typography.bodySmall)
         }
         Switch(lock, { enabled ->
@@ -83,24 +80,12 @@ internal fun PrivacyControls() {
                 if (PrivacySettings.setLock(activity, enabled)) {
                     lock = enabled
                     if (enabled) activity.stopService(Intent(activity, BubbleService::class.java))
-                    activity.refreshScreenProtection()
+                    activity.refreshRecentsPrivacy()
                     ShortcutWidget.refreshPrivacy(activity)
                     error = ""
                 } else error = "Could not save protection. Try again."
             }
         })
-    }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text("Block screenshots")
-            Text("Also blocks ordinary screen recording of Auvia.", style = MaterialTheme.typography.bodySmall)
-        }
-        Switch(screen || lock, { enabled ->
-            if (PrivacySettings.setProtection(activity, enabled)) {
-                screen = enabled
-                activity.refreshScreenProtection()
-            } else error = "Could not save screenshot protection."
-        }, enabled = !lock)
     }
     if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
     if (activity.privacyError.isNotEmpty()) Text(activity.privacyError, color = MaterialTheme.colorScheme.error)

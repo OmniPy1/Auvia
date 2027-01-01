@@ -150,7 +150,7 @@ private val LocalCloseSheet = staticCompositionLocalOf<((() -> Unit) -> Unit)?> 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun AuviaSheet(onDismissRequest: () -> Unit, allowClose: Boolean = true, secure: Boolean = false,
+internal fun AuviaSheet(onDismissRequest: () -> Unit, allowClose: Boolean = true, useThemeBackground: Boolean = false,
                         content: @Composable ColumnScope.() -> Unit) {
     val canClose by rememberUpdatedState(allowClose)
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true,
@@ -164,10 +164,9 @@ internal fun AuviaSheet(onDismissRequest: () -> Unit, allowClose: Boolean = true
     }
     val corner = LocalStyle.current.corner.dp
     ModalBottomSheet(onDismissRequest = onDismissRequest, sheetState = state,
-        properties = ModalBottomSheetProperties(securePolicy = if (secure)
-            androidx.compose.ui.window.SecureFlagPolicy.SecureOn else androidx.compose.ui.window.SecureFlagPolicy.Inherit),
+        properties = ModalBottomSheetProperties(securePolicy = androidx.compose.ui.window.SecureFlagPolicy.Inherit),
         shape = RoundedCornerShape(topStart = corner, topEnd = corner),
-        containerColor = if (secure) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.surfaceContainer,
+        containerColor = if (useThemeBackground) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.surfaceContainer,
         contentColor = MaterialTheme.colorScheme.onSurface, tonalElevation = 0.dp,
         scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = .62f),
         dragHandle = {

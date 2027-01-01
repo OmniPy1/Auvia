@@ -89,10 +89,9 @@ class MainActivity : ComponentActivity() {
             privacyError = "Device authentication is unavailable."
         }
     }
-    internal fun refreshScreenProtection() {
-        if (PrivacySettings.protected(this) || PrivacySettings.locked(this))
-            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-        else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+    internal fun refreshRecentsPrivacy() {
+        if (android.os.Build.VERSION.SDK_INT >= 33)
+            setRecentsScreenshotEnabled(!PrivacySettings.locked(this))
     }
 
     var requestedPlace by mutableStateOf<Place?>(null)
@@ -139,7 +138,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) receiveAndroidShare(intent)
         if (refreshedShortcuts.compareAndSet(false, true)) ShortcutWidget.refreshPrivacy(this)
         privacyLocked = PrivacySettings.locked(this)
-        refreshScreenProtection()
+        refreshRecentsPrivacy()
         setContent {
             val reduced = rememberSystemReducedMotion()
             CompositionLocalProvider(LocalSystemReducedMotion provides reduced) {

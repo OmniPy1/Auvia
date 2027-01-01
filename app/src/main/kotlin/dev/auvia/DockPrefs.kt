@@ -22,7 +22,7 @@ enum class Place(val title: String, val summary: String, val mark: Mark) {
     GITHUB("GitHub", "Connections and read-only repository lists", Mark.CODE),
     CONNECTORS("Connectors", "Directory of accounts and live tools", Mark.GEAR),
     BACKUPS("Backups", "Export or restore encrypted copies", Mark.LOCK),
-    PRIVACY("Privacy", "Device authentication and screenshot protection", Mark.LOCK),
+    PRIVACY("Privacy", "Device authentication and offline mode", Mark.LOCK),
     DEVICE("Device", "Battery, thermal and memory readings", Mark.PHONE),
     MEMORY("Personal intelligence", "Memory summary and personal preferences", Mark.SPARK),
     LAYOUT("Layout", "Floating bar, icons, spacing and fields", Mark.GRID)

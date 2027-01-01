@@ -295,7 +295,7 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit, configureModels: () ->
     }
     val inactive = muted || interrupted || voice.paused
     var options by remember(thread) { mutableStateOf(false) }
-    AuviaSheet({ endSession() }, secure = true) {
+    AuviaSheet({ endSession() }, useThemeBackground = true) {
         val visual = vm.state.voice.showVisual
         Column(Modifier.fillMaxWidth().animateContentSize(tween(LocalStyle.current.transitionMs)),
             horizontalAlignment = Alignment.CenterHorizontally) {

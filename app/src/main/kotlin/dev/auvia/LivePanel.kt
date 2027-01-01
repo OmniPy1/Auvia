@@ -458,7 +458,7 @@ private fun MiniLive(foreground: Boolean, front: Boolean, colors: Pair<Color, Co
                      visual: Boolean, expand: () -> Unit, end: () -> Unit) {
     val position = remember { MiniPosition() }
     Popup(popupPositionProvider = position, properties = PopupProperties(
-        focusable = false, dismissOnClickOutside = false, securePolicy = SecureFlagPolicy.SecureOn)) {
+        focusable = false, dismissOnClickOutside = false, securePolicy = SecureFlagPolicy.Inherit)) {
         Surface(Modifier.padding(8.dp).width(172.dp), shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 6.dp) {
             Column(Modifier.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -522,7 +522,7 @@ internal fun LiveSurface(active: Boolean, expanded: Boolean, close: () -> Unit, 
         this[LiveThemeEvidence] = listOf(scheme.background.toArgb(), colors.first.toArgb(), colors.second.toArgb())
     }
     if (!active) {
-        AuviaSheet(close, secure = true) {
+        AuviaSheet(close, useThemeBackground = true) {
             Column(evidence.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
         }
         return
@@ -531,7 +531,7 @@ internal fun LiveSurface(active: Boolean, expanded: Boolean, close: () -> Unit, 
         Box(Modifier.fillMaxSize()) {
             Popup(alignment = Alignment.BottomCenter, onDismissRequest = back,
                 properties = PopupProperties(focusable = true, dismissOnClickOutside = true,
-                    securePolicy = SecureFlagPolicy.SecureOn)) {
+                    securePolicy = SecureFlagPolicy.Inherit)) {
                 val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
                 val fill by animateColorAsState(if (expanded) scheme.surfaceContainer else scheme.background,
                     tween(LocalStyle.current.transitionMs), label = "Live surface")

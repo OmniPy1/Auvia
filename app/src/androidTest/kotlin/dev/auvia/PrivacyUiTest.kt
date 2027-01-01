@@ -9,19 +9,25 @@ import org.junit.Test
 class PrivacyUiTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
 
-    @Test fun screenshotProtectionCanBeEnabledAndDisabled() {
+    @Test fun legacyScreenshotSettingAndLockKeepCaptureAvailable() {
         val activity = ui.activity
+        val prefs = activity.getSharedPreferences("privacy-ui", android.content.Context.MODE_PRIVATE)
+        val previous = prefs.all
         ui.runOnUiThread {
             try {
-                assertTrue(PrivacySettings.setProtection(activity, true))
-                activity.refreshScreenProtection()
-                assertTrue(activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
-                assertTrue(PrivacySettings.setProtection(activity, false))
-                activity.refreshScreenProtection()
-                assertFalse(activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+                for (locked in listOf(false, true)) {
+                    prefs.edit().putBoolean("screen", true).putBoolean("lock", locked).apply()
+                    activity.refreshRecentsPrivacy()
+                    assertEquals(locked, PrivacySettings.locked(activity))
+                    assertEquals(0, activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE)
+                }
             } finally {
-                PrivacySettings.setProtection(activity, false)
-                activity.refreshScreenProtection()
+                val editor = prefs.edit()
+                for (key in listOf("screen", "lock")) {
+                    if (key in previous) editor.putBoolean(key, previous[key] as Boolean) else editor.remove(key)
+                }
+                editor.apply()
+                activity.refreshRecentsPrivacy()
             }
         }
     }

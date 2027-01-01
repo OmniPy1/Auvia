@@ -28,7 +28,7 @@ For offline chat, tap the model in the composer and choose **Download or import*
 
 For neural speech, open **Settings → Personal → Voice → Voices → Get voices**. Review the terms before downloading the English Supertonic 2 or 3 pack. Tap the single waveform in Chat to speak. [Voice setup and controls](MODEL-GUIDE.md#give-a-model-a-voice) includes the conditions for hands-free use.
 
-Screenshots and recording are available unless the optional privacy lock or screenshot protection is enabled. The [installation guide](PREVIEW.md) explains how to keep earlier data and how to try draft workflows.
+Auvia allows screenshots and screen recording across chat, voice, and Live, even with app lock enabled. Anything visible may appear in captures. Android system prompts and other apps may restrict capture. The [installation guide](PREVIEW.md) explains how to keep earlier data and how to try draft workflows.
 
 The [planning baseline](https://github.com/OmniPy1/Auvia/tree/1189d83f478b6c3fc5e3a26b155f6571c6d9d6ed) predates implementation. The specifications below describe the full target. See [installation and feature coverage](PREVIEW.md) and the [model, voice and file guide](MODEL-GUIDE.md) before using private data.
 
