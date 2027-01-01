@@ -139,6 +139,7 @@ jobs:
             timeout -k 5s 20s adb shell wm size 540x1080
             timeout -k 5s 20s adb shell wm density 225
             timeout -k 10s 8m bash .github/check-capture.sh || { timeout -k 5s 15s adb devices -l || true; free -h; df -h "$HOME"; timeout -k 5s 20s adb logcat -d -t 300 || true; exit 1; }
+            timeout -k 5s 5m bash .github/check-installed-recovery.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always() && github.event.repository.private && hashFiles('capture-check/*.png') != ''
         with:
