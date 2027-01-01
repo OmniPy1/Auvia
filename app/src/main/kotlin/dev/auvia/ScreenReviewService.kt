@@ -36,6 +36,7 @@ internal class VideoClock {
 internal enum class LiveSource { VOICE, CAMERA, SCREEN }
 
 internal object LiveCall {
+    var requestedRegion = PhotoRegion()
     var source by mutableStateOf(LiveSource.VOICE)
     var switchSource by mutableStateOf<((LiveSource, Intent?, Boolean) -> Unit)?>(null)
     var photo: ((ByteArray) -> Boolean)? = null
@@ -63,6 +64,7 @@ class ScreenReviewService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val frames = HandlerThread("Auvia screen frames")
     private val pointer by lazy { LivePointer(this) }
+    private var region = PhotoRegion()
     private var projection: MediaProjection? = null
     private var display: VirtualDisplay? = null
     @Volatile private var reader: ImageReader? = null
@@ -73,6 +75,7 @@ class ScreenReviewService : Service() {
     @Volatile private var ready = false
     @Volatile private var pause = false
     @Volatile private var generation = 0
+    private val offlineStop = java.io.Closeable { main.post { finish("Offline mode enabled.") } }
     private var started = false
     private val videoClock = VideoClock()
     private var voiceOnly = false
@@ -117,6 +120,7 @@ class ScreenReviewService : Service() {
             LiveCall.control = ::action
             notifyCall()
             check(allowed())
+            networkPolicy.registerSession(offlineStop)
             registerReceiver(lock, IntentFilter(Intent.ACTION_SCREEN_OFF), Context.RECEIVER_NOT_EXPORTED)
             receiverAdded = true
             primary = intent.getIntExtra("primary", Color.WHITE)
@@ -157,6 +161,7 @@ class ScreenReviewService : Service() {
         if (cameraMode) {
             bindCamera()
         } else if (!voiceOnly) {
+            region = LiveCall.requestedRegion
             val manager = requireNotNull(getSystemService(MediaProjectionManager::class.java))
             val owner = requireNotNull(manager.getMediaProjection(Activity.RESULT_OK, requireNotNull(grant)))
             projection = owner
@@ -238,6 +243,10 @@ class ScreenReviewService : Service() {
         val (w,h) = projectionSize(width,height)
         if (reader?.width == w && reader?.height == h) return
         generation++
+        val crop = region
+        val bounds = crop.bounds(w, h)
+        val frameWidth = bounds.right - bounds.left
+        val frameHeight = bounds.bottom - bounds.top
         val next = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3)
         val old = reader
         reader = next
@@ -251,11 +260,12 @@ class ScreenReviewService : Service() {
                     after = now + 1050
                     val plane = image.planes.first()
                     check(plane.pixelStride == 4)
-                    val pixels = packedRgba(plane.buffer, w, h, plane.rowStride)
-                    val frame = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                    val pixels = packedRgba(plane.buffer, w, h, plane.rowStride, crop)
+                    val frame = Bitmap.createBitmap(frameWidth, frameHeight, Bitmap.Config.ARGB_8888)
                     try {
                         frame.copyPixelsFromBuffer(pixels)
                         val canvas = Canvas(frame)
+                        canvas.translate(-bounds.left.toFloat(), -bounds.top.toFloat())
                         val ink = Paint(Paint.ANTI_ALIAS_FLAG)
                         pointer.point?.let { (x,y) ->
                             ink.color = accent
@@ -358,6 +368,7 @@ class ScreenReviewService : Service() {
     private fun finish(message: String) {
         if (ended) return
         ended = true
+        networkPolicy.unregisterSession(offlineStop)
         ready = false
         generation++
         main.removeCallbacksAndMessages(null)
@@ -370,6 +381,7 @@ class ScreenReviewService : Service() {
         if (frames.isAlive) frames.quitSafely()
         if (started && LiveCall.ticket == ticket) {
             LiveCall.cameraSink = null
+            LiveCall.requestedRegion = PhotoRegion()
             LiveCall.switchSource = null
             LiveCall.photo = null
             LiveCall.control = null

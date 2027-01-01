@@ -27,7 +27,11 @@ class InteractionTest {
         ui.onNodeWithText("Camera").performClick().assertIsSelected()
         ui.onNodeWithText("Screen").performClick().assertIsSelected()
         ui.onNodeWithText("Floating pointer").assertExists()
-        ui.onNodeWithText("Voice").performClick().assertIsSelected()
+        ui.onNodeWithText("Share a selected area").performScrollTo().performClick()
+        ui.onNodeWithContentDescription("Horizontal image selection").assertExists()
+        ui.onNodeWithContentDescription("Vertical image selection").assertExists()
+        ui.onNodeWithText("Use full capture").performScrollTo().performClick()
+        ui.onNodeWithText("Voice").performScrollTo().performClick().assertIsSelected()
         ui.onNodeWithText("Floating pointer").assertDoesNotExist()
         ui.runOnIdle {
             assertNull(LiveCall.ticket)

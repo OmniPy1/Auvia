@@ -3,15 +3,17 @@ package dev.auvia
 import java.nio.ByteBuffer
 
 // ImageReader rows can include padding, including an incomplete final padding row.
-internal fun packedRgba(source: ByteBuffer, width: Int, height: Int, stride: Int): ByteBuffer {
+internal fun packedRgba(source: ByteBuffer, width: Int, height: Int, stride: Int, region: PhotoRegion = PhotoRegion()): ByteBuffer {
     require(width in 1..1440 && height in 1..1440)
-    val bytes = width * 4
-    require(stride >= bytes && (height - 1L) * stride + bytes <= source.remaining())
+    require(stride >= width * 4 && (height - 1L) * stride + width * 4 <= source.remaining())
+    val bounds = region.bounds(width, height)
+    val bytes = (bounds.right - bounds.left) * 4
     val rows = source.slice()
-    val result = ByteBuffer.allocate(bytes * height)
-    repeat(height) { row ->
-        rows.limit(row * stride + bytes)
-        rows.position(row * stride)
+    val result = ByteBuffer.allocate(bytes * (bounds.bottom - bounds.top))
+    for (row in bounds.top until bounds.bottom) {
+        val start = row * stride + bounds.left * 4
+        rows.limit(start + bytes)
+        rows.position(start)
         result.put(rows)
     }
     result.flip()

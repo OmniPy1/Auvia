@@ -60,6 +60,8 @@ internal fun LivePanel(vm: AuviaModel) {
     val primary = colors.first.toArgb()
     val accent = colors.second.toArgb()
     val still = LocalStyle.current.reduceMotion || !vm.state.voice.showVisual
+    var region by remember { mutableStateOf(PhotoRegion()) }
+    var editingRegion by remember { mutableStateOf(false) }
     var pointer by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     var captions by remember { mutableStateOf(vm.state.voice.liveTranscript) }
     var error by remember { mutableStateOf("") }
@@ -91,6 +93,7 @@ internal fun LivePanel(vm: AuviaModel) {
             error = "Access changed. Review your selection."
             return
         }
+        LiveCall.requestedRegion = if (selected == LiveSource.SCREEN && editingRegion) region else PhotoRegion()
         error = ""
         menu = false
         if (LiveCall.ticket != null) {
@@ -130,6 +133,8 @@ internal fun LivePanel(vm: AuviaModel) {
     }
     val scope = rememberCoroutineScope()
     var photo by remember(active) { mutableStateOf<ByteArray?>(null) }
+    var photoRegion by remember(photo) { mutableStateOf(PhotoRegion()) }
+    var editPhoto by remember(photo) { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         val expected = requestTicket
         if (uri == null || uri.scheme != "content") waiting = false
@@ -185,6 +190,7 @@ internal fun LivePanel(vm: AuviaModel) {
                 Text(if (!active) "Auvia Live" else when {
                     LiveCall.switchSource == null -> LiveCall.status
                     LiveCall.paused -> "Video paused"
+                    source == LiveSource.SCREEN && LiveCall.requestedRegion != PhotoRegion() -> "Sharing selected area"
                     source == LiveSource.SCREEN -> "Sharing screen"
                     source == LiveSource.CAMERA -> "Camera on"
                     else -> "Live with Gemini"
@@ -207,6 +213,7 @@ internal fun LivePanel(vm: AuviaModel) {
             }
             if (details) {
                 if (active) {
+                    if (LiveCall.switchSource != null) LiveAudioRoutes()
                     VoiceOption("Captions", "Show both sides of this call.", captions) { captions = it }
                     if (source == LiveSource.CAMERA) TextButton(onClick = { front = !front }) { Text("Switch lens") }
                 } else LiveColorsPicker()
@@ -259,19 +266,44 @@ internal fun LivePanel(vm: AuviaModel) {
                     else "Google receives one frame per second. Share one app to keep other apps private. Avoid passwords and notifications.",
                     style = MaterialTheme.typography.bodySmall)
                 if (selected == LiveSource.SCREEN && !waiting && (!active || source != selected)) {
+                    TextButton(onClick = {
+                        editingRegion = !editingRegion
+                        if (editingRegion) region = PhotoRegion(.1f, .18f, .9f, .85f)
+                    }) { Text(if (editingRegion) "Use full capture" else "Share a selected area") }
+                    if (editingRegion) {
+                        RegionGuide(region)
+                        PhotoRegionControls(region) { region = it }
+                        Text("Only the highlighted area is sent. It stays at the same percentages when the view rotates.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
                     VoiceOption("Floating pointer", "Tap to return. Drag to point on a whole-screen share.", pointer) { pointer = it }
                 }
                 if (!available) Text("Select Google Gemini, save a Live key, allow online charges and clear attachments.")
                 else if (active && source == selected && voiceOnly) {
                     val image = photo
                     if (image != null) {
-                        PhotoPreview(image)
-                        Button(onClick = {
-                            if (requestTicket == LiveCall.ticket && eligible() && LiveCall.photo?.invoke(image) == true) {
-                                photo = null
-                                menu = false
-                                error = ""
-                            } else error = "Photo could not be sent."
+                        PhotoPreview(image, photoRegion)
+                        TextButton(enabled = !waiting, onClick = {
+                            editPhoto = !editPhoto
+                            photoRegion = PhotoRegion()
+                        }) { Text(if (editPhoto) "Use whole photo" else "Crop photo") }
+                        if (editPhoto && !waiting) PhotoRegionControls(photoRegion) { photoRegion = it }
+                        Button(enabled = !waiting, onClick = {
+                            val crop = photoRegion
+                            val ticket = requestTicket
+                            waiting = true
+                            scope.launch {
+                                try {
+                                    val jpeg = withContext(Dispatchers.Default) { croppedPhoto(image, crop) }
+                                    if (ticket != null && ticket == LiveCall.ticket && photo === image && vm.foreground &&
+                                        eligible() && LiveCall.photo?.invoke(jpeg) == true) {
+                                        photo = null
+                                        menu = false
+                                        error = ""
+                                    } else error = "Photo could not be sent. Try again."
+                                } catch (_: Exception) { error = "Could not prepare photo." }
+                                finally { waiting = false }
+                            }
                         }) { Text("Send this photo to Gemini") }
                     }
                 } else if (active && source == selected) {
@@ -494,4 +526,63 @@ internal fun LiveShareTray(selected: LiveSource, preview: Boolean, enabled: Bool
             }
         }
     }
+}
+
+
+@Composable
+private fun RegionGuide(region: PhotoRegion) {
+    val ink = MaterialTheme.colorScheme.primary
+    Canvas(Modifier.fillMaxWidth().height(84.dp).background(MaterialTheme.colorScheme.surfaceVariant,
+        MaterialTheme.shapes.small)) {
+        val left = region.left * size.width
+        val top = region.top * size.height
+        drawRect(ink.copy(alpha = .65f), androidx.compose.ui.geometry.Offset(left, top),
+            androidx.compose.ui.geometry.Size(size.width * (region.right - region.left),
+                size.height * (region.bottom - region.top)))
+    }
+}
+
+@android.annotation.TargetApi(34)
+@Composable
+private fun LiveAudioRoutes() {
+    val context = LocalContext.current
+    val manager = remember(context) { context.getSystemService(android.media.AudioManager::class.java) } ?: return
+    var routes by remember { mutableStateOf(manager.availableCommunicationDevices) }
+    var selected by remember { mutableStateOf(manager.communicationDevice?.id) }
+    var failed by remember { mutableStateOf(false) }
+    DisposableEffect(manager) {
+        val listener = android.media.AudioManager.OnCommunicationDeviceChangedListener { selected = it?.id }
+        val devices = object : android.media.AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(added: Array<out android.media.AudioDeviceInfo>) {
+                routes = manager.availableCommunicationDevices
+            }
+            override fun onAudioDevicesRemoved(removed: Array<out android.media.AudioDeviceInfo>) {
+                routes = manager.availableCommunicationDevices
+            }
+        }
+        manager.addOnCommunicationDeviceChangedListener(context.mainExecutor, listener)
+        manager.registerAudioDeviceCallback(devices, android.os.Handler(android.os.Looper.getMainLooper()))
+        onDispose {
+            manager.removeOnCommunicationDeviceChangedListener(listener)
+            manager.unregisterAudioDeviceCallback(devices)
+        }
+    }
+    Text("Call audio", style = MaterialTheme.typography.labelLarge)
+    routes.forEach { device ->
+        val name = when (device.type) {
+            android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "Earpiece"
+            android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Speaker"
+            android.media.AudioDeviceInfo.TYPE_BLE_HEADSET, android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "Bluetooth"
+            android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET, android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "Wired headphones"
+            else -> "Audio device"
+        }
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .softChoice(selected == device.id, Role.RadioButton) {
+                failed = !runCatching { manager.setCommunicationDevice(device) }.getOrDefault(false)
+            }, verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(selected == device.id, onClick = null)
+            Text(name + " · " + device.productName.toString().take(36), Modifier.padding(start = 12.dp))
+        }
+    }
+    if (failed) Text("Audio device unavailable.", color = MaterialTheme.colorScheme.error)
 }

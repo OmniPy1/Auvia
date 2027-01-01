@@ -38,6 +38,17 @@ class LiveCallTest {
         assertEquals(0f, pcmStrength(pcm, 6, 1), .0001f)
     }
 
+    @Test fun screenRegionExcludesUnselectedPixelsAndRowPadding() {
+        val raw = ByteBuffer.wrap(ByteArray(76) { it.toByte() })
+        val center = PhotoRegion(.25f, .25f, .75f, .75f)
+        val packed = packedRgba(raw, 4, 4, 20, center)
+        assertArrayEquals(((24..31) + (44..51)).map { it.toByte() }.toByteArray(), packed.array())
+        assertEquals(0, raw.position())
+        assertEquals(76, raw.limit())
+        assertEquals(PhotoBounds(25, 50, 75, 150), center.bounds(100, 200))
+        assertEquals(PhotoBounds(50, 25, 150, 75), center.bounds(200, 100))
+    }
+
     @Test fun stripsStridePaddingWithoutReadingPastFinalRow() {
         val source = ByteBuffer.wrap(byteArrayOf(0,1,2,3,4,0,0,5,6,7,8))
         source.position(1)

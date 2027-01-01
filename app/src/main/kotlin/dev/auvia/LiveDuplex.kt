@@ -101,6 +101,7 @@ internal class LiveDuplex(private val context: Context, private val failed: () -
         runCatching { echo?.release() }
         runCatching { microphone?.release() }
         runCatching { speaker?.pause(); speaker?.flush(); speaker?.release() }
+        if (android.os.Build.VERSION.SDK_INT >= 31) runCatching { manager.clearCommunicationDevice() }
         previousMode?.let { mode -> runCatching { manager.mode = mode } }
         manager.abandonAudioFocusRequest(focus)
     }
