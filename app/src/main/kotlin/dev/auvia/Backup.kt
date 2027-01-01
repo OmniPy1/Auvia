@@ -72,14 +72,44 @@ internal fun boundedBackupBytes(input: InputStream): ByteArray {
 }
 
 /** Compare user-visible content only. Imported IDs, routing labels and timings change. */
+private fun backupTextKey(c: Conversation) =
+    listOf(c.title, c.folder, c.draft, c.turns.map { it.question to it.answer })
+
 internal fun Transfer.existingItems(current: Workspace): Set<Int> {
-    fun key(c: Conversation) = listOf(c.title, c.folder, c.draft, c.turns.map { it.question to it.answer })
-    val existing = current.chats.mapTo(hashSetOf()) { key(it) }
+    val existing = current.chats.mapTo(hashSetOf()) { backupTextKey(it) }
     val knownNotes = current.notes.toHashSet()
     return buildSet {
-        chats.forEachIndexed { i, chat -> if (key(chat) in existing) add(i) }
+        chats.forEachIndexed { i, chat -> if (backupTextKey(chat) in existing) add(i) }
         notes.forEachIndexed { i, note -> if (note in knownNotes) add(chats.size + i) }
     }
+}
+
+// Preserve the first occurrence and its corresponding revision row. The manual
+// selection path remains available for deliberately keeping separate histories.
+internal fun Transfer.repeatedTextIndices(): Set<Int> {
+    val seenChats = hashSetOf<List<Any?>>()
+    val seenNotes = hashSetOf<String>()
+    return buildSet {
+        chats.forEachIndexed { i, chat -> if (!seenChats.add(backupTextKey(chat))) add(i) }
+        notes.forEachIndexed { i, note -> if (!seenNotes.add(note)) add(chats.size + i) }
+    }
+}
+
+internal fun restoreReceipt(before: Workspace, after: Workspace): String {
+    val chats = after.chats.size - before.chats.size
+    val notes = after.notes.size - before.notes.size
+    val projects = after.projectKnowledge.size - before.projectKnowledge.size
+    val facts = after.facts.size - before.facts.size
+    val skills = after.recipes.size - before.recipes.size
+    val briefs = after.projectBriefs.size - before.projectBriefs.size
+    fun count(n: Int, label: String) = if (n == 1) "1 $label" else "$n ${label}s"
+    val added = listOf(chats to "chat", notes to "note", projects to "project item",
+        facts to "fact", skills to "skill", briefs to "project instruction")
+        .filter { it.first > 0 }.joinToString(" · ") { count(it.first, it.second) }
+    return (if (added.isEmpty()) "Changes saved." else "Saved · $added.") +
+        (if (before.summary != after.summary) " Memory summary restored." else "") +
+        (if (before.appearance != after.appearance || before.voice != after.voice || before.dock != after.dock ||
+            before.palette != after.palette || before.black != after.black) " Appearance, voice or layout updated." else "")
 }
 
 internal fun verifiedBackupSummary(pack: WorkspacePack): String =
@@ -276,6 +306,7 @@ fun BackupControls(vm: AuviaModel) {
     val existing = remember(preview, importing, vm.state) {
         if (importing && preview != null) preview.existingItems(vm.state) else emptySet<Int>()
     }
+    val repeated = remember(preview, importing) { if (importing && preview != null) preview.repeatedTextIndices() else emptySet<Int>() }
     val needsPassword = !importing || preview == null
     val ready = (!needsPassword || (password.length in 12..256 && password.isNotBlank() &&
         (importing || password == repeat))) && (preview == null || selected.isNotEmpty() || (extrasAvailable && includeWorkspaceExtras))
@@ -328,10 +359,10 @@ fun BackupControls(vm: AuviaModel) {
                                 onClick = { selected = emptySet() }) { Text("Clear") }
                         }
                     }
-                    if (existing.isNotEmpty()) item {
-                        Text("${existing.size} items match text already here. Matching notes may have different revision histories. Selecting them creates additional copies.")
+                    if (existing.isNotEmpty() || repeated.isNotEmpty()) item {
+                        Text("${existing.size} already here · ${repeated.size} repeats in this file. New text keeps the first copy. Select notes manually to keep different histories.")
                         TextButton(enabled = !running && !reviewing, onClick = {
-                            selected = (0 until preview.size).toSet() - existing
+                            selected = (0 until preview.size).toSet() - existing - repeated
                         }) { Text("Select only new text") }
                     }
                     items(preview.size) { i ->
@@ -381,6 +412,8 @@ fun BackupControls(vm: AuviaModel) {
                 if (warning.isNotEmpty()) item { Text(warning, color = MaterialTheme.colorScheme.error) }
                 if (reviewing) item {
                     val matches = selected.count { it in existing }
+                    if (preview != null && selected.isNotEmpty() && preview.selected(selected).repeatedTextIndices().isNotEmpty())
+                        Text("Your selection includes repeated text. Each copy will be saved.")
                     if (matches > 0) Text("$matches selected items already exist. Importing will keep both copies.")
                     Text(if (selected.isEmpty()) "Import selected workspace settings, memory, project knowledge and skills? Existing customized settings and items stay unchanged."
                     else "Add " + selected.size + " independent copies" +
@@ -403,9 +436,13 @@ fun BackupControls(vm: AuviaModel) {
                         val subset = if (selected.isEmpty()) Transfer(emptyList(), emptyList()) else preview.selected(selected)
                         val chosen = if (includeHistory) subset else subset.copy(noteHistories = emptyList())
                         val incoming = (carried ?: WorkspacePack(chosen)).selectedCopy(chosen, includeWorkspaceExtras, includeProjectHistory)
-                        val merged = runCatching { incoming.addTo(vm.state) }.getOrNull()
+                        val before = vm.state
+                        val merged = runCatching { incoming.addTo(before) }.getOrNull()
                         if (merged == null) {
                             warning = "Nothing was imported. The selected chats, notes, histories, memory, project knowledge or skills would exceed workspace limits."
+                            reviewing = false
+                        } else if (merged == before) {
+                            warning = "No changes to save. Matching items and existing settings were kept."
                             reviewing = false
                         } else {
                             vm.update(merged)
@@ -415,7 +452,7 @@ fun BackupControls(vm: AuviaModel) {
                             vm.notice = "Saving imported copies locally…"
                             scope.launch {
                                 try {
-                                    vm.notice = if (vm.awaitWorkspaceSaved(expected)) "Imported copies saved to this encrypted workspace."
+                                    vm.notice = if (vm.awaitWorkspaceSaved(expected)) restoreReceipt(before, expected)
                                         else "Copies were added, but the exact save is not confirmed. Check local save status before removing the old app."
                                 } finally { running = false }
                             }
@@ -479,4 +516,3 @@ fun BackupControls(vm: AuviaModel) {
             }
         })
 }
-

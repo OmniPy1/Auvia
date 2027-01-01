@@ -68,4 +68,23 @@ class BackupTest {
         assertEquals(setOf(1), changed.existingItems(existing))
         assertTrue(changed.existingItems(Workspace()).isEmpty())
     }
+
+    @Test fun newTextSelectionKeepsFirstCopyAndDistinctDrafts() {
+        val data = Transfer(listOf(original, original.copy(draft = "changed"), original),
+            listOf("new", "new", "existing"))
+        val current = Workspace(notes = listOf("existing"))
+        assertEquals(setOf(2, 4), data.repeatedTextIndices())
+        val selected = data.selected((0 until data.size).toSet() - data.existingItems(current) - data.repeatedTextIndices())
+        assertEquals(listOf(original.draft, "changed"), selected.chats.map { it.draft })
+        assertEquals(listOf("new"), selected.notes)
+        assertEquals(6, data.size)
+    }
+
+    @Test fun restoreReceiptCountsOnlyAddedItemsWithoutExposingContent() {
+        val before = Workspace(notes = listOf("existing"))
+        val receipt = restoreReceipt(before, archive.addTo(before))
+        assertTrue(receipt.contains("1 chat · 2 notes"))
+        assertFalse(receipt.contains("Private note"))
+        assertFalse(receipt.contains(original.draft))
+    }
 }
