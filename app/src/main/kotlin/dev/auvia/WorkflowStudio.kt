@@ -14,11 +14,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-
-private val workflowLock = Mutex()
 
 @Composable
 internal fun WorkflowStudio(vm: AuviaModel) {
@@ -27,7 +24,7 @@ internal fun WorkflowStudio(vm: AuviaModel) {
         return
     }
     val context = LocalContext.current.applicationContext
-    val vault = remember(context) { SealedRecord(context, "workflows_v1", "auvia.workflows.v1") }
+    val vault = remember(context) { workflowVault(context) }
     val scope = rememberCoroutineScope()
     var saved by remember { mutableStateOf<WorkflowBook?>(null) }
     var load by remember { mutableIntStateOf(0) }
@@ -36,7 +33,7 @@ internal fun WorkflowStudio(vm: AuviaModel) {
     LaunchedEffect(load) {
         storage = "Opening workflows…"
         try {
-            saved = withContext(Dispatchers.IO) { workflowLock.withLock { WorkflowBook.decode(vault.read()) } }
+            saved = readWorkflowBook(context)
             storage = ""
         } catch (e: CancellationException) {
             throw e
@@ -194,6 +191,9 @@ internal fun WorkflowStudio(vm: AuviaModel) {
             }
         }
         item {
+            WorkflowSchedule(vm, book, plan?.takeIf { it == previous && ready }, controls) { undo = it }
+        }
+        item {
             AuviaPanel {
                 Text("Transfer a workflow", style = MaterialTheme.typography.titleMedium)
                 Text("Copy the definition or paste JSON to review. It includes skill names, revisions and operations. Drafts and credentials stay out. Only matching local skills can run.")
@@ -220,14 +220,7 @@ internal fun WorkflowStudio(vm: AuviaModel) {
             title = { Text("Review " + result.plan.name) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        (0..result.results.size).forEach { i ->
-                            AuviaChip(page == i, { page = i }, if (i == 0) "Original" else "Step $i")
-                        }
-                    }
-                    Text(if (page == 0) "Original draft" else result.plan.stages[page - 1].name)
-                    SelectionContainer { Text(if (page == 0) result.before else result.results[page - 1]) }
-                    if (result.after == result.before) Text("The final draft is unchanged.")
+                    WorkflowPages(result, page) { page = it }
                     if (!vm.temporary && vm.chat.folder.isNotBlank() && page == result.results.size) {
                         val title = ("Workflow · " + result.plan.name).take(100)
                         TextButton(enabled = controls && result.canApply(vm.chat, plan, skills) && vm.state.newProjectWork(vm.chat.folder, title, result.after, 1L) != null, onClick = {
@@ -267,4 +260,17 @@ internal fun WorkflowStudio(vm: AuviaModel) {
             },
             dismissButton = { TextButton(onClick = { removal = null }) { Text("Cancel") } })
     }
+}
+
+
+@Composable
+internal fun WorkflowPages(result: WorkflowReview, page: Int, onPage: (Int) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        (0..result.results.size).forEach { i ->
+            AuviaChip(page == i, { onPage(i) }, if (i == 0) "Original" else "Step $i")
+        }
+    }
+    Text(if (page == 0) "Original draft" else result.plan.stages[page - 1].name)
+    SelectionContainer { Text(if (page == 0) result.before else result.results[page - 1]) }
+    if (result.after == result.before) Text("The final draft is unchanged.")
 }

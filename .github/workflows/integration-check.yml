@@ -42,6 +42,7 @@ jobs:
       - name: Build only an ephemeral emulator fixture
         run: |
           gradle --console=plain -PauviaPersonal=true :app:assembleRelease
+          gradle --console=plain :app:assembleDebug :app:assembleDebugAndroidTest
           gradle --stop
           sudo chown "$(id -un)" /dev/kvm
           mkdir owner-handoff
@@ -89,3 +90,7 @@ jobs:
             sleep 5
             adb shell dumpsys activity activities | grep -E '(ResumedActivity|topResumedActivity)' | grep -F 'dev.auvia.personal/'
             timeout -k 5s 2m python3 .github/check-personal-tablet.py after
+            adb install app/build/outputs/apk/debug/app-debug.apk
+            adb install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            timeout -k 10s 5m adb shell am instrument -w -e class dev.auvia.PersonalSpeechTest dev.auvia.debug.test/dev.auvia.AuviaTestRunner | tee "$RUNNER_TEMP/speech-result.txt"
+            grep -F 'OK (1 test)' "$RUNNER_TEMP/speech-result.txt"

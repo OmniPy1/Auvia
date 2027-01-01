@@ -143,7 +143,7 @@ private fun DockItem(tab: Shortcut, selected: Boolean, highlight: Boolean, dragg
         focused -> colors.primary
         highlight -> active
         style.highContrast -> colors.onSurface
-        else -> colors.onSurface.copy(alpha = .59f)
+        else -> colors.onSurfaceVariant
     }, animationSpec = if (ms == 0) snap() else tween(ms * 2 / 3), label = "Navigation ink")
     val scale by animateFloatAsState(when {
         ms == 0 -> 1f
@@ -162,14 +162,15 @@ private fun DockItem(tab: Shortcut, selected: Boolean, highlight: Boolean, dragg
     val back = if (individual && prefs.capsule && selected)
         Modifier.background(colors.onSurface.copy(alpha = if (style.highContrast) .19f else .085f),
             RoundedCornerShape(50)) else Modifier
-    Column(modifier.heightIn(min = 48.dp).then(action).then(back).padding(vertical = 6.dp),
+    val focusRing = if (focused) Modifier.border(2.dp, colors.primary, RoundedCornerShape(50)) else Modifier
+    Column(modifier.heightIn(min = 48.dp).then(action).then(back).then(focusRing).padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Icon(if (highlight) tab.mark.vector else tab.mark.outline, if (labels) null else title,
             Modifier.size(prefs.iconSize.dp).scale(scale), tint = ink)
         if (labels) {
             Spacer(Modifier.height(3.dp))
             Text(title, color = ink, style = MaterialTheme.typography.labelMedium,
-                maxLines = 1, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+                maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
         }
     }
 }
@@ -204,8 +205,9 @@ private fun FloatingDock(wide: Boolean, page: Place, prefs: DockPrefs, onHover: 
         val label = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
         val measurer = rememberTextMeasurer()
         val titles = LocalDockTitles.current
+        val labelPadding = with(androidx.compose.ui.platform.LocalDensity.current) { 6.dp.roundToPx() }
         val labels = prefs.labels && prefs.tabs.all {
-            measurer.measure(titles[it.place] ?: it.place.title, style = label, maxLines = 1).size.width + 6 <=
+            measurer.measure(titles[it.place] ?: it.place.title, style = label, maxLines = 1).size.width + labelPadding <=
                 constraints.maxWidth / (if (wide) 1 else count)
         }
         if (wide) {
@@ -236,7 +238,7 @@ private fun DockRow(page: Place, prefs: DockPrefs, labels: Boolean, prefix: Stri
     val style = LocalStyle.current
     val ms = style.transitionMs
     val colors = MaterialTheme.colorScheme
-    val fill = colors.onSurface.copy(alpha = (if (style.highContrast) .18f else .08f) * style.alpha)
+    val fill = colors.onSurface.copy(alpha = if (style.highContrast) .19f else .085f * style.alpha)
     val navigate by rememberUpdatedState(select)
     val showPreview by rememberUpdatedState(onHover)
     val vibrate by rememberUpdatedState(prefs.haptics)

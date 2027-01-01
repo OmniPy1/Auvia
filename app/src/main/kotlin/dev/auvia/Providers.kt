@@ -27,7 +27,8 @@ private val keyPages = linkedMapOf(
     Route.COHERE to "https://dashboard.cohere.com/api-keys",
     Route.PERPLEXITY to "https://www.perplexity.ai/settings/api",
     Route.FIREWORKS to "https://fireworks.ai",
-    Route.CEREBRAS to "https://cloud.cerebras.ai"
+    Route.CEREBRAS to "https://cloud.cerebras.ai",
+    Route.OPENROUTER to "https://openrouter.ai/settings/keys"
 )
 
 @Composable
@@ -92,6 +93,8 @@ internal fun OnlineControls(vm: AuviaModel) {
     }
     key(route, host) {
         if (route.direct) {
+            if (route == Route.OPENROUTER) Text("Optional gateway. OpenRouter and a downstream inference provider receive your input. Auto never selects this route.",
+                style = MaterialTheme.typography.bodyMedium)
             ProviderKey(vm, route, host, enabled)
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -124,6 +127,8 @@ internal fun OnlineControls(vm: AuviaModel) {
         OutlinedButton(onClick = { review = true }, enabled = enabled && canList) {
             Text(if (vm.listing) "Loading…" else "Load models")
         }
+        if (canList && !vm.temporary && !vm.localOnly && !networkPolicy.offline && vm.model.isNotBlank())
+            ProviderCheck(vm, route, host, vm.model.trim(), enabled)
         if (review) ActionSheet(onDismissRequest = { review = false }, scrollBody = true,
             title = { Text("Load models from " + route.label + "?") },
             text = {
@@ -221,7 +226,7 @@ private fun ProviderKey(vm: AuviaModel, route: Route, host: String, enabled: Boo
             else "Saved encrypted on this phone. Saving sends nothing.", style = MaterialTheme.typography.bodySmall)
         if (route != Route.CUSTOM) Text("Use an API key from your own provider account. A chat subscription may not include API access.",
             style = MaterialTheme.typography.bodySmall)
-        Button(enabled = enabled && route.accepts(host) && validProviderKey(draft), onClick = {
+        Button(enabled = enabled && route.accepts(host) && validRouteKey(route, draft), onClick = {
             vm.saveKey(draft)
             draft = ""
         }) { Text("Save key on phone") }

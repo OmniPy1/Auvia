@@ -22,6 +22,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
@@ -40,6 +42,9 @@ internal fun PageSurface(page: Place, dock: DockPrefs, hover: Shortcut?, enabled
     val colors = MaterialTheme.colorScheme
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val index = dock.tabs.indexOfFirst { it.place == page }
+    val title = LocalDockTitles.current[page] ?: page.title
+    val canGoBack = page == Place.CHAT || index > 0
+    val canGoForward = index >= 0 && index < dock.tabs.lastIndex
     val move by rememberUpdatedState(open)
     val reveal by rememberUpdatedState(drawer)
     val scope = rememberCoroutineScope()
@@ -53,7 +58,7 @@ internal fun PageSurface(page: Place, dock: DockPrefs, hover: Shortcut?, enabled
     val face = if (page == Place.CHAT) Modifier.clip(RoundedCornerShape(
         topStart = (LocalStyle.current.corner * 1.55f).dp, topEnd = (LocalStyle.current.corner * 1.55f).dp
     )).background(colors.surfaceContainerLow) else Modifier
-    Box(Modifier.fillMaxSize().testTag("page-" + page.name)
+    Box(Modifier.fillMaxSize().testTag("page-" + page.name).semantics { paneTitle = title }
         .pointerInput(page, dock, enabled, rtl, ms) {
             if (!enabled || (index == -1 && page != Place.CHAT)) return@pointerInput
             awaitEachGesture {
@@ -86,12 +91,17 @@ internal fun PageSurface(page: Place, dock: DockPrefs, hover: Shortcut?, enabled
                             if (change.uptimeMillis - first.uptimeMillis >= viewConfiguration.longPressTimeoutMillis) break
                             if (delta.getDistance() < viewConfiguration.touchSlop) continue
                             if (abs(delta.x) < abs(delta.y) * 1.65f) break
+                            // Leave outward drags at a boundary to the parent.
+                            val backwards = if (rtl) delta.x < 0 else delta.x > 0
+                            if (if (backwards) !canGoBack else !canGoForward) break
                             returnJob?.cancel()
                             returnJob = null
                             active = true
                         }
                         change.consume()
-                        drag = if (ms == 0) 0f else delta.x.coerceIn(-width, width) * .62f
+                        val logical = if (rtl) -delta.x else delta.x
+                        val offset = logical.coerceIn(if (canGoForward) -width else 0f, if (canGoBack) width else 0f)
+                        drag = if (ms == 0) 0f else offset * (if (rtl) -.62f else .62f)
                     }
                 } finally {
                     if (active) {
@@ -111,15 +121,15 @@ internal fun PageSurface(page: Place, dock: DockPrefs, hover: Shortcut?, enabled
         // Fixed hit-test coordinates: moving the visible layer must not also
         // move the pointer recognizer's origin underneath the user's finger.
         Box(Modifier.fillMaxSize().graphicsLayer { translationX = if (ms == 0) 0f else drag }.then(face)) {
-        val background = if (page == Place.CHAT) colors.surfaceContainerLow else colors.surface
-        Box(Modifier.fillMaxSize().padding(horizontal = dock.margin.dp).drawWithContent {
-            drawContent()
-            if (shade.value > 0f) drawRect(background, alpha = shade.value)
-        }) { body() }
-        (hover ?: last)?.let { tab ->
-            Icon(tab.mark.vector, null, Modifier.align(Alignment.Center)
-                .size(56.dp).graphicsLayer { alpha = shade.value * .58f }, tint = colors.onSurface)
-        }
+            val background = if (page == Place.CHAT) colors.surfaceContainerLow else colors.surface
+            Box(Modifier.fillMaxSize().padding(horizontal = dock.margin.dp).drawWithContent {
+                drawContent()
+                if (shade.value > 0f) drawRect(background, alpha = shade.value)
+            }) { body() }
+            (hover ?: last)?.let { tab ->
+                Icon(tab.mark.vector, null, Modifier.align(Alignment.Center)
+                    .size(56.dp).graphicsLayer { alpha = shade.value * .58f }, tint = colors.onSurface)
+            }
         }
     }
 }

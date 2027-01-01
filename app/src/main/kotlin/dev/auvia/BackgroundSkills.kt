@@ -41,8 +41,12 @@ private const val QUEUE = "auvia.local.skill.v1"
 // WorkManager stores only opaque IDs and bindings. Include the complete recipe so a removed
 // and re-created skill cannot silently reuse an old name and revision with different behavior.
 internal fun skillBinding(nonce: String, id: String, skill: SkillRecipe, value: String): String {
+    return draftBinding(listOf(nonce, id, skill.name, skill.revision.toString(), skill.steps.joinToString { it.name }, value))
+}
+
+internal fun draftBinding(fields: List<String>): String {
     val digest = MessageDigest.getInstance("SHA-256")
-    for (field in listOf(nonce, id, skill.name, skill.revision.toString(), skill.steps.joinToString { it.name }, value)) {
+    for (field in fields) {
         digest.update(field.length.toString().toByteArray())
         digest.update(':'.code.toByte())
         digest.update(field.toByteArray())

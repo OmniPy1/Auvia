@@ -72,28 +72,41 @@ private fun DataInputStream.frame(code: String, role: String, client: ByteArray,
 
 /** Authenticated, direction-bound exchange; payload is encrypted with the existing AES-GCM text-backup codec.
  * Only the explicitly selected text scope goes over the socket. No credentials or settings. */
-internal fun exchangeLanFrames(socket: Socket, host: Boolean, code: String, local: ByteArray): ByteArray {
+internal fun exchangeLanFrames(socket: Socket, host: Boolean, code: String, local: ByteArray,
+    enrolled: ((String) -> Unit)? = null
+): ByteArray {
     require(validPairingCode(code) && local.size <= MAX_SYNC_BYTES)
+    require(enrolled == null || local.isEmpty())
+    // A pairing-only handshake must never authenticate a legacy one-time exchange.
+    val magic = if (enrolled == null) syncMagic else "AUVIA-ADD-1".toByteArray(Charsets.US_ASCII)
+    val auth = if (enrolled == null) code else pairingKey(code, "enroll")
+    fun finish(remote: ByteArray, client: ByteArray, server: ByteArray): ByteArray {
+        if (enrolled != null) {
+            require(remote.isEmpty())
+            enrolled(pairingKey(code, "device", client + server))
+        }
+        return remote
+    }
     socket.soTimeout = 20_000
     val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
     val out = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
     if (host) {
-        require(input.exact(syncMagic.size).contentEquals(syncMagic))
+        require(input.exact(magic.size).contentEquals(magic))
         val client = input.exact(16)
         val server = ByteArray(16).also(syncRandom::nextBytes)
-        out.write(server); out.write(syncProof(code, "host", client, server)); out.flush()
-        confirmProof(input.exact(32), syncProof(code, "join", client, server))
-        val remote = input.frame(code, "join-data", client, server)
-        out.frame(local, code, "host-data", client, server)
-        return remote
+        out.write(server); out.write(syncProof(auth, "host", client, server)); out.flush()
+        confirmProof(input.exact(32), syncProof(auth, "join", client, server))
+        val remote = input.frame(auth, "join-data", client, server)
+        out.frame(local, auth, "host-data", client, server)
+        return finish(remote, client, server)
     } else {
         val client = ByteArray(16).also(syncRandom::nextBytes)
-        out.write(syncMagic); out.write(client); out.flush()
+        out.write(magic); out.write(client); out.flush()
         val server = input.exact(16)
-        confirmProof(input.exact(32), syncProof(code, "host", client, server))
-        out.write(syncProof(code, "join", client, server)); out.flush()
-        out.frame(local, code, "join-data", client, server)
-        return input.frame(code, "host-data", client, server)
+        confirmProof(input.exact(32), syncProof(auth, "host", client, server))
+        out.write(syncProof(auth, "join", client, server)); out.flush()
+        out.frame(local, auth, "join-data", client, server)
+        return finish(input.frame(auth, "host-data", client, server), client, server)
     }
 }
 
@@ -101,13 +114,21 @@ internal fun sealSyncTransfer(transfer: Transfer, code: String): ByteArray {
     require(validPairingCode(code))
     if (transfer.size == 0) return ByteArray(0)
     val password = code.toCharArray()
-    return try { TextBackup.seal(transfer, password) } finally { password.fill('\u0000') }
+    return try {
+        if (transfer.includesHistory) PackBackup.seal(WorkspacePack(transfer), password)
+        else TextBackup.seal(transfer, password)
+    } finally { password.fill('\u0000') }
 }
-internal fun openSyncTransfer(bytes: ByteArray, code: String): Transfer {
+internal fun openSyncTransfer(bytes: ByteArray, code: String, allowHistory: Boolean = false): Transfer {
     require(validPairingCode(code))
     if (bytes.isEmpty()) return Transfer(emptyList(), emptyList())
     val password = code.toCharArray()
-    return try { TextBackup.open(ByteArrayInputStream(bytes), password) } finally { password.fill('\u0000') }
+    return try {
+        if (!allowHistory) TextBackup.open(ByteArrayInputStream(bytes), password)
+        else openCopy(bytes, password).also {
+            require(!it.hasWorkspaceExtras() && it.summary.isEmpty() && it.look.isEmpty() && !it.useSummary)
+        }.transfer
+    } finally { password.fill('\u0000') }
 }
 
 /** Explicit copy-only merge. Exact visible-content duplicates are excluded; changed items
@@ -140,8 +161,13 @@ internal class LanSyncSession : Closeable {
         val all = synchronized(this) { closed = true; sockets.toList().also { sockets.clear() } }
         all.forEach { runCatching { it.close() } }
     }
-    suspend fun exchange(link: WifiSyncLink, peer: Inet4Address?, code: String, data: Transfer): Transfer =
+    suspend fun exchange(
+        link: WifiSyncLink, peer: Inet4Address?, code: String, data: Transfer,
+        paired: Boolean = false, enrolled: ((String) -> Unit)? = null
+    ): Transfer =
         withContext(Dispatchers.IO) {
+            require(!data.includesHistory || paired)
+            require(enrolled == null || (!paired && data.size == 0))
             networkPolicy.registerSession(this@LanSyncSession)
             try {
                 val encrypted = sealSyncTransfer(data, code)
@@ -163,12 +189,19 @@ internal class LanSyncSession : Closeable {
                     }
                 }
                 networkPolicy.requireOnline()
-                val received = exchangeLanFrames(socket, peer == null, code, encrypted)
+                val received = exchangeLanFrames(socket, peer == null, code, encrypted, enrolled)
                 networkPolicy.requireOnline()
-                openSyncTransfer(received, code)
+                openSyncTransfer(received, code, allowHistory = paired)
             } finally {
                 close()
                 networkPolicy.unregisterSession(this@LanSyncSession)
             }
         }
 }
+
+internal fun Workspace.syncOffer(chatsEnabled: Boolean, notesEnabled: Boolean, historyEnabled: Boolean = false) =
+    Transfer(if (chatsEnabled) chats else emptyList(), if (notesEnabled) notes else emptyList(),
+        if (notesEnabled && historyEnabled) noteHistoryRows() else emptyList())
+
+internal fun Transfer.syncSelection(indices: Set<Int>, keepHistory: Boolean = false): Transfer =
+    selected(indices).let { if (keepHistory) it else it.copy(noteHistories = emptyList()) }

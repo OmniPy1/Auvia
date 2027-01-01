@@ -26,8 +26,32 @@ internal fun LanSyncControls(vm: AuviaModel) {
     var sendNotes by remember { mutableStateOf(false) }
     var reviewStart by remember { mutableStateOf<Boolean?>(null) }
     var applying by remember { mutableStateOf(false) }
+    val store = remember(context) { LanSyncDevices(context) }
+    var devices by remember { mutableStateOf<List<SyncDevice>?>(null) }
+    var selected by remember { mutableStateOf<SyncDevice?>(null) }
+    var revoke by remember { mutableStateOf<SyncDevice?>(null) }
+    var pairing by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
+    var sendHistory by remember { mutableStateOf(false) }
+    var managing by remember { mutableStateOf(false) }
+    LaunchedEffect(store) {
+        try { devices = store.list() }
+        catch (e: CancellationException) { throw e }
+        catch (_: Exception) { status = "Saved devices unavailable. One-time sync is still available." }
+    }
+    fun resetScope() {
+        sendChats = false
+        sendNotes = false
+        sendHistory = false
+        code = ""
+        address = ""
+        reviewStart = null
+    }
     val scopeReady = vm.loaded && vm.foreground && !vm.busy && !vm.importing && !vm.temporary && !networkPolicy.offline
-    val ready = scopeReady && vm.attachment == null && active == null && incoming == null && !applying
+    val idle = active == null && incoming == null && !applying && !managing
+    val ready = scopeReady && vm.attachment == null && idle
+    val label = name.trim()
+    val validName = validSyncName(label) && devices?.none { it.name.equals(label, ignoreCase = true) } == true
     fun cancel() {
         active?.close()
         job?.cancel()
@@ -37,7 +61,8 @@ internal fun LanSyncControls(vm: AuviaModel) {
         hostAddress = ""
         code = ""
         incoming = null
-        reviewStart = null
+        resetScope()
+        revoke = null
     }
     DisposableEffect(Unit) { onDispose { active?.close(); job?.cancel() } }
     LaunchedEffect(vm.foreground, networkPolicy.offline) {
@@ -47,16 +72,21 @@ internal fun LanSyncControls(vm: AuviaModel) {
         }
     }
     fun start(host: Boolean) {
-        if (!ready) return
+        if (!ready || (pairing && !validName)) return
+        val device = selected
+        val adding = pairing
+        val deviceName = label
         val link = runCatching { wifiSyncLink(context) }.getOrNull()
         if (link == null) { status = "Connect both devices to an IPv4 Wi-Fi network."; return }
         val peer = if (host) null else privateLanAddress(address.trim())
-        if (!host && (peer == null || !sameLanSubnet(link.address, peer, link.prefix) || !validPairingCode(code))) {
+        if (!host && (peer == null || !sameLanSubnet(link.address, peer, link.prefix) || (device == null && !validPairingCode(code)))) {
             status = "Check the one-time pairing code and the other device’s private Wi-Fi address."
             return
         }
-        val secret = if (host) newPairingCode() else code
-        val outgoing = Transfer(if (sendChats) vm.state.chats else emptyList(), if (sendNotes) vm.state.notes else emptyList())
+        val secret = if (device != null) "" else if (host) newPairingCode() else code
+        val outgoing = vm.state.syncOffer(sendChats && !adding, sendNotes && !adding,
+            sendHistory && device != null)
+        resetScope()
         val session = LanSyncSession()
         active = session
         hostCode = if (host) secret else ""
@@ -66,17 +96,37 @@ internal fun LanSyncControls(vm: AuviaModel) {
         job = scope.launch {
             val timer = launch { delay(120_000L); session.close() }
             try {
-                val result = session.exchange(link, peer, secret, outgoing)
+                val key = if (device == null) secret else store.acquire(device, session)
+                ensureActive()
+                if (active !== session || !vm.foreground || networkPolicy.offline) return@launch
+                var newKey: String? = null
+                val enroll: ((String) -> Unit)? = if (adding) ({ value: String -> newKey = value }) else null
+                val result = session.exchange(link, peer, key, outgoing, paired = device != null, enrolled = enroll)
                 if (active === session && vm.foreground && !networkPolicy.offline) {
-                    incoming = result
-                    status = "Encrypted exchange authenticated. Review received copies before saving."
+                    if (adding) {
+                        managing = true
+                        hostCode = ""
+                        devices = store.add(deviceName, requireNotNull(newKey))
+                        pairing = false
+                        name = ""
+                        status = "Saved $deviceName locally. Check both device lists before syncing."
+                    } else if (result.size == 0) {
+                        status = "Authenticated exchange complete. No incoming items."
+                    } else {
+                        incoming = result
+                        status = "Encrypted exchange authenticated. Review received copies before saving."
+                    }
                 }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) {
-                if (active === session) status = "Could not complete the exchange. Verify the code, Wi-Fi and data size; no received content was saved."
+                if (active === session) status = if (adding)
+                    "Pairing failed. Check storage, code and Wi-Fi. If only one device saved the pairing, revoke it and retry."
+                else "Exchange failed. Check device selection, code, Wi-Fi and size limits. No incoming items saved."
             } finally {
                 timer.cancel()
                 session.close()
+                managing = false
+                if (device != null) withContext(NonCancellable) { store.release(device, session) }
                 if (active === session) {
                     active = null
                     job = null
@@ -89,47 +139,114 @@ internal fun LanSyncControls(vm: AuviaModel) {
 
     HorizontalDivider()
     Text("Sync with another device", style = MaterialTheme.typography.titleMedium)
-    Text("Direct encrypted Wi-Fi exchange of selected text scope. No cloud server or stored pairing code. Both devices must open Auvia and approve the exchange.")
+    Text("Both devices must approve each encrypted Wi-Fi exchange. No cloud, discovery or automatic connections.")
     if (networkPolicy.offline) Text("Strict offline mode blocks sync.")
     if (vm.temporary) Text("Return to a regular conversation before syncing.")
+    if (idle && vm.loaded && vm.foreground) {
+        devices?.let { saved ->
+            Text("Saved devices", style = MaterialTheme.typography.labelLarge)
+            saved.forEach { device ->
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    TextButton(modifier = Modifier.weight(1f), enabled = ready, onClick = {
+                        resetScope()
+                        pairing = false
+                        selected = device
+                    }) { Text(if (device == selected) "Selected · ${device.name}" else device.name) }
+                    TextButton(onClick = { revoke = device }) { Text("Revoke") }
+                }
+            }
+            if (ready && !pairing && saved.size < MAX_SYNC_DEVICES) {
+                OutlinedButton(onClick = { resetScope(); selected = null; pairing = true }) { Text("Pair a new device") }
+            }
+        }
+    }
+    revoke?.let { device ->
+        ActionSheet(onDismissRequest = { revoke = null }, title = { Text("Revoke ${device.name}?") },
+            text = { Text("Remove this device’s local pairing key and stop any active session with it. Copies already saved on either device remain. Revoke the entry on the other device separately.") },
+            confirmButton = { Button(onClick = {
+                revoke = null
+                managing = true
+                selected = null
+                pairing = false
+                resetScope()
+                scope.launch {
+                    try {
+                        devices = store.revoke(device)
+                        status = "Revoked ${device.name} on this device."
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { status = "Could not verify revocation. Retry before syncing." }
+                    finally { managing = false }
+                }
+            }) { Text("Revoke locally") } },
+            dismissButton = { TextButton(onClick = { revoke = null }) { Text("Cancel") } })
+    }
+    val mode = when {
+        pairing -> "pairing"
+        selected != null -> "sync with ${selected?.name}"
+        else -> "one-time sync"
+    }
     if (ready) {
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Checkbox(sendChats, { sendChats = it })
-            Text("Share my chats (${vm.state.chats.size})")
+        if (pairing || selected != null) {
+            TextButton(onClick = { resetScope(); selected = null; pairing = false }) { Text("Use one-time sync") }
         }
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Checkbox(sendNotes, { sendNotes = it })
-            Text("Share my notes (${vm.state.notes.size})")
+        if (pairing) {
+            Text("Choose Pair a new device on both screens. Only a local name and encrypted pairing key are saved.")
+            OutlinedTextField(name, { name = it.take(40) }, Modifier.fillMaxWidth(),
+                label = { Text("Unique local name for other device") }, singleLine = true,
+                isError = name.isNotEmpty() && !validName)
+        } else {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Checkbox(sendChats, { sendChats = it })
+                Text("Share my chats (${vm.state.chats.size})")
+            }
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Checkbox(sendNotes, { sendNotes = it; sendHistory = false })
+                Text("Share my notes (${vm.state.notes.size})")
+            }
+            if (selected != null && sendNotes && vm.state.noteRevisions.any { it != NoteRevisions() }) {
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(sendHistory, { sendHistory = it })
+                    Text("Include undo and redo history, including removed text")
+                }
+            }
+            Text("Leave both unchecked to receive only. Keys, settings, memory and project files stay local. History requires a saved device.", style = MaterialTheme.typography.bodySmall)
         }
-        Text("Unchecked categories stay on this device. Keys, settings, memory, note history and project files are excluded.", style = MaterialTheme.typography.bodySmall)
-        Button(onClick = { reviewStart = true }) { Text("Host one-time sync") }
+        Button(enabled = !pairing || validName, onClick = { reviewStart = true }) { Text("Host $mode") }
         OutlinedTextField(address, { address = it.take(15) }, Modifier.fillMaxWidth(),
             label = { Text("Other device’s Wi-Fi IPv4 address") }, singleLine = true)
-        OutlinedTextField(code, { code = it.trim().lowercase(java.util.Locale.ROOT).take(32) }, Modifier.fillMaxWidth(),
-            label = { Text("One-time pairing code") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
-        OutlinedButton(enabled = privateLanAddress(address.trim()) != null && validPairingCode(code),
-            onClick = { reviewStart = false }) { Text("Join one-time sync") }
+        if (selected == null) {
+            OutlinedTextField(code, { code = it.trim().lowercase(java.util.Locale.ROOT).take(32) }, Modifier.fillMaxWidth(),
+                label = { Text("One-time pairing code") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+        }
+        OutlinedButton(enabled = privateLanAddress(address.trim()) != null && (selected != null || validPairingCode(code)) && (!pairing || validName),
+            onClick = { reviewStart = false }) { Text("Join $mode") }
     }
     reviewStart?.let { host ->
-        ActionSheet(onDismissRequest = { reviewStart = null }, title = { Text("Approve encrypted exchange") },
-            text = { Text("Send ${if (sendChats) vm.state.chats.size else 0} chats and ${if (sendNotes) vm.state.notes.size else 0} notes to the paired Wi-Fi device. The other device may retain its copies. Nothing is uploaded to an AI or cloud provider.") },
-            confirmButton = { Button(enabled = ready, onClick = { reviewStart = null; start(host) }) { Text("Exchange once") } },
+        val endpoint = if (host) "Listen for up to 90 seconds" else "Connect to ${address.trim()}"
+        ActionSheet(onDismissRequest = { reviewStart = null }, title = { Text("Approve $mode") },
+            text = { Text(if (pairing) "$endpoint and save a pairing key for $label on this device. No chats or notes will be exchanged."
+                else "$endpoint. Send ${if (sendChats) vm.state.chats.size else 0} chats and ${if (sendNotes) vm.state.notes.size else 0} notes " +
+                    (if (sendHistory) "with undo and redo versions, including removed text." else "without history.") +
+                    " The other device may retain its copies.") },
+            confirmButton = { Button(enabled = ready, onClick = { reviewStart = null; start(host) }) { Text(if (pairing) "Pair and save" else "Exchange once") } },
             dismissButton = { TextButton(onClick = { reviewStart = null }) { Text("Cancel") } })
     }
     if (active != null) {
+        if (hostAddress.isNotEmpty() && hostCode.isEmpty()) Text("Host address · $hostAddress")
         if (hostCode.isNotEmpty()) {
             Text("Enter on the other device:", style = MaterialTheme.typography.labelMedium)
             SelectionContainer { Text(hostAddress + "\n" + hostCode) }
             Text("Treat this one-time code as a secret. It expires when the session ends.", style = MaterialTheme.typography.bodySmall)
         }
         LinearProgressIndicator(Modifier.fillMaxWidth())
-        OutlinedButton(onClick = { cancel(); status = "Sync cancelled. No received content was saved." }) { Text("Cancel sync") }
+        OutlinedButton(enabled = !managing, onClick = { cancel(); status = "Sync cancelled. No received content was saved." }) { Text("Cancel sync") }
     }
     incoming?.let { transfer ->
         val duplicate = transfer.existingItems(vm.state)
         Text("Received ${transfer.chats.size} chats and ${transfer.notes.size} notes · ${duplicate.size} already present")
         Text("Review all received items. Changed or older versions are offered as separate copies; no local items are overwritten or deleted. Previously deleted content may be present in the other device’s copies.", style = MaterialTheme.typography.bodySmall)
         var preview by remember(transfer) { mutableStateOf(false) }
+        var keepHistory by remember(transfer) { mutableStateOf(false) }
         var chosen by remember(transfer) { mutableStateOf(emptySet<Int>()) }
         Button(onClick = { preview = true }, enabled = scopeReady && !applying) { Text("Review received items") }
         TextButton(enabled = !applying, onClick = { incoming = null; status = "Received items discarded." }) { Text("Discard received items") }
@@ -138,6 +255,12 @@ internal fun LanSyncControls(vm: AuviaModel) {
                 title = { Text("Choose copies to keep") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (transfer.includesHistory) {
+                            Row {
+                                Checkbox(keepHistory, { keepHistory = it }, enabled = !applying)
+                                Text("Keep undo and redo history for selected notes, including removed text")
+                            }
+                        }
                         transfer.chats.forEachIndexed { i, chat ->
                             Row {
                                 Checkbox(i in chosen, onCheckedChange = { if (it) chosen += i else chosen -= i }, enabled = i !in duplicate && !applying)
@@ -151,14 +274,19 @@ internal fun LanSyncControls(vm: AuviaModel) {
                             val index = transfer.chats.size + i
                             Row {
                                 Checkbox(index in chosen, onCheckedChange = { if (it) chosen += index else chosen -= index }, enabled = index !in duplicate && !applying)
-                                SelectionContainer { Text(note.take(1200)) }
+                                Column(Modifier.weight(1f)) {
+                                    SelectionContainer { Text(note.take(1200)) }
+                                    transfer.noteHistories.getOrNull(i)?.let { row ->
+                                        Text("${row.past.size} undo · ${row.future.size} redo versions")
+                                    }
+                                }
                             }
                         }
                         Text("Previews show up to 1,200 characters per item. Selected full text is saved on this device only.")
                     }
                 }, confirmButton = {
                     Button(enabled = chosen.isNotEmpty() && scopeReady && !applying, onClick = {
-                        val next = runCatching { mergeSyncTransfer(transfer.selected(chosen), vm.state) }.getOrNull()
+                        val next = runCatching { mergeSyncTransfer(transfer.syncSelection(chosen, keepHistory), vm.state) }.getOrNull()
                         if (next == null) { status = "These items exceed workspace limits. Choose fewer."; return@Button }
                         applying = true
                         vm.importing = true

@@ -18,11 +18,15 @@ internal data class Workflow(val name: String, val stages: List<SkillRecipe>) {
 
     fun available(local: List<SkillRecipe>) = stages.all { it in local }
 
-    fun preview(chatId: String, draft: String, local: List<SkillRecipe>): WorkflowReview {
+    fun preview(
+        chatId: String, draft: String, local: List<SkillRecipe>,
+        beforeStage: (Int) -> Unit = {}
+    ): WorkflowReview {
         require(available(local))
         var text = draft
-        val results = stages.map {
-            text = it.run(text)
+        val results = stages.mapIndexed { index, skill ->
+            beforeStage(index)
+            text = skill.run(text)
             text
         }
         return WorkflowReview(this, chatId, draft, results)

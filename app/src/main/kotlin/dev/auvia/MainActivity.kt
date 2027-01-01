@@ -482,6 +482,7 @@ private fun WorkspaceScreen(vm: AuviaModel, requested: Place?, action: String, c
                                 }
                             }
                             if (request.route.direct) {
+                                if (request.route == Route.OPENROUTER) Text("OpenRouter forwards your input to an inference provider. Automatic fallback is disabled.")
                                 Text("Send once to " + request.route.label + " using its saved key. Usage charges may apply.")
                             }
                             Text("Review the exact message below, including any history and instructions. The destination may retain it.")

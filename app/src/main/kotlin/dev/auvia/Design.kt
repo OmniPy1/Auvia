@@ -273,6 +273,7 @@ internal data class ThemeDraft(val style: Appearance, val palette: Int) {
 
 @Composable
 fun AppearanceControls(vm: AuviaModel) {
+    ModCenter(vm)
     var editing by rememberSaveable { mutableStateOf(false) }
     val active = ThemeDraft.current(vm.state)
     PreferenceRow("Appearance Studio", active.style.finish.title + " · " + active.style.typePercent + "% text",
@@ -291,7 +292,7 @@ fun AppearanceControls(vm: AuviaModel) {
 }
 
 @Composable
-private fun ThemePreview(draft: ThemeDraft, section: Int) {
+internal fun ThemePreview(draft: ThemeDraft, section: Int) {
     val options = draft.style
     ApplyStyle(options, paletteFor(options, options.finish == Finish.BLACK, draft.palette)) {
         val colors = MaterialTheme.colorScheme

@@ -9,7 +9,7 @@ import org.junit.Test
 class MarketTest {
     @Test fun destinationsAndConsentMatchForAllProviders() {
         val fixed = Route.entries.filter { it.fixedOrigin.isNotEmpty() }
-        assertEquals(12, fixed.size)
+        assertEquals(13, fixed.size)
         for (route in fixed) {
             val req = Request(route, route.fixedOrigin, if (route == Route.PERPLEXITY) "perplexity/one" else "example/one", "Hello")
             assertTrue(req.authorized(false, req))
@@ -23,7 +23,7 @@ class MarketTest {
             val wrong = req.copy(origin = "https://example.org")
             assertFalse(wrong.authorized(false, wrong))
             assertThrows(Exception::class.java) { endpoint(wrong.origin,"chat",route) }
-            val key = "test-local-placeholder"
+            val key = if (route == Route.OPENROUTER) "sk-or-" + "a".repeat(24) else "test-local-placeholder"
             val message = okhttp3.Request.Builder().url(endpoint(req.origin, "tags", route))
             message.authorize(route, key)
             val built = message.build()

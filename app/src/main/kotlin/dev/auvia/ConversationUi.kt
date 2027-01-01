@@ -17,7 +17,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.foundation.gestures.*
-import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -75,7 +78,7 @@ internal fun composerImeFraction(current: Int, source: Int, target: Int, visible
 
 // Measure the same editor throughout the system keyboard transition.
 @Composable
-private fun ComposerLayout(expandedLabel: Boolean, progressAtMeasure: () -> Float, content: @Composable () -> Unit) {
+internal fun ComposerLayout(progressAtMeasure: () -> Float, content: @Composable () -> Unit) {
     Layout(content = content, modifier = Modifier.fillMaxWidth()) { children, bounds ->
         val loose = bounds.copy(minWidth = 0, minHeight = 0)
         val leading = children[0].measure(loose)
@@ -84,7 +87,8 @@ private fun ComposerLayout(expandedLabel: Boolean, progressAtMeasure: () -> Floa
         // Keep the same editor and cursor. Move the text clear of the buttons
         // before crossing their horizontal space, reversing that path on close.
         val motion = progressAtMeasure()
-        val progress = if (!expandedLabel && gap < 98.dp.toPx() * fontScale) 1f else motion
+        val progress = if (gap < 98.dp.toPx() * fontScale) 1f else motion.coerceIn(0f, 1f)
+        val vertical = (progress / .55f).coerceAtMost(1f)
         val horizontal = ((progress - .55f) / .45f).coerceIn(0f, 1f)
         val inset = (5.dp.toPx() * horizontal).roundToInt()
         val left = (leading.width * (1f - horizontal)).roundToInt() + inset
@@ -93,12 +97,12 @@ private fun ComposerLayout(expandedLabel: Boolean, progressAtMeasure: () -> Floa
         val field = children[1].measure(loose.copy(minWidth = textWidth, maxWidth = textWidth))
         val buttons = maxOf(leading.height, trailing.height)
         val compact = maxOf(field.height, buttons)
-        val h = compact + ((field.height + buttons - compact) * progress).roundToInt()
+        val h = compact + ((field.height + buttons - compact) * vertical).roundToInt()
         layout(bounds.maxWidth, h) {
             val y = h - buttons
             leading.placeRelative(0, y + (buttons - leading.height) / 2)
             trailing.placeRelative(bounds.maxWidth - trailing.width, y + (buttons - trailing.height) / 2)
-            field.placeRelative(left, ((compact - field.height) * (1f - progress) / 2).roundToInt())
+            field.placeRelative(left, ((compact - field.height) * (1f - vertical) / 2).roundToInt())
         }
     }
 }
@@ -188,7 +192,7 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
         maxOf(keyboard, manual.value)
     }
     val showModelLabel by remember(progressAtMeasure) {
-        derivedStateOf { progressAtMeasure() >= .85f }
+        derivedStateOf { progressAtMeasure() >= 1f }
     }
     val followup = if (vm.attachment == null && visibleDraft.isNotBlank())
         followupWeather(visibleDraft, vm.chat.turns.lastOrNull()) else null
@@ -209,10 +213,14 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
     Surface(Modifier.fillMaxWidth(),
         color = colors.surfaceContainer,
         shape = if (dock.fieldRadius < 0) RoundedCornerShape(radius) else fieldShape(),
-        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = if (typing) .62f else .22f))) {
-        Column(Modifier.padding(horizontal = 5.dp, vertical = 6.dp)) {
-            ComposerLayout(showModelLabel, progressAtMeasure) {
-                Box(Modifier.size(48.dp).softTap(enabled = canEdit) { focus.clearFocus(); menu = true },
+        border = BorderStroke(if (typing) 2.dp else 1.dp, when {
+            typing -> colors.primary
+            LocalStyle.current.highContrast -> colors.outline
+            else -> colors.outlineVariant
+        })) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 5.dp, vertical = 6.dp)) {
+            ComposerLayout(progressAtMeasure) {
+                Box(Modifier.size(48.dp).softTap(enabled = canEdit, role = Role.Button) { focus.clearFocus(); menu = true },
                     contentAlignment = Alignment.Center) {
                     Box(Modifier.size(40.dp).background(colors.onSurface.copy(alpha = .075f), CircleShape),
                         contentAlignment = Alignment.Center) {
@@ -238,17 +246,25 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
                             }
                         })
                 }
-                Row(verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    ChatModelMenu(vm, { focus.clearFocus(); go(Place.MODELS) }, Modifier, showLabel = showModelLabel)
-                    TalkButton(vm, sent) { focus.clearFocus(); go(Place.MODELS) }
-                    if (vm.busy) IconButton(onClick = vm::stop) {
-                        Icon(Icons.Rounded.Stop, "Stop generating")
-                    } else if (vm.draft.isNotBlank()) {
-                        FilledIconButton(onClick = { focus.clearFocus(); sent(); vm.prepare() },
-                            enabled = canEdit && !vm.listing) {
-                            Icon(Icons.Rounded.ArrowUpward,
-                                if (reviewFirst) "Review request" else "Send on device")
+                BoxWithConstraints {
+                    // Reserve three touch targets before offering space to the model name.
+                    val actions = if (vm.busy || vm.draft.isNotBlank()) 3 else 2
+                    val minimum = (48 * actions + 2 * (actions - 1)).dp
+                    val scroll = if (maxWidth < minimum)
+                        Modifier.horizontalScroll(rememberScrollState(), reverseScrolling = true) else Modifier
+                    val labelFits = showModelLabel && maxWidth >= minimum + 104.dp
+                    Row(scroll, verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        ChatModelMenu(vm, { focus.clearFocus(); go(Place.MODELS) }, Modifier, showLabel = labelFits)
+                        TalkButton(vm, sent) { focus.clearFocus(); go(Place.MODELS) }
+                        if (vm.busy) IconButton(onClick = vm::stop) {
+                            Icon(Icons.Rounded.Stop, "Stop generating")
+                        } else if (vm.draft.isNotBlank()) {
+                            FilledIconButton(onClick = { focus.clearFocus(); sent(); vm.prepare() },
+                                enabled = canEdit && !vm.listing) {
+                                Icon(Icons.Rounded.ArrowUpward,
+                                    if (reviewFirst) "Review request" else "Send on device")
+                            }
                         }
                     }
                 }
@@ -330,13 +346,18 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
                                         verticalAlignment = Alignment.CenterVertically) {
                                         Text("Personal memory on", Modifier.weight(1f),
                                             style = MaterialTheme.typography.labelMedium)
-                                        Icon(Icons.Rounded.ChevronRight, null, Modifier.size(18.dp))
+                                        Icon(Icons.Rounded.ChevronRight, null, Modifier.size(18.dp).mirrorInRtl())
                                     }
                                 }
                             }
                             if (vm.chat.turns.isNotEmpty() && (route == null || route.path == TurnPath.MODEL || followup != null)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Checkbox(vm.useHistory, { vm.useHistory = it }, enabled = canEdit)
+                                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                    .toggleable(vm.useHistory, enabled = canEdit, role = Role.Checkbox,
+                                        onValueChange = { vm.useHistory = it }),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                                        Checkbox(vm.useHistory, onCheckedChange = null, enabled = canEdit)
+                                    }
                                     Text(if (followup != null) "Use previous weather context" else
                                         "Include recent context" + if (window == null) "" else
                                             " · " + window.count + " included, " + window.omitted + " omitted",
@@ -459,12 +480,12 @@ internal fun Composer(vm: AuviaModel, go: (Place) -> Unit, sent: () -> Unit) {
 @Composable
 internal fun SheetAction(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector,
                          enabled: Boolean = true, action: () -> Unit) {
-    Row(Modifier.fillMaxWidth().softTap(enabled = enabled, onClick = action)
-        .heightIn(min = 52.dp).padding(horizontal = 16.dp),
+    Row(Modifier.fillMaxWidth().softTap(enabled = enabled, role = Role.Button, onClick = action)
+        .heightIn(min = 54.dp).padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
         val color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else .38f)
         Icon(icon, null, tint = color)
-        Text(label, color = color)
+        Text(label, color = color, style = MaterialTheme.typography.titleMedium)
     }
 }
 
@@ -528,7 +549,7 @@ internal fun ConversationLibrary(vm: AuviaModel, close: () -> Unit, go: (Place) 
                     var showAll by rememberSaveable { mutableStateOf(false) }
                     val muted = colors.onSurface.copy(alpha = if (LocalStyle.current.highContrast) 1f else .68f)
                     Row(Modifier.fillMaxWidth().heightIn(min = 58.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Auvia", Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.headlineMedium,
+                        Text("Auvia", Modifier.weight(1f).padding(start = 8.dp).semantics { heading() }, style = MaterialTheme.typography.headlineMedium,
                             fontFamily = FontFamily.Serif, fontWeight = FontWeight.Medium)
                         IconButton(onClick = { search = !search; if (!search) vm.searchChats = "" }) {
                             Icon(Icons.Rounded.Search, "Search conversations", tint = muted)
@@ -547,7 +568,7 @@ internal fun ConversationLibrary(vm: AuviaModel, close: () -> Unit, go: (Place) 
                                     search -> "Results"
                                     showAll -> "All chats"
                                     else -> "Recents"
-                                }, Modifier.weight(1f), color = muted, style = MaterialTheme.typography.bodyMedium)
+                                }, Modifier.weight(1f).semantics { heading() }, color = muted, style = MaterialTheme.typography.bodyMedium)
                                 IconButton(onClick = { pinnedOnly = !pinnedOnly }) {
                                     Icon(if (pinnedOnly) Icons.Rounded.PushPin else Icons.Rounded.FilterList,
                                         if (pinnedOnly) "Show all chats" else "Show pinned only", tint = muted)
@@ -561,7 +582,8 @@ internal fun ConversationLibrary(vm: AuviaModel, close: () -> Unit, go: (Place) 
                             Modifier.padding(8.dp), color = muted) }
                         items(shown, key = { it.id }) { c ->
                             var more by remember { mutableStateOf(false) }
-                            Row(Modifier.fillMaxWidth().softTap { dismiss { vm.open(c); selected() } }
+                            Row(Modifier.fillMaxWidth().semantics { this.selected = c.id == vm.chat.id }
+                                .softTap { dismiss { vm.open(c); selected() } }
                                 .heightIn(min = 48.dp).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(c.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -589,11 +611,11 @@ internal fun ConversationLibrary(vm: AuviaModel, close: () -> Unit, go: (Place) 
                                 .padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(if (showAll) "Show less" else "View all", Modifier.weight(1f),
                                     color = muted, style = MaterialTheme.typography.bodyMedium)
-                                Icon(if (showAll) Icons.Rounded.ExpandLess else Icons.Rounded.ChevronRight, null, tint = muted)
+                                Icon(if (showAll) Icons.Rounded.ExpandLess else Icons.Rounded.ChevronRight, null, Modifier.mirrorInRtl(), tint = muted)
                             }
                         }
                         if (!search) item {
-                            Text("More", Modifier.padding(start = 8.dp, top = 28.dp, bottom = 10.dp),
+                            Text("More", Modifier.padding(start = 8.dp, top = 28.dp, bottom = 10.dp).semantics { heading() },
                                 color = muted, style = MaterialTheme.typography.bodyMedium)
                             listOf(Place.GITHUB, Place.PROJECTS, Place.TOOLS, Place.AGENTS, Place.MODELS, Place.NOTES).forEach { place ->
                                 Row(Modifier.fillMaxWidth().softTap { dismiss { go(place) } }.heightIn(min = 50.dp).padding(horizontal = 8.dp),

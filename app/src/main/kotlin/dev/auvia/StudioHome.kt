@@ -11,6 +11,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -21,6 +23,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -40,7 +44,8 @@ internal fun StudioHome(vm: AuviaModel, list: LazyListState, go: (Place) -> Unit
             }
             val looks = appearanceSearch(filter)
             val guides = settingGuides(filter)
-            LazyColumn(Modifier.fillMaxWidth()) {
+            LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(top = 6.dp, bottom = 22.dp),
+                verticalArrangement = Arrangement.spacedBy(vm.state.dock.gap.dp)) {
                 if (looks) item { AppearanceControls(vm) }
                 items(matches, key = { it.name }) { p ->
                     PreferenceRow(p.title, p.summary, p.mark, Modifier.testTag("open-" + p.name)) { go(p) }
@@ -60,11 +65,13 @@ internal fun StudioHome(vm: AuviaModel, list: LazyListState, go: (Place) -> Unit
             if (section == Section.PERSONAL) list else key(section) { rememberLazyListState() }
         }
         val position = positions[group.ordinal]
+        val panelBorder = if (vm.state.appearance.highContrast)
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outline) else null
         LazyColumn(modifier = Modifier.enterPage(group), state = position, verticalArrangement = Arrangement.spacedBy(vm.state.dock.gap.dp),
             contentPadding = PaddingValues(top = 6.dp, bottom = 22.dp)) {
             item {
                 Surface(shape = MaterialTheme.shapes.large,
-                    border = if (vm.state.appearance.highContrast) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
+                    border = panelBorder,
                     color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = vm.state.appearance.alpha)) {
                     Column(Modifier.fillMaxWidth()) {
                         if (group == Section.PERSONAL) AppearanceControls(vm)
@@ -90,14 +97,14 @@ internal fun StudioHome(vm: AuviaModel, list: LazyListState, go: (Place) -> Unit
             if (group == Section.SYSTEM) item {
                 Text("Private build " + BuildConfig.VERSION_NAME + " · Stored on this device. Optional direct Wi-Fi sync. Export before uninstalling.",
                     Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = .76f))
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                 UpdateActions(vm)
             }
             val guides = settingCatalog.filter { it.section == group }
             if (guides.isNotEmpty()) item {
-                Text("Also available", Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                Text("Also available", Modifier.semantics { heading() }.padding(horizontal = 12.dp, vertical = 4.dp),
                     style = MaterialTheme.typography.titleSmall)
-                Surface(shape = MaterialTheme.shapes.large,
+                Surface(shape = MaterialTheme.shapes.large, border = panelBorder,
                     color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = vm.state.appearance.alpha)) {
                     Column(Modifier.fillMaxWidth()) {
                         guides.forEachIndexed { index, guide ->
@@ -124,16 +131,16 @@ internal fun PreferenceRow(title: String, subtitle: String, mark: Mark, modifier
         Icon(mark.vector, null, Modifier.size(21.dp), tint = MaterialTheme.colorScheme.onSurface)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-            if (subtitle.isNotBlank()) Text(subtitle, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .72f),
+            if (subtitle.isNotBlank()) Text(subtitle, color = if (style.highContrast) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium)
         }
-        Icon(Icons.Rounded.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = .66f))
+        Icon(Icons.Rounded.ChevronRight, null, Modifier.mirrorInRtl(), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
 private fun LayoutPreview(prefs: DockPrefs, fields: Boolean) {
-    if (LocalStyle.current.reduceMotion) LayoutPreviewBody(prefs, fields, Modifier)
+    if (LocalStyle.current.reduceMotion || LocalStyle.current.transitionMs == 0) LayoutPreviewBody(prefs, fields, Modifier)
     else LayoutPreviewLive(prefs, fields)
 }
 
@@ -280,14 +287,11 @@ internal fun NavigationEditor(vm: AuviaModel, list: LazyListState) {
                     }
                     item {
                         AuviaPanel {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Show labels when they fit", Modifier.weight(1f))
-                                Switch(prefs.labels, { change(prefs.copy(labels = it)) }, modifier = Modifier.testTag("dock-labels").semantics { contentDescription = "Show labels when they fit" })
+                            LayoutSwitch("Show labels when they fit", prefs.labels, Modifier.testTag("dock-labels")) {
+                                change(prefs.copy(labels = it))
                             }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Highlight the active icon", Modifier.weight(1f))
-                                Switch(prefs.capsule, { change(prefs.copy(capsule = it)) },
-                                    modifier = Modifier.testTag("dock-capsule").semantics { contentDescription = "Highlight the active icon" })
+                            LayoutSwitch("Highlight the active icon", prefs.capsule, Modifier.testTag("dock-capsule")) {
+                                change(prefs.copy(capsule = it))
                             }
                             Adjust("Icon size", prefs.iconSize, 20..32, " dp") { change(prefs.copy(iconSize = it)) }
                         }
@@ -310,19 +314,14 @@ internal fun NavigationEditor(vm: AuviaModel, list: LazyListState) {
                                     }
                                 }
                             }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Haptic feedback on tabs", Modifier.weight(1f))
-                                Switch(prefs.haptics, { change(prefs.copy(haptics = it)) },
-                                    Modifier.semantics { contentDescription = "Haptic feedback on tabs" })
+                            LayoutSwitch("Haptic feedback on tabs", prefs.haptics) {
+                                change(prefs.copy(haptics = it))
                             }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("Full screen in chat")
-                                    Text("Hide the tab bar. Swipe right for conversations or tap the gear.",
-                                        style = MaterialTheme.typography.bodySmall)
-                                }
-                                Switch(prefs.fullChat, { change(prefs.copy(fullChat = it)) },
-                                    Modifier.semantics { contentDescription = "Full screen in chat" })
+                            LayoutSwitch("Full screen in chat", prefs.fullChat,
+                                detail = if (LocalLayoutDirection.current == LayoutDirection.Rtl)
+                                    "Hide the tab bar. Swipe left for conversations or tap the gear."
+                                else "Hide the tab bar. Swipe right for conversations or tap the gear.") {
+                                change(prefs.copy(fullChat = it))
                             }
                         }
                     }
@@ -344,6 +343,21 @@ internal fun NavigationEditor(vm: AuviaModel, list: LazyListState) {
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun LayoutSwitch(label: String, checked: Boolean, modifier: Modifier = Modifier,
+                          detail: String? = null, change: (Boolean) -> Unit) {
+    Row(modifier.fillMaxWidth().heightIn(min = 48.dp)
+        .semantics { contentDescription = label }
+        .toggleable(checked, role = Role.Switch, onValueChange = change),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(label)
+            if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall)
+        }
+        Switch(checked, onCheckedChange = null)
     }
 }
 

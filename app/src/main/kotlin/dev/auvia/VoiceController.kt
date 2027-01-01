@@ -299,7 +299,7 @@ class VoiceController(private val app: Application) {
 
     fun read(text: String, prefs: VoicePrefs) {
         val pack = SpeechPack.fromId(prefs.voiceName)
-        if (pack != null) {
+        if (pack != null || prefs.voiceName == PERSONAL_VOICE) {
             readNeural(text, prefs, pack)
         } else prepare(text, prefs)
     }
@@ -340,10 +340,10 @@ class VoiceController(private val app: Application) {
         }
     }
 
-    private fun readNeural(text: String, prefs: VoicePrefs, pack: SpeechPack) {
+    private fun readNeural(text: String, prefs: VoicePrefs, pack: SpeechPack?) {
         stop()
         val id = prefs.voiceName.substringAfter(':')
-        if (id !in NeuralVoice.ids || pack !in installedPacks) {
+        if (pack != null && (id !in NeuralVoice.ids || pack !in installedPacks)) {
             fail("Install ${pack.title} in Voice › Voices or choose an Android voice.")
             return
         }
@@ -353,10 +353,11 @@ class VoiceController(private val app: Application) {
         timeout(120000)
         neuralJob = scope.launch {
             try {
+                val rate = if (pack == null) 24000 else 44100
                 val track = AudioTrack.Builder().setAudioAttributes(attributes)
-                    .setAudioFormat(AudioFormat.Builder().setSampleRate(44100)
+                    .setAudioFormat(AudioFormat.Builder().setSampleRate(rate)
                         .setEncoding(AudioFormat.ENCODING_PCM_FLOAT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-                    .setBufferSizeInBytes(maxOf(44100, AudioTrack.getMinBufferSize(44100,
+                    .setBufferSizeInBytes(maxOf(rate, AudioTrack.getMinBufferSize(rate,
                         AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT)))
                     .setTransferMode(AudioTrack.MODE_STREAM).build()
                 try {
@@ -366,9 +367,12 @@ class VoiceController(private val app: Application) {
                     // Bound lookahead so long responses never fill RAM with decoded audio.
                     coroutineScope {
                         val chunks = Channel<Pair<String, FloatArray>>(1)
-                        launch(Dispatchers.Default) {
+                        launch(Dispatchers.Default) producer@{
                             try {
-                                // The decoder emits one buffer per normalized phrase.
+                                if (pack == null) {
+                                    speakPersonal(app, text, chunks)
+                                    return@producer
+                                }
                                 val language = pack.outputLanguage(prefs.neuralLanguage)
                                 val phrases = voiceUtterances(text, language).iterator()
                                 NeuralVoice.speak(app, text, id, prefs.speed, pack, language) { samples ->
@@ -417,7 +421,7 @@ class VoiceController(private val app: Application) {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                if (session == generation) fail("Couldn’t play this neural voice. Verify its pack in Voice › Voices, check audio, or try a shorter passage in the selected language.")
+                if (session == generation) fail(if (pack == null) "My Voice unavailable. Check your recording under Voices." else "Couldn’t play this neural voice. Verify its pack in Voice › Voices, check audio, or try a shorter passage in the selected language.")
             } catch (_: LinkageError) {
                 if (session == generation) fail("Neural speech is unavailable on this device. Choose an Android voice.")
             }

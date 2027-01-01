@@ -4,6 +4,10 @@ import kotlin.math.roundToInt
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.contentDescription
@@ -46,10 +50,10 @@ internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modi
     val ready = !vm.busy && vm.loaded && !vm.listing && !vm.importing && !vm.pictureBusy &&
         !vm.keyBusy && !vm.voice.capturing && !vm.deviceModels.installing
     val current = if (vm.localOnly) vm.localName else vm.model.ifBlank { vm.state.provider.label }
-    val fill = MaterialTheme.colorScheme.onSurface.copy(alpha = .075f)
+    val fill = MaterialTheme.colorScheme.surfaceContainerHighest
     Box(modifier) {
         Row(Modifier.heightIn(min = 48.dp).semantics { stateDescription = current }
-            .softTap(enabled = ready) { open = true }.padding(horizontal = 4.dp),
+            .softTap(enabled = ready, role = Role.Button) { open = true }.padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(40.dp).background(fill, CircleShape), contentAlignment = Alignment.Center) {
                 Icon(if (vm.localOnly) Icons.Rounded.Layers else Icons.Rounded.CloudQueue,
@@ -58,7 +62,8 @@ internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modi
             if (showLabel) Column(Modifier.widthIn(max = 104.dp).padding(start = 6.dp, end = 2.dp)) {
                 Text(current, style = MaterialTheme.typography.labelMedium, maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                Text(vm.chatReasoningLabel, style = MaterialTheme.typography.labelSmall,
+                Text(vm.chatReasoningLabel, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     color = MaterialTheme.colorScheme.primary)
             }
         }
@@ -97,7 +102,7 @@ internal fun ChatModelMenu(vm: AuviaModel, configure: () -> Unit, modifier: Modi
                                     Text(if (vm.localOnly) "Installed and connected models" else vm.state.provider.label,
                                         style = MaterialTheme.typography.bodySmall)
                                 }
-                                Icon(Icons.Rounded.ChevronRight, null)
+                                Icon(Icons.Rounded.ChevronRight, null, Modifier.mirrorInRtl())
                             }
                         }
                         if (android.os.Build.VERSION.SDK_INT >= 34 && !vm.temporary && !vm.voice.sessionVisible) {
@@ -206,19 +211,32 @@ private fun ReasoningControl(vm: AuviaModel, current: String, enabled: Boolean) 
                     position = it
                 },
                 commit = { vm.setReasoning(levels[position.roundToInt().coerceIn(0, levels.lastIndex)], modelKey) })
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                levels.forEach { level ->
-                    val tint by androidx.compose.animation.animateColorAsState(
-                        if (level == preview) colors.primaryContainer else colors.surfaceContainer,
-                        tween(duration, easing = motionSettle), label = "Reasoning selection")
-                    Surface(onClick = { position = levels.indexOf(level).toFloat(); vm.setReasoning(level, modelKey) },
-                        enabled = enabled, color = tint, shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f).padding(horizontal = 2.dp)
-                            .testTag("chat-reasoning-" + level.name.lowercase())
-                            .semantics { stateDescription = if (level == preview) "Selected" else "Not selected" }) {
-                        Box(Modifier.heightIn(min = 48.dp).padding(horizontal = 2.dp), contentAlignment = Alignment.Center) {
-                            Text(reasoningLabel(level, vm.supportsThinkingEffort), style = MaterialTheme.typography.labelSmall,
-                                textAlign = TextAlign.Center, color = colors.onSurface)
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
+                val columns = (maxWidth / (72.dp * scale)).toInt().coerceIn(1, levels.size)
+                Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    levels.chunked(columns).forEach { row ->
+                        Row(Modifier.fillMaxWidth()) {
+                            row.forEach { level ->
+                                val tint by androidx.compose.animation.animateColorAsState(
+                                    if (level == preview) colors.primaryContainer else colors.surfaceContainer,
+                                    tween(duration, easing = motionSettle), label = "Reasoning selection")
+                                Surface(onClick = { position = levels.indexOf(level).toFloat(); vm.setReasoning(level, modelKey) },
+                                    enabled = enabled, color = tint, shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f).padding(horizontal = 2.dp)
+                                        .testTag("chat-reasoning-" + level.name.lowercase())
+                                        .semantics {
+                                            this.selected = level == preview
+                                            stateDescription = if (level == preview) "Selected" else "Not selected"
+                                        }) {
+                                    Box(Modifier.heightIn(min = 48.dp).padding(horizontal = 2.dp), contentAlignment = Alignment.Center) {
+                                        Text(reasoningLabel(level, vm.supportsThinkingEffort), style = MaterialTheme.typography.labelSmall,
+                                            textAlign = TextAlign.Center,
+                                            color = if (level == preview) colors.onPrimaryContainer else colors.onSurface)
+                                    }
+                                }
+                            }
+                            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
                 }
@@ -315,7 +333,7 @@ private fun ReasoningPill(position: Float, count: Int, label: String, enabled: B
                 val dot = if (filled) colors.onPrimary else colors.onSurfaceVariant
                 drawCircle(dot.copy(alpha = .42f * alpha), 5.dp.toPx(), Offset(tick, center.y))
             }
-            val thumb = if (colors.surface.luminance() < .5f) Color.White else colors.onPrimary
+            val thumb = colors.onPrimary
             drawCircle(thumb.copy(alpha = alpha), fillRadius * .86f, Offset(x, center.y))
         }
         // Use absolute coordinates on the painted rail, including both end caps.
@@ -376,7 +394,8 @@ internal fun ComposerMenu(expanded: Boolean, dismiss: () -> Unit, content: @Comp
 
 @Composable
 private fun ModelChoice(name: String, info: String, chosen: Boolean, enabled: Boolean, choose: () -> Unit) {
-    Row(Modifier.fillMaxWidth().softTap(enabled = enabled, onClick = choose).padding(vertical = 12.dp),
+    Row(Modifier.fillMaxWidth().semantics { selected = chosen }
+        .softTap(enabled = enabled, role = Role.Button, onClick = choose).padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         val symbol = when (name) {
             "Download or import" -> Icons.Rounded.Download
@@ -434,7 +453,7 @@ internal fun Welcome(vm: AuviaModel) {
             }
         }
         Spacer(Modifier.height(12.dp))
-        Text(greeting, Modifier.padding(horizontal = 18.dp).graphicsLayer {
+        Text(greeting, Modifier.padding(horizontal = 18.dp).semantics { heading() }.graphicsLayer {
             val t = bloom.value
             alpha = t
             translationY = (1f - t) * 8.dp.toPx()
@@ -446,12 +465,12 @@ internal fun Welcome(vm: AuviaModel) {
             BackHandler(ideas) { ideas = false }
             Row(Modifier.heightIn(min = 48.dp)
                 .semantics { stateDescription = if (ideas) "Expanded" else "Collapsed" }
-                .softTap { ideas = !ideas }.padding(vertical = 4.dp)
-                .background(colors.onSurface.copy(alpha = .075f), CircleShape)
+                .softTap(role = Role.Button) { ideas = !ideas }.padding(vertical = 4.dp)
+                .background(colors.surfaceContainerHighest, CircleShape)
                 .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(18.dp))
-                Text("Give me ideas", style = MaterialTheme.typography.labelLarge)
+                Text("Give me ideas", Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge)
                 Icon(if (ideas) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, Modifier.size(18.dp))
             }
             AnimatedVisibility(ideas, enter = expandVertically(tween(ms), expandFrom = Alignment.Top),
@@ -482,13 +501,17 @@ internal fun Welcome(vm: AuviaModel) {
 }
 
 @Composable
+internal fun Modifier.mirrorInRtl(): Modifier =
+    if (LocalLayoutDirection.current == LayoutDirection.Rtl) graphicsLayer { scaleX = -1f } else this
+
+@Composable
 internal fun ToolLine(place: Place, click: () -> Unit) {
-    Row(Modifier.fillMaxWidth().softTap(onClick = click).heightIn(min = 54.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+    Row(Modifier.fillMaxWidth().softTap(role = Role.Button, onClick = click).heightIn(min = 54.dp).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Icon(place.mark.vector, null)
         Column(Modifier.weight(1f)) {
             Text(if (place == Place.STUDIO) "Settings" else place.title, style = MaterialTheme.typography.titleMedium)
         }
-        Icon(Icons.Rounded.ChevronRight, null)
+        Icon(Icons.Rounded.ChevronRight, null, Modifier.mirrorInRtl())
     }
 }

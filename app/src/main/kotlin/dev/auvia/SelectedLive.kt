@@ -31,7 +31,7 @@ internal fun pickLiveTarget(available: List<LiveTarget>, current: LiveTarget,
                             visual: Boolean, hint: String): LiveTarget? {
     val coding = Regex("""(?i)\b(code|coding|debug|python|kotlin|javascript|sql)\b""").containsMatchIn(hint)
     return available.filter { t ->
-        t.route.fixedOrigin.isNotEmpty() && t.route != Route.GEMINI &&
+        t.route.fixedOrigin.isNotEmpty() && t.route != Route.GEMINI && t.route != Route.OPENROUTER &&
             t.route.fixedOrigin == t.host && t.ready(true, false, false, false) &&
             Request(t.route, t.host, t.model, "Ready").let { it.authorized(false, it) } &&
             !Regex("(?i)embedding|transcribe|image-gen|tts|moderation").containsMatchIn(t.model)

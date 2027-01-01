@@ -337,6 +337,7 @@ internal fun LivePanel(vm: AuviaModel, configure: (Place) -> Unit) {
                     Text(if (automatic && suggestion == null) "Auto · Up to $minutes minutes" else "$destination · Up to $minutes minutes")
                     Text(when {
                         automatic && suggestion == null -> "Choose a saved provider with a valid key."
+                        target.route == Route.OPENROUTER -> "OpenRouter forwards spoken text, the last exchange and any shared images to an inference provider. Charges may apply."
                         target.openAiLive -> "OpenAI receives live audio for replies and transcription. API charges apply."
                         native -> "Live audio goes to your selected model. API charges may apply."
                         target.local -> "On-device speech and replies. Auto uses installed models only."

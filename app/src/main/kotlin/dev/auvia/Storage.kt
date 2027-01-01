@@ -89,6 +89,9 @@ internal class ProviderKeys(private val context: Context) {
     suspend fun read(route: Route, host: String): String? {
         if (!route.direct || !route.accepts(host)) return null
         val payload = record(route).read() ?: return null
+        if (route == Route.OPENROUTER) return payload.substringAfter('\n', "").takeIf {
+            payload.substringBefore('\n') == host && validRouteKey(route, it)
+        }
         // Old fixed-provider entries contain only the token. A changed destination requires re-entry.
         if (route.fixedOrigin.isNotEmpty() && route != Route.TOGETHER && validProviderKey(payload)) return payload
         return providerToken(payload, host)
@@ -100,10 +103,15 @@ internal class ProviderKeys(private val context: Context) {
             record(route).write("")
             return
         }
-        require(validProviderKey(value))
+        require(validRouteKey(route, value))
         record(route).write(host + "\n" + value)
     }
 }
+
+internal fun validRouteKey(route: Route, value: String): Boolean =
+    if (route == Route.OPENROUTER) value.startsWith("sk-or-") && value.length in 16..4096 &&
+        value.all { it.code in 33..126 }
+    else validProviderKey(value)
 
 internal fun validProviderKey(value: String) = value.length in 8..4096 &&
     value.all { it.code in 33..126 } && !value.startsWith("sk-or-", ignoreCase = true)

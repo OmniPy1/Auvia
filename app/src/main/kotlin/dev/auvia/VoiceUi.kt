@@ -559,6 +559,7 @@ fun VoiceControls(vm: AuviaModel) {
                 val custom = key != null && key in prefs.modelVoices
                 fun changeOutput(next: VoicePrefs) = apply(prefs.withOutput(if (custom) key else null, next))
                 val neural = SpeechPack.fromId(output.voiceName) != null
+                PersonalVoiceControls(vm, output, ::changeOutput)
                 val available = voice.speakers
                 if (voice.installedPacks.isNotEmpty() || available.isNotEmpty() || output.voiceName.isNotEmpty()) {
                     val neuralStyles = SpeechPack.entries.reversed().filter { it in voice.installedPacks }
@@ -593,7 +594,7 @@ fun VoiceControls(vm: AuviaModel) {
                             { index -> preview(index) },
                             { index -> choose(ids[index]) })
                     }
-                    VoicePicker("Speaker · " + (names.getOrNull(ids.indexOf(output.voiceName)) ?: output.voiceName), names) {
+                    VoicePicker("Speaker · " + (names.getOrNull(ids.indexOf(output.voiceName)) ?: if (output.voiceName == PERSONAL_VOICE) "My Voice" else output.voiceName), names) {
                         choose(ids[it])
                         preview(it)
                     }
@@ -619,8 +620,8 @@ fun VoiceControls(vm: AuviaModel) {
                     Text("Choose the language of the reply. This controls pronunciation and does not translate text.",
                         style = MaterialTheme.typography.bodySmall)
                 }
-                VoiceStep("Speed", output.speed, if (neural) 70..160 else 50..200) { changeOutput(output.copy(speed = it)) }
-                if (!neural) VoiceStep("Pitch", output.pitch, 70..130) { changeOutput(output.copy(pitch = it)) }
+                if (output.voiceName != PERSONAL_VOICE) VoiceStep("Speed", output.speed, if (neural) 70..160 else 50..200) { changeOutput(output.copy(speed = it)) }
+                if (!neural && output.voiceName != PERSONAL_VOICE) VoiceStep("Pitch", output.pitch, 70..130) { changeOutput(output.copy(pitch = it)) }
                 VoicePack(vm, key.takeIf { custom })
                 AdditionalSpeechEngines(vm)
                 if (key != null) {

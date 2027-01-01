@@ -116,7 +116,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         val route = state.provider
         val host = serverHost
         if (busy || keyBusy || listing || localOnly || importing || pictureBusy || !route.direct) return
-        if (!route.accepts(host) || (value.isNotEmpty() && !validProviderKey(value))) {
+        if (!route.accepts(host) || (value.isNotEmpty() && !validRouteKey(route, value))) {
             notice = "Check the HTTPS address and enter the API key issued by this provider."
             return
         }
@@ -486,6 +486,26 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    internal suspend fun checkProvider(request: Request): Boolean {
+        fun permitted() = loaded && foreground && !temporary && !localOnly && !networkPolicy.offline &&
+            !busy && !importing && !keyBusy && !pictureBusy && LiveCall.ticket == null &&
+            request == probeRequest(state.provider, serverHost, model.trim()) &&
+            request.authorized(false, request) && (!request.route.direct || (hasKey && !state.freeOnly)) &&
+            (request.route != Route.WEBUI || webReady)
+        check(!listing && permitted())
+        listing = true
+        try {
+            val token = when {
+                request.route.direct -> requireNotNull(providerKeys.read(request.route, request.origin))
+                request.route == Route.WEBUI -> sessionKey
+                else -> null
+            }
+            currentCoroutineContext().ensureActive()
+            check(permitted())
+            return engines.infer(request, false, request, token).trim().equals("OK", ignoreCase = true)
+        } finally { listing = false }
+    }
+
     internal fun discover(approvedRoute: Route, approvedHost: String) {
         val route = state.provider
         val host = serverHost
@@ -635,7 +655,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
 
     internal fun liveDestinationValid(target: LiveTarget, original: LiveTarget): Boolean =
         liveTarget() == original && (target == original || (!localOnly && !state.freeOnly &&
-            target.route != Route.GEMINI && target.route.fixedOrigin.isNotEmpty() &&
+            target.route != Route.GEMINI && target.route != Route.OPENROUTER && target.route.fixedOrigin.isNotEmpty() &&
             target.host == target.route.fixedOrigin && state.directModels[target.route.name] == target.model))
 
     internal suspend fun savedLiveTargets(): List<LiveTarget> {
@@ -643,7 +663,7 @@ class AuviaModel(application: Application) : AndroidViewModel(application) {
         val saved = state.directModels
         return Route.entries.mapNotNull { route ->
             val name = saved[route.name] ?: return@mapNotNull null
-            if (route == Route.GEMINI || route.fixedOrigin.isEmpty()) return@mapNotNull null
+            if (route == Route.GEMINI || route == Route.OPENROUTER || route.fixedOrigin.isEmpty()) return@mapNotNull null
             val key = try { providerKeys.read(route, route.fixedOrigin) }
                 catch (cancel: CancellationException) { throw cancel }
                 catch (_: Exception) { null }

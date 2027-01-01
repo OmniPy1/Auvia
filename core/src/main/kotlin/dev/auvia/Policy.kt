@@ -25,7 +25,8 @@ enum class Route(
     COHERE("Cohere", "/v2/chat", "/v1/models", "https://api.cohere.com"),
     PERPLEXITY("Perplexity", "/v1/responses", "/v1/models", "https://api.perplexity.ai"),
     FIREWORKS("Fireworks AI", "/inference/v1/chat/completions", "/v1/accounts/fireworks/models", "https://api.fireworks.ai"),
-    CEREBRAS("Cerebras", fixedOrigin = "https://api.cerebras.ai");
+    CEREBRAS("Cerebras", fixedOrigin = "https://api.cerebras.ai"),
+    OPENROUTER("OpenRouter", "/api/v1/chat/completions", "/api/v1/models", "https://openrouter.ai");
 
     val direct get() = fixedOrigin.isNotEmpty() || this == CUSTOM
 
@@ -35,7 +36,7 @@ enum class Route(
     fun accepts(origin: String): Boolean {
         if (this == DEVICE || !validOrigin(origin)) return false
         if (fixedOrigin.isNotEmpty()) return origin == fixedOrigin
-        // Deny the retired destination even via manual HTTPS settings.
+        // Require explicit gateway selection. Never accept it as a custom host.
         val host = URI(origin).host.trimEnd('.').lowercase()
         return host != "openrouter.ai" && !host.endsWith(".openrouter.ai")
     }

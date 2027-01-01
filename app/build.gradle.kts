@@ -16,6 +16,8 @@ val testIdentity = if (candidateBuild && (testRun != null || testAttempt != null
 } else "262"
 val ownerStore = System.getenv("AUVIA_RELEASE_STORE")
 android {
+    sourceSets.getByName("main").assets.srcDir("build/personal-voice/assets")
+    androidResources { noCompress += "onnx" }
     namespace = "dev.auvia"
     ndkVersion = "28.2.13676358"
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
@@ -76,6 +78,7 @@ android {
 }
 kotlin { jvmToolchain(17) }
 dependencies {
+    implementation(files("build/personal-voice/sherpa.aar"))
     implementation("androidx.work:work-runtime-ktx:2.10.1")
     androidTestImplementation(platform("androidx.compose:compose-bom:2025.05.01"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")

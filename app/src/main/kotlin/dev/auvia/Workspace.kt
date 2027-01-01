@@ -41,7 +41,8 @@ data class Workspace(
     val reasoning: ReasoningLevel = ReasoningLevel.DEFAULT,
     val reasoningByModel: Map<String, ReasoningLevel> = emptyMap(),
     val replyPresets: Map<String, ReplyPreset> = emptyMap(),
-    val interrupted: List<InterruptedReply> = emptyList()
+    val interrupted: List<InterruptedReply> = emptyList(),
+    val modState: String = ""
 ) {
     internal fun activeReasoningKey(): String = if (localOnly) reasoningPreferenceKey(Route.DEVICE, "",
         if (autoLocalModel) "@auto" else weightId.ifBlank { "Gemini Nano" })
@@ -60,7 +61,7 @@ data class Workspace(
     }
 
     val persona get() = personas.firstOrNull { it.name == chosen }
-    fun encode(): String = JSONObject().put("version", 13).put("styles",JSONObject(styles)).put("provider",provider.name).put("dock", dock.encode())
+    fun encode(): String = JSONObject().put("version", 13).put("modState", modState).put("styles",JSONObject(styles)).put("provider",provider.name).put("dock", dock.encode())
         .put("directModels", JSONObject(directModels)).put("customHost",customHost)
         .put("freeOnly",freeOnly).put("favorites",JSONArray(favorites)).put("briefs",JSONObject(projectBriefs))
         .put("summary",summary).put("useSummary",useSummary)
@@ -102,7 +103,7 @@ data class Workspace(
             require(version in 1..13)
             fun strings(name: String) = json.getJSONArray(name).let { a -> List(a.length()) { a.getString(it) } }
             fun turn(a: JSONArray) = Turn(a.getString(0), a.getString(1), a.getString(2), a.optLong(3), a.optLong(4))
-            val common = Workspace(notes = strings("notes"),
+            val common = Workspace(modState = json.optString("modState").takeIf { it.length <= 8192 }.orEmpty(), notes = strings("notes"),
                 palette = json.getInt("palette").also { require(it in 0..5) },
                 black = json.getBoolean("black"), events = strings("events"))
             if (version == 1) {
@@ -124,7 +125,7 @@ data class Workspace(
             require(decoded.map { it.id }.distinct().size == decoded.size)
             val previous = json.optString("provider")
             val direct = if (previous == "DIRECT") Route.entries.firstOrNull {
-                it.fixedOrigin.isNotEmpty() && it.fixedOrigin == json.optString("origin")
+                it != Route.OPENROUTER && it.fixedOrigin.isNotEmpty() && it.fixedOrigin == json.optString("origin")
             } else null
             val retired = version >= 6 && (previous == "ROUTER" || (previous == "DIRECT" && direct == null))
             val saved = json.optJSONObject("directModels")
