@@ -1,7 +1,7 @@
 name: Android verification
 on:
   push:
-    branches: [main, fix/direct-provider-chat, feature/auvia-0.14, 'draft/auvia-*']
+    branches: ['delivery/auvia-personal-028', main, fix/direct-provider-chat, feature/auvia-0.14, 'draft/auvia-*']
     paths: ['app/**', 'scripts/**', '.github/check-*.sh', '.github/check-promotion.py', '.github/check-final-release.py', '.github/test_promotion.py', 'gradle/**', 'core/**', '*.kts', 'gradle.properties', '.github/workflows/android.yml']
   workflow_dispatch:
     inputs:
@@ -63,7 +63,7 @@ jobs:
     env:
       ORG_GRADLE_PROJECT_auviaCandidate: 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -121,7 +121,7 @@ jobs:
           api-level: 35
           arch: x86_64
           disk-size: 3072M
-          emulator-boot-timeout: 240
+          emulator-boot-timeout: 300
           disable-animations: true
           profile: pixel_2
           emulator-options: -no-window -gpu software -feature -Vulkan -no-snapshot -noaudio -no-boot-anim
@@ -138,7 +138,7 @@ jobs:
           api-level: 35
           arch: x86_64
           disk-size: 3072M
-          emulator-boot-timeout: 240
+          emulator-boot-timeout: 300
           disable-animations: false
           avd-name: auvia-visual
           force-avd-creation: true
@@ -208,7 +208,7 @@ jobs:
           cp Auvia-tests.json owner-handoff/
           (cd owner-handoff && sha256sum owner-unsigned.apk owner-build.txt Auvia-tests.json > HANDOFF-SHA256SUMS)
       - name: Verify Personal package with a disposable emulator-only signer
-        if: ((github.ref == 'refs/heads/draft/auvia-cohesive-live' && github.event_name == 'push') || (github.ref == 'refs/heads/integration/auvia-1.0-final' && github.event_name == 'workflow_dispatch' && !inputs.stable && !inputs.publish))
+        if: github.ref == 'refs/heads/delivery/auvia-personal-028' || ((github.ref == 'refs/heads/draft/auvia-cohesive-live' && github.event_name == 'push') || (github.ref == 'refs/heads/integration/auvia-1.0-final' && github.event_name == 'workflow_dispatch' && !inputs.stable && !inputs.publish))
         run: |
           set -euo pipefail
           tools="$ANDROID_HOME/build-tools/35.0.0"
@@ -229,13 +229,13 @@ jobs:
           pin=$(keytool -exportcert -keystore "$tmp" -alias emulator -storepass:env TEST_PASS | sha256sum | cut -d' ' -f1)
           java -cp 'verification-tools/*:verification-tools' VerifyPersonal "$RUNNER_TEMP/personal-test.apk" "$pin"
       - name: Install and reopen Personal on a clean emulator
-        if: ((github.ref == 'refs/heads/draft/auvia-cohesive-live' && github.event_name == 'push') || (github.ref == 'refs/heads/integration/auvia-1.0-final' && github.event_name == 'workflow_dispatch' && !inputs.stable && !inputs.publish))
+        if: github.ref == 'refs/heads/delivery/auvia-personal-028' || ((github.ref == 'refs/heads/draft/auvia-cohesive-live' && github.event_name == 'push') || (github.ref == 'refs/heads/integration/auvia-1.0-final' && github.event_name == 'workflow_dispatch' && !inputs.stable && !inputs.publish))
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: 35
           arch: x86_64
           avd-name: auvia-personal
-          emulator-boot-timeout: 240
+          emulator-boot-timeout: 300
           emulator-options: -no-window -gpu software -feature -Vulkan -no-snapshot -noaudio -no-boot-anim
           script: |
             bash .github/check-emulator.sh
@@ -262,6 +262,19 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+      - name: Protect the unsigned package for local signing
+        if: success() && github.ref == 'refs/heads/delivery/auvia-personal-028'
+        run: |
+          set -euo pipefail
+          tar -cf - owner-handoff verification-tools | openssl cms -encrypt -binary -aes-256-gcm -outform DER -out Personal.cms .github/transport.crt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: success() && github.ref == 'refs/heads/delivery/auvia-personal-028'
+        with:
+          name: Personal-transfer
+          path: Personal.cms
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
       # Public repository: downloadable test APK and non-secret verification metadata only.
       # The APK is signed by the one-run test key, not encrypted or owner-signed.
       - name: Verify plain APK for download
@@ -271,7 +284,7 @@ jobs:
           sha256sum Auvia-candidate.apk > Auvia-apk.sha256
           sha256sum -c Auvia-apk.sha256
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: success() && github.event.repository.private == false
+        if: success() && github.event.repository.private == false && github.ref != 'refs/heads/delivery/auvia-personal-028'
         with:
           name: Auvia-installable
           path: |

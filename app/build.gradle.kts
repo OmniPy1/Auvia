@@ -30,8 +30,8 @@ android {
         if (candidateBuild) testInstrumentationRunnerArguments["auviaVoicePack"] = "1"
         testInstrumentationRunner = "dev.auvia.AuviaTestRunner"
         targetSdk = 35
-        versionCode = 58
-        versionName = "0.27.0"
+        versionCode = 59
+        versionName = "0.28.0"
         manifestPlaceholders["auviaLabel"] = when {
             candidateBuild -> "Auvia Test ${testRun?.takeLast(6) ?: "local"}-${testAttempt ?: "1"}"
             personalBuild -> "Auvia Personal"
