@@ -5,7 +5,8 @@ import kotlinx.coroutines.*
 
 internal data class LiveTarget(val route: Route, val host: String, val model: String) {
     val local get() = route == Route.DEVICE
-    val native get() = route == Route.GEMINI && host == Route.GEMINI.fixedOrigin && model == LiveWire.model
+    val openAiLive get() = route == Route.OPENAI && host == Route.OPENAI.fixedOrigin && model in RealtimeWire.supported
+    val native get() = openAiLive || (route == Route.GEMINI && host == Route.GEMINI.fixedOrigin && model == LiveWire.model)
     val label get() = if (local) "On device" else route.label + " · " + model
     fun ready(key: Boolean, web: Boolean, offline: Boolean, blockCharges: Boolean): Boolean =
         if (local) true else !offline && route.accepts(host) && model.isNotBlank() &&
@@ -36,7 +37,7 @@ internal fun pickLiveTarget(available: List<LiveTarget>, current: LiveTarget,
             !Regex("(?i)embedding|transcribe|image-gen|tts|moderation").containsMatchIn(t.model)
     }.maxByOrNull { t ->
         val id = t.model.lowercase()
-        var score = if (t == current) 2 else 0
+        var score = (if (t == current) 2 else 0) + (if (t.openAiLive) 25 else 0)
         if (visual && t.route.photoRequestSupported) {
             score += 10
             if (listOf("vision", "gpt-4o", "gpt-4.1", "gpt-5", "-vl").any { it in id }) score += 5

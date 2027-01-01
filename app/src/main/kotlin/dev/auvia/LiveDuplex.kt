@@ -56,14 +56,14 @@ internal class LiveDuplex(private val context: Context, private val failed: () -
         if (value) LiveMeter.clearMic()
     }
 
-    fun start(send: (ByteArray) -> Boolean) {
+    fun start(rate: Int = 16000, send: (ByteArray) -> Boolean) {
         check(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
         check(manager.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
         previousMode = manager.mode
         manager.mode = AudioManager.MODE_IN_COMMUNICATION
-        val mic = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, 16000,
+        val mic = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, rate,
             AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
-            maxOf(6400, AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)))
+            maxOf(rate * 2 / 5, AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)))
         microphone = mic
         check(mic.state == AudioRecord.STATE_INITIALIZED)
         if (AcousticEchoCanceler.isAvailable()) echo = AcousticEchoCanceler.create(mic.audioSessionId)?.apply { setEnabled(true) }
@@ -91,7 +91,7 @@ internal class LiveDuplex(private val context: Context, private val failed: () -
             } catch (_: Exception) { if (!closed) failed() }
         }
         thread(name = "Auvia live speech") {
-            val data = ByteArray(1280)
+            val data = ByteArray(rate * 2 / 25)
             try {
                 while (!closed) {
                     val readToken = micGate.beginRead()
@@ -116,6 +116,7 @@ internal class LiveDuplex(private val context: Context, private val failed: () -
         }
     }
 
+    fun playedFrames() = speaker?.playbackHeadPosition?.toLong() ?: 0L
     fun enqueue(data: ByteArray) {
         if (!closed && !queue.offer(generation.get() to data)) failed()
     }

@@ -63,6 +63,7 @@ internal fun LivePanel(vm: AuviaModel, configure: (Place) -> Unit) {
     val thread = remember { vm.chat.id }
     val route = remember { vm.chatReasoningKey }
     val original = remember { vm.liveTarget() }
+    var realtime by remember { mutableStateOf(false) }
     var automatic by remember { mutableStateOf(false) }
     var options by remember { mutableStateOf<List<LiveTarget>?>(null) }
     val hint = remember { vm.draft.take(512) }
@@ -89,7 +90,13 @@ internal fun LivePanel(vm: AuviaModel, configure: (Place) -> Unit) {
     val suggestion = remember(options, selected) {
         pickLiveTarget(options.orEmpty(), original, selected != LiveSource.VOICE, hint)
     }
-    val target = LiveCall.bridge?.target ?: if (automatic) suggestion ?: original else original
+    val target = LiveCall.nativeTarget ?: LiveCall.bridge?.target ?: when {
+        automatic -> suggestion ?: original
+        realtime -> original.copy(model = RealtimeWire.model)
+        else -> original
+    }
+    val explicitRealtime = target.openAiLive && original.route == Route.OPENAI && target.host == original.host &&
+        target.model == RealtimeWire.model && !automatic && vm.liveTarget() == original
     val native = target.native
     val destination = if (target.local) vm.localName else target.label
     var images by remember(target) { mutableStateOf(false) }
@@ -110,8 +117,8 @@ internal fun LivePanel(vm: AuviaModel, configure: (Place) -> Unit) {
     val dictation = remember(native) { native || vm.voice.supportsDictation() }
     fun eligible() = vm.loaded && !vm.temporary && !vm.busy && !vm.importing && (!vm.voice.running || LiveCall.bridge != null) &&
         !vm.keyBusy && localReady && dictation && (!automatic || active || suggestion != null) &&
-        vm.liveDestinationValid(target, original) &&
-        target.ready(target != original || vm.hasKey, vm.webReady, networkPolicy.offline, vm.state.freeOnly) &&
+        (explicitRealtime || vm.liveDestinationValid(target, original)) &&
+        target.ready((target != original && !explicitRealtime) || vm.hasKey, vm.webReady, networkPolicy.offline, vm.state.freeOnly) &&
         vm.chat.id == thread && route == vm.chatReasoningKey && vm.attachment == null
     fun close() {
         LiveCall.end()
@@ -136,6 +143,7 @@ internal fun LivePanel(vm: AuviaModel, configure: (Place) -> Unit) {
         vm.clearContinuity()
         LiveCall.source = selected
         LiveCall.minimized = false
+        LiveCall.nativeTarget = target.takeIf { native }
         LiveCall.bridge = if (native) null else SelectedLive(vm, target, id, images)
         LiveCall.ticket = id
         LiveCall.status = "Starting…"
@@ -309,9 +317,12 @@ internal fun LivePanel(vm: AuviaModel, configure: (Place) -> Unit) {
             if (!active || menu) {
                 if (!active) {
                     if (!original.local && !vm.state.freeOnly && !networkPolicy.offline && !waiting) {
-                        SectionTabs(listOf("Selected model", "Auto"), if (automatic) 1 else 0) {
+                        val modes = if (original.route == Route.OPENAI && original.host == Route.OPENAI.fixedOrigin && !original.openAiLive)
+                            listOf("Selected", "Auto", "Realtime") else listOf("Selected model", "Auto")
+                        SectionTabs(modes, if (automatic) 1 else if (realtime) 2 else 0) {
                             if (automatic != (it == 1)) options = null
                             automatic = it == 1
+                            realtime = it == 2
                             error = ""
                             images = false
                         }
@@ -319,6 +330,7 @@ internal fun LivePanel(vm: AuviaModel, configure: (Place) -> Unit) {
                     Text(if (automatic && suggestion == null) "Auto · Up to $minutes minutes" else "$destination · Up to $minutes minutes")
                     Text(when {
                         automatic && suggestion == null -> "Choose a saved provider with a valid key."
+                        target.openAiLive -> "OpenAI receives live audio for replies and transcription. API charges apply."
                         native -> "Live audio goes to your selected model. API charges may apply."
                         target.local -> "On-device speech and replies. Auto uses installed models only."
                         else -> "Spoken text and the last exchange go to ${target.host}. API charges may apply."
@@ -346,8 +358,8 @@ internal fun LivePanel(vm: AuviaModel, configure: (Place) -> Unit) {
                 if (!native && !images && (!voiceOnly || menu))
                     Text("Text recognition only. No image is sent. Unavailable in strict offline mode.", style = MaterialTheme.typography.bodySmall)
                 if (!voiceOnly && native) Text(if (camera)
-                    "Google receives one camera frame per second. Leaving stops the camera."
-                    else "Google receives one frame per second. Share one app to keep other apps private. Avoid passwords and notifications.",
+                    "${target.route.label} receives one camera frame per second. Leaving stops the camera."
+                    else "${target.route.label} receives one frame per second. Share one app to keep other apps private. Avoid passwords and notifications.",
                     style = MaterialTheme.typography.bodySmall)
                 if (selected == LiveSource.SCREEN && !waiting && (!active || source != selected)) {
                     TextButton(onClick = {
@@ -373,7 +385,7 @@ internal fun LivePanel(vm: AuviaModel, configure: (Place) -> Unit) {
                         !localReady -> "Select or install an offline chat model for Live."
                         !dictation -> "On-device speech recognition is unavailable. Check your speech language pack."
                         offline && !target.local -> "Strict offline mode is on. Choose an installed model or change Privacy settings."
-                        target == original && target.route.direct && !vm.hasKey -> "Save a key for the selected provider."
+                        (target == original || explicitRealtime) && target.route.direct && !vm.hasKey -> "Save a key for the selected provider."
                         target.route.direct && vm.state.freeOnly -> "Unverified charges are blocked."
                         !target.local && target.model.isBlank() -> "Select a chat model first."
                         target.route == Route.WEBUI && !vm.webReady -> "Connect to your Open WebUI server."

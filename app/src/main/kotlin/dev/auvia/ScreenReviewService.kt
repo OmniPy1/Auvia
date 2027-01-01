@@ -36,6 +36,7 @@ internal class VideoClock {
 internal enum class LiveSource { VOICE, CAMERA, SCREEN }
 
 internal object LiveCall {
+    var nativeTarget by mutableStateOf<LiveTarget?>(null)
     @Volatile var bridge: SelectedLive? = null
     var requestedRegion = PhotoRegion()
     var minimized by mutableStateOf(false)
@@ -58,6 +59,7 @@ internal object LiveCall {
         control?.invoke("end")
         bridge?.close()
         bridge = null
+        nativeTarget = null
         ticket = null
         caption = ""
         spoken = ""
@@ -154,15 +156,18 @@ class ScreenReviewService : Service() {
                 return START_NOT_STICKY
             }
             check(intent.getBooleanExtra("explicitNativeLive", false))
-            LiveCall.status = "Connecting to Gemini Live…"
-            main.postDelayed({ if (!ready) finish("Gemini Live did not connect.") }, 20000)
+            val destination = requireNotNull(LiveCall.nativeTarget)
+            check(destination.native)
+            openAi = destination.openAiLive
+            LiveCall.status = "Connecting to ${destination.route.label}…"
+            main.postDelayed({ if (!ready) finish("Live did not connect.") }, 20000)
             val minutes = liveSessionMinutes(intent.getIntExtra("durationMinutes", liveSessionOptions.first()))
             main.postDelayed({ finish("$minutes-minute session limit reached.") }, minutes * 60_000L)
             scope.launch {
                 try {
-                    val key = requireNotNull(ProviderKeys(applicationContext).read(Route.GEMINI, Route.GEMINI.fixedOrigin))
-                    if (!ended && allowed()) connect(key) else finish("Connection unavailable.")
-                } catch (_: Exception) { finish("Check your Gemini key and connection.") }
+                    val key = requireNotNull(ProviderKeys(applicationContext).read(destination.route, destination.host))
+                    if (!ended && allowed() && LiveCall.ticket == ticket) connect(key, destination) else finish("Connection unavailable.")
+                } catch (_: Exception) { finish("Check your selected key and connection.") }
             }
         } catch (_: Exception) { finish("Unable to share. Check microphone, notification and screen access.") }
         return START_NOT_STICKY
@@ -339,7 +344,7 @@ class ScreenReviewService : Service() {
         val ws = socket ?: return false
         if (!ready || (video && (pause || token != generation)) || (!video && audio?.muted != false)) return false
         if (video && !videoClock.accept(SystemClock.elapsedRealtime())) return false
-        val packet = LiveWire.packet(video, bytes)
+        val packet = if (openAi) RealtimeWire.packet(video, bytes) else LiveWire.packet(video, bytes)
         if (ended || (video && (pause || token != generation)) || (!video && audio?.muted != false)) return false
         if (ws.queueSize() > 512000 || !ws.send(packet)) {
             main.post { finish("Connection too slow. Session stopped.") }
@@ -351,25 +356,46 @@ class ScreenReviewService : Service() {
     private fun flushMicrophone() {
         val ws = socket ?: return
         if (!ready || !allowed()) return
-        if (ws.queueSize() > 512000 || !ws.send(LiveWire.audioStreamEnd()))
+        if (ws.queueSize() > 512000 || !ws.send(if (openAi) RealtimeWire.clear() else LiveWire.audioStreamEnd()))
             main.post { finish("Connection too slow. Session stopped.") }
     }
 
-    private fun connect(key: String) {
+    private fun beginAudio() {
+        if (ended || ready) return
+        try {
+            val duplex = LiveDuplex(applicationContext) { main.post { finish("Audio stopped.") } }
+            audio = duplex
+            duplex.setMuted(LiveCall.muted, ::flushMicrophone)
+            duplex.start(if (openAi) 24000 else 16000) { send(false, it) }
+            ready = true
+            if (!cameraMode && !voiceOnly) startFrames()
+            LiveCall.switchSource = ::changeSource
+            LiveCall.photo = { bytes -> ready && voiceOnly && send(true, bytes) }
+            LiveCall.status = if (openAi) "Live with OpenAI" else "Live with Gemini"
+        } catch (_: Exception) { finish("Microphone or playback unavailable.") }
+    }
+
+    private fun connect(key: String, destination: LiveTarget) {
         val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
             .retryOnConnectionFailure(false).pingInterval(15, TimeUnit.SECONDS).build()
-        val request = okhttp3.Request.Builder()
+        val request = if (openAi) okhttp3.Request.Builder()
+            .url(RealtimeWire.endpoint(destination)).header("Authorization", "Bearer $key").build()
+        else okhttp3.Request.Builder()
             .url("wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent")
             .header("x-goog-api-key", key).build()
         socket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                if (allowed()) webSocket.send(LiveWire.setup()) else webSocket.cancel()
+                if (allowed()) webSocket.send(if (openAi) RealtimeWire.setup() else LiveWire.setup()) else webSocket.cancel()
             }
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) = onMessage(webSocket, bytes.utf8())
             override fun onMessage(webSocket: WebSocket, text: String) {
                 if (ended) return
                 try {
                     val data = JSONObject(text)
+                    if (openAi) {
+                        main.post { realtimeEvent(webSocket, data) }
+                        return
+                    }
                     if (data.has("error")) {
                         val error = data.optJSONObject("error")
                         val code = error?.optInt("code", 0)?.takeIf { it in 100..599 }
@@ -381,20 +407,7 @@ class ScreenReviewService : Service() {
                         main.post { finish("Gemini is ending this connection. Start a new call.") }
                         return
                     }
-                    if (data.has("setupComplete")) main.post {
-                        if (ended || ready) return@post
-                        try {
-                            val duplex = LiveDuplex(applicationContext) { main.post { finish("Audio stopped.") } }
-                            audio = duplex
-                            duplex.setMuted(LiveCall.muted, ::flushMicrophone)
-                            duplex.start { send(false, it) }
-                            ready = true
-                            if (!cameraMode && !voiceOnly) startFrames()
-                            LiveCall.switchSource = ::changeSource
-                            LiveCall.photo = { bytes -> ready && voiceOnly && send(true, bytes) }
-                            LiveCall.status = "Live with Gemini"
-                        } catch (_: Exception) { finish("Microphone or playback unavailable.") }
-                    }
+                    if (data.has("setupComplete")) main.post { beginAudio() }
                     val content = data.optJSONObject("serverContent") ?: return
                     val interrupted = content.optBoolean("interrupted")
                     val chunks = if (interrupted) emptyList() else LiveWire.audio(content)
@@ -411,19 +424,52 @@ class ScreenReviewService : Service() {
                         if (heard.isNotEmpty()) LiveCall.caption = (LiveCall.caption + heard).takeLast(1500)
                         if (content.optBoolean("turnComplete") || interrupted) newTurn = true
                     }
-                } catch (_: Exception) { main.post { finish("Unexpected Gemini response.") } }
+                } catch (_: Exception) { main.post { finish("Unexpected Live response.") } }
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                main.post { finish(liveFailureMessage(response?.code)) }
+                main.post { finish(if (openAi) "OpenAI connection failed. Check key, access and connection." else liveFailureMessage(response?.code)) }
             }
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                main.post { finish(if (code == 1000) "Gemini disconnected." else
-                    "Gemini disconnected (code $code). Start a new call.") }
+                main.post { finish(if (code == 1000) "${destination.route.label} disconnected." else
+                    "${destination.route.label} disconnected (code $code). Start a new call.") }
             }
         })
     }
 
     private var newTurn = true
+    private val playback = RealtimePlayback()
+    @Volatile private var openAi = false
+    private var speechItem = ""
+    private fun realtimeEvent(ws: WebSocket, data: JSONObject) {
+        if (ended || ws !== socket) return
+        try {
+            when (data.optString("type")) {
+                "error" -> finish("OpenAI rejected the session. Check model access, transcription and quota.")
+                "session.updated" -> beginAudio()
+                "input_audio_buffer.speech_started" -> {
+                    speechItem = data.getString("item_id")
+                    val trim = playback.interrupt(audio?.playedFrames() ?: 0L)
+                    audio?.interrupt()
+                    if (trim != null) check(ws.send(trim))
+                    LiveCall.spoken = ""
+                    LiveCall.caption = ""
+                }
+                "conversation.item.input_audio_transcription.completed" ->
+                    if (speechItem.isNotBlank() && data.optString("item_id") == speechItem)
+                        LiveCall.spoken = data.getString("transcript").takeLast(1500)
+                "response.created" -> {
+                    playback.begin(data.getJSONObject("response").getString("id"))
+                    LiveCall.caption = ""
+                }
+                "response.output_audio.delta" ->
+                    playback.chunk(data, audio?.playedFrames() ?: 0L)?.let { audio?.enqueue(it) }
+                "response.output_audio_transcript.delta" -> if (playback.accepts(data))
+                    LiveCall.caption = (LiveCall.caption + data.getString("delta")).takeLast(1500)
+                "response.done" -> if (data.getJSONObject("response").optString("status") == "failed")
+                    finish("OpenAI could not complete the response.")
+            }
+        } catch (_: Exception) { finish("Realtime playback or connection failed.") }
+    }
     private fun finish(message: String) {
         if (ended) return
         ended = true
@@ -448,6 +494,7 @@ class ScreenReviewService : Service() {
             LiveCall.switchSource = null
             LiveCall.photo = null
             LiveCall.control = null
+            LiveCall.nativeTarget = null
             LiveCall.ticket = null
             LiveCall.status = message
             LiveCall.spoken = ""
