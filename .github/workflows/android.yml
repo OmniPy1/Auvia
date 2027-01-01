@@ -37,6 +37,17 @@ jobs:
         run: python3 .github/test_promotion.py
       - name: Test fail-closed final release lock
         run: python3 .github/check-final-release.py --self-test
+      - name: Keep screenshots and recording available across Auvia
+        run: |
+          set -euo pipefail
+          pattern='(^|[^[:alnum:]_])(FLAG_SECURE|SecureOn|CONTENT_SENSITIVITY_SENSITIVE)([^[:alnum:]_]|$)|setSecure[[:space:]]*\('
+          if git grep -nE "$pattern" -- 'app/src/**' 'core/src/**' ':!app/src/androidTest/**' ':!app/src/test/**' ':!core/src/test/**'; then
+            echo "::error::Capture restriction found. Keep app lock independent of screenshots and recording."
+            exit 1
+          else
+            status=$?
+            test "$status" = 1 || exit "$status"
+          fi
       - name: Test integrated single-run candidate retrieval gate
         run: python3 scripts/test_integrated_candidate.py
       - name: Check for already verified identical candidate source
