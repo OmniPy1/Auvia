@@ -234,7 +234,11 @@ class ScreenReviewService : Service() {
 
     private fun action(name: String) {
         when (name) {
-            "mute" -> { LiveCall.muted = !LiveCall.muted; audio?.muted = LiveCall.muted }
+            "mute" -> {
+                val muted = !LiveCall.muted
+                audio?.setMuted(muted, ::flushMicrophone)
+                LiveCall.muted = muted
+            }
             "pause" -> {
                 pause = !pause
                 generation++
@@ -316,6 +320,13 @@ class ScreenReviewService : Service() {
         return true
     }
 
+    private fun flushMicrophone() {
+        val ws = socket ?: return
+        if (!ready || !allowed()) return
+        if (ws.queueSize() > 512000 || !ws.send(LiveWire.audioStreamEnd()))
+            main.post { finish("Connection too slow. Session stopped.") }
+    }
+
     private fun connect(key: String) {
         val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
             .retryOnConnectionFailure(false).pingInterval(15, TimeUnit.SECONDS).build()
@@ -337,7 +348,7 @@ class ScreenReviewService : Service() {
                         try {
                             val duplex = LiveDuplex(applicationContext) { main.post { finish("Audio stopped.") } }
                             audio = duplex
-                            duplex.muted = LiveCall.muted
+                            duplex.setMuted(LiveCall.muted, ::flushMicrophone)
                             duplex.start { send(false, it) }
                             ready = true
                             if (!cameraMode && !voiceOnly) startFrames()

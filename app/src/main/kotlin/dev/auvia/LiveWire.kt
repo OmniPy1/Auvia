@@ -21,6 +21,9 @@ internal object LiveWire {
             .put("data", Base64.getEncoder().encodeToString(bytes))
         return JSONObject().put("realtimeInput", JSONObject().put(if (video) "video" else "audio", blob)).toString()
     }
+    // Automatic server VAD needs an explicit stream end when mic capture stops.
+    fun audioStreamEnd(): String =
+        JSONObject().put("realtimeInput", JSONObject().put("audioStreamEnd", true)).toString()
     fun audio(content: JSONObject): List<ByteArray> {
         val parts = content.optJSONObject("modelTurn")?.optJSONArray("parts") ?: return emptyList()
         return (0 until parts.length()).mapNotNull { i ->

@@ -193,50 +193,26 @@ jobs:
           printf 'sourceCommit=%s\nworkflowRun=%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" >> owner-handoff/owner-build.txt
           cp Auvia-tests.json owner-handoff/
           (cd owner-handoff && sha256sum owner-unsigned.apk owner-build.txt Auvia-tests.json > HANDOFF-SHA256SUMS)
-      # Single-use encrypted delivery for this draft push only. No owner signing material.
-      - name: Seal checked test APK for private retrieval
-        if: github.event_name == 'push' && github.ref == 'refs/heads/draft/auvia-cohesive-live' && github.event.before == 'b5ea37678047b5313f90422dc0b2487c6a3b5feb'
-        id: transfer
+      # Public repository: downloadable test APK and non-secret verification metadata only.
+      # The APK is signed by the one-run test key, not encrypted or owner-signed.
+      - name: Verify plain APK for download
+        if: success() && github.event.repository.private == false
         run: |
-          set -euo pipefail
           sha256sum -c SHA256SUMS
-          sha256sum Auvia-candidate.apk
-          cat > "$RUNNER_TEMP/recipient.crt" <<'CERT'
-          -----BEGIN CERTIFICATE-----
-          MIIEOTCCAqGgAwIBAgIUVQOYXBBjnHfiX2yudOge8z3zunQwDQYJKoZIhvcNAQEL
-          BQAwLDEqMCgGA1UEAwwhQXV2aWEgdGhlbWUgdmVyaWZpY2F0aW9uIHRyYW5zZmVy
-          MB4XDTI3MDEwMTA1NDkyMVoXDTI3MDEwMzA1NDkyMVowLDEqMCgGA1UEAwwhQXV2
-          aWEgdGhlbWUgdmVyaWZpY2F0aW9uIHRyYW5zZmVyMIIBojANBgkqhkiG9w0BAQEF
-          AAOCAY8AMIIBigKCAYEAwGE3L5nLhniYP/TLcCzjwZPm1dGbfw0ZbgCDmSlQ7T4m
-          CkwqV8I+fSCF25K4zIsJv4ydNWPW+ctUXFZchRWm8HM4otAeGEaR0cn6IAyiYa2v
-          nvbRG/2btscVuJUsrHinvEeDzM/u0nGxzzB813F5G6H009N5Zw8bw8/L9eKLYcBY
-          2dcGrWRatBQTeUM+WcYwmohh4X8lgLPi66fzZTdqglMLFIHa5kMnvsM61zwAS5wm
-          EgX2x/njD4xsHj+I6DhaW+RyEudzI/HDbtV5EgWUWbBvltOi0g5lW2JAKi0u/Kx6
-          TRIBg9f3QdjHCaGr+W1U73T86dx7Pzaq7LiHi/c6v+hBo5PngenASYP7D0PGa5mq
-          Y5dn+yqX4eHxig1zpn5EU8uRYiA89+x00TZKNaxTmBjsnBluYbBEOvVCofjLAkGp
-          JwrgMTzuo80l4jr9saPmc/KQGH/hk80jAuAqXZz3gLMjDRqSQqZlHG9l9VzzPzRJ
-          Y3b1rBs5cjyQVHBprkptAgMBAAGjUzBRMB0GA1UdDgQWBBQKJrsmNLE7r1o7pZcO
-          NnYVs+Y51TAfBgNVHSMEGDAWgBQKJrsmNLE7r1o7pZcONnYVs+Y51TAPBgNVHRMB
-          Af8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBgQAm2FOWpX+CVF6e0Q9TSJ30p1uk
-          QbRQEYCnHkGJIF/oPAtDoHT0UUeHQHYXKBFAzmIOe34HUhlcj91+lVtDK7Kx6cIn
-          xdWnz0T64UcAlfEK0JLijW9TFo2Abb+qEtFnKFhN6fBC8DZ5MLPi23/5GPVqB7pp
-          cR5yYEkiTgoqQ4yrSMnAfQTy4fJzCU/etkFEy0x9q065i4ebfdbHTjyzy5ffg9hr
-          V1Y3Fen7+ybXvv1nBaUSUc8l5aF290kVQ9//fGA6B3wzDGAdARXuCZMWFAC4KTBo
-          f8odeAFMBF/X52syxzpF8bo98RUBxyfyUYyG0vNQ4mFQWLVD80ThDsNZOJK5Rrts
-          hx06ZcVKgVr2rLm2w8osH39Ey2U+7ACRT84VzvbvE7F7P4XDi/luLHb3t4SOzufh
-          H6VP0TmR1wkQq/JUheC0DYkzThaCgApMpL6xSBYLAwuEe+asFkOjmPljd0XKt2D/
-          cW15SxGHm+vFzZXSSlZxbWzgYREYg/+zx9egVSM=
-          -----END CERTIFICATE-----
-          CERT
-          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in Auvia-candidate.apk -out candidate.cms -recip "$RUNNER_TEMP/recipient.crt" -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256
+          sha256sum Auvia-candidate.apk > Auvia-apk.sha256
+          sha256sum -c Auvia-apk.sha256
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: steps.transfer.outcome == 'success'
+        if: success() && github.event.repository.private == false
         with:
-          name: encrypted-candidate
-          path: candidate.cms
+          name: Auvia-installable
+          path: |
+            Auvia-candidate.apk
+            Auvia-apk.sha256
+            Auvia-build.txt
+            Auvia-tests.json
           compression-level: 0
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: github.event.repository.private == true
         with:

@@ -9,6 +9,31 @@ import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
+// Serializes microphone delivery and mute boundaries; a read begun before a
+// mute/unmute cycle must never become a packet in the newly resumed stream.
+internal class LiveMicGate {
+    @Volatile var muted = false
+        private set
+    private var revision = 0L
+    private var sent = false
+    @Synchronized fun beginRead(): Long? = if (muted) null else revision
+    @Synchronized fun deliver(token: Long, send: () -> Boolean): Boolean {
+        if (muted || token != revision) return false
+        val accepted = send()
+        if (accepted) sent = true
+        return accepted
+    }
+    @Synchronized fun setMuted(value: Boolean, flush: () -> Unit) {
+        if (muted == value) return
+        muted = value
+        revision++
+        if (value && sent) {
+            sent = false
+            flush()
+        }
+    }
+}
+
 internal class LiveDuplex(private val context: Context, private val failed: () -> Unit) {
     private val manager = requireNotNull(context.getSystemService(AudioManager::class.java))
     private val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
@@ -23,9 +48,15 @@ internal class LiveDuplex(private val context: Context, private val failed: () -
     private var output: Thread? = null
     private var previousMode: Int? = null
     @Volatile private var closed = false
-    @Volatile var muted = false
+    private val micGate = LiveMicGate()
+    val muted get() = micGate.muted
 
-    fun start(send: (ByteArray) -> Unit) {
+    fun setMuted(value: Boolean, flush: () -> Unit) {
+        micGate.setMuted(value, flush)
+        if (value) LiveMeter.clearMic()
+    }
+
+    fun start(send: (ByteArray) -> Boolean) {
         check(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
         check(manager.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
         previousMode = manager.mode
@@ -63,7 +94,8 @@ internal class LiveDuplex(private val context: Context, private val failed: () -
             val data = ByteArray(1280)
             try {
                 while (!closed) {
-                    if (muted) {
+                    val readToken = micGate.beginRead()
+                    if (readToken == null) {
                         if (mic.recordingState == AudioRecord.RECORDSTATE_RECORDING) mic.stop()
                         Thread.sleep(40)
                         continue
@@ -74,9 +106,10 @@ internal class LiveDuplex(private val context: Context, private val failed: () -
                     }
                     val n = mic.read(data, 0, data.size)
                     check(n > 0)
-                    if (!closed && !muted) {
-                        LiveMeter.listen(data, n)
-                        send(data.copyOf(n))
+                    if (!closed) micGate.deliver(readToken) {
+                        if (closed) false else send(data.copyOf(n)).also { accepted ->
+                            if (accepted) LiveMeter.listen(data, n)
+                        }
                     }
                 }
             } catch (_: Exception) { if (!closed) failed() }
@@ -114,6 +147,7 @@ internal object LiveMeter {
     @Volatile private var spokenAt = 0L
     @Volatile private var heardAt = 0L
     fun clear() { speaker = 0f; mic = 0f }
+    fun clearMic() { mic = 0f }
     fun listen(bytes: ByteArray, count: Int) {
         mic = pcmStrength(bytes, 0, count)
         heardAt = android.os.SystemClock.uptimeMillis()

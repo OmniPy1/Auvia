@@ -85,6 +85,32 @@ class LiveCallTest {
         assertFalse(setup.has("tools"))
         assertFalse(setup.has("history"))
     }
+    @Test fun mutingFlushesOnlySentAudioAndRejectsStaleReadsAfterResume() {
+        val gate = LiveMicGate()
+        val events = mutableListOf<String>()
+        val first = requireNotNull(gate.beginRead())
+        gate.setMuted(true) { events += "end" }
+        assertTrue(events.isEmpty())
+        assertNull(gate.beginRead())
+        gate.setMuted(false) { fail("Unmute must not flush") }
+        assertFalse(gate.deliver(first) { fail("Stale mic read"); true })
+        val resumed = requireNotNull(gate.beginRead())
+        assertTrue(gate.deliver(resumed) { events += "audio"; true })
+        gate.setMuted(true) { events += "end" }
+        gate.setMuted(true) { fail("Repeated mute must not flush") }
+        assertEquals(listOf("audio", "end"), events)
+        gate.setMuted(false) { fail("Unmute must not flush") }
+        assertFalse(gate.deliver(resumed) { fail("Pre-mute mic read"); true })
+        assertFalse(gate.deliver(requireNotNull(gate.beginRead())) { false })
+        gate.setMuted(true) { fail("Unsent audio must not flush") }
+    }
+
+    @Test fun microphoneEndPacketHasNoAudioOrVideo() {
+        val input = JSONObject(LiveWire.audioStreamEnd()).getJSONObject("realtimeInput")
+        assertTrue(input.getBoolean("audioStreamEnd"))
+        assertEquals(1, input.length())
+    }
+
     @Test fun distinctAudioAndImagePackets() {
         val data = byteArrayOf(0,1,2,3)
         val frame = JSONObject(LiveWire.packet(true,data)).getJSONObject("realtimeInput")

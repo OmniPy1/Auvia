@@ -1,5 +1,11 @@
 # Change history
 
+## 2027-01-01 · 0.26.0 cohesive Live and downloadable candidate (new verification pending)
+
+- The previous cohesive Live candidate (commit `41149c97a371fad14d12b3878e931ed9b8a19801`, [run 53097067834](https://github.com/OmniPy1/Auvia/actions/runs/53097067834)) executed 17 core, 370 app and 62 installed-app tests without failures or skips, with a separate visual-flow pass. It includes the theme-aware compact Live surface, single voice animation and visible video/screen entries.
+- Mute now flushes a transmitted audio stream using the Gemini Live WebSocket protocol and rejects microphone reads that span a mute/resume boundary. Two new JVM tests cover the gate and the wire packet. Live service/device acceptance remains open.
+- Public CI produces an ordinary signed test APK and non-secret checksum/test/build metadata only after the full candidate gate; private retrieval encryption is no longer used. No owner signing material is exposed and no stable release is published. The one-run test certificate does not support durable in-place upgrades.
+
 ## 2026-12-30 · 0.26.0 motion and release-safety candidate (full verification pending)
 
 - Ten distinct, bounded navigation and feature motion profiles; no spring overshoot. Press feedback uses opacity, chip selection changes fill, the composer resizes smoothly, and lazy settings/activity/notes rows no longer replay entrances when scrolling. Voice selection keeps the global visual and reduces carousel emphasis. Appearance previews respect speed and reduced motion.
