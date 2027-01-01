@@ -20,8 +20,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.animation.animateContentSize
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material.icons.rounded.*
@@ -287,41 +286,37 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit, configureModels: () ->
         else -> VoicePhase.THINK
     }
     val inactive = muted || interrupted || voice.paused
-    Dialog(onDismissRequest = { endSession() },
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).enterPage("voice")) {
-            val visual = vm.state.voice.showVisual
-            if (visual && !inactive) AmbientLight(Modifier.fillMaxSize(), voice.level, phase)
-            val horizontal = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-                .padding(horizontal = 20.dp)
-            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
-                .padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(title, horizontal.semantics { liveRegion = LiveRegionMode.Polite },
-                    style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-                // Only the transcript scrolls. The waveform retains its own full-bleed viewport.
-                if (visual) BoxWithConstraints(Modifier.fillMaxWidth().weight(.44f),
-                    contentAlignment = Alignment.Center) {
-                    if (!muted && !interrupted) VoiceGraphic(vm.effectiveVoice(), phase, level = voice.level,
-                        beat = voice.speechBeat, trace = voice.trace, height = minOf(maxHeight, 320.dp),
-                        expanded = true, paused = voice.paused)
-                }
-                Column(horizontal.fillMaxWidth().weight(.56f).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-                    horizontalAlignment = Alignment.CenterHorizontally) {
+    var options by remember(thread) { mutableStateOf(false) }
+    AuviaSheet({ endSession() }, secure = true) {
+        val visual = vm.state.voice.showVisual
+        Column(Modifier.fillMaxWidth().animateContentSize(tween(LocalStyle.current.transitionMs)),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.titleMedium)
+                IconButton(onClick = { options = !options }) { Icon(Icons.Rounded.Tune, "Voice options") }
+            }
+            Column(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 260.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (options) {
                     TextButton(onClick = { showText = !showText }) {
                         Text(if (showText) "Hide text" else "Show text")
                     }
+                    if (android.os.Build.VERSION.SDK_INT >= 34 && !vm.temporary && vm.attachment == null && !vm.busy) {
+                        SheetAction("Auvia Live", Icons.Rounded.PhotoCamera) {
+                            endSession()
+                            vm.livePanel = true
+                        }
+                    }
+                    LiveColorsPicker()
                     if (muted && available() && vm.attachment == null && !vm.temporary) {
                         Text("Choose a model or change thinking before resuming.",
                             style = MaterialTheme.typography.bodySmall)
                         ChatModelMenu(vm, { endSession(); configureModels() }, Modifier, showLabel = true)
-                        if (android.os.Build.VERSION.SDK_INT >= 34) TextButton(onClick = {
-                            endSession()
-                            vm.livePanel = true
-                        }) { Text("Auvia Live") }
                         if (!vm.localOnly) Text(vm.state.provider.label + " · " + vm.serverHost +
                             " · Online requests may cost money.", style = MaterialTheme.typography.bodySmall)
                     }
+                }
                     if (showText && turn != null && !interrupted) {
                         Surface(Modifier.align(Alignment.End), shape = MaterialTheme.shapes.large,
                             color = MaterialTheme.colorScheme.surfaceContainerHigh) {
@@ -346,24 +341,15 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit, configureModels: () ->
                     when {
                         canRecover -> Text("These words may be incomplete. You can keep them in your draft for review. Nothing was sent.")
                         interrupted -> Unit
-                        muted -> Text("Tap the mic to resume.")
-                        voice.capturing && direct && vm.localOnly -> Text(if (vm.state.voice.voiceAutoSend)
-                            "Local replies stay here. Live searches go online when you finish speaking."
-                            else "Auvia will answer aloud. Live lookups need approval.")
-                        voice.capturing -> Text(when {
-                            vm.draft.isNotBlank() -> "Your draft stays separate."
-                            vm.temporary || vm.attachment != null ->
-                                "Dictating to draft"
-                            vm.localOnly -> if (vm.state.voice.voiceAutoSend)
-                                "Auvia will try your on-device model. Live searches go online."
-                                else "Auvia will try your on-device model. Live lookups need approval."
-                            vm.state.voice.voiceAutoSend -> "Asking " + vm.state.provider.label + " directly. Online voice and search may incur charges."
-                            else -> "Review the message before it goes online."
-                        })
-                        else -> Text(if (voice.monitoringInterrupt) "Listening for interruption on headset" else if (voice.headsetPlayback) "Headset playback · microphone off" else "Microphone off",
-                            style = MaterialTheme.typography.labelMedium)
+                        muted -> Unit
+                        voice.capturing && !vm.localOnly && vm.state.voice.voiceAutoSend &&
+                            vm.draft.isBlank() && vm.attachment == null && !vm.temporary ->
+                            Text(vm.state.provider.label + " · Auto-send · Charges may apply", style = MaterialTheme.typography.labelMedium)
+                        voice.capturing && !direct -> Text("Dictating to draft", style = MaterialTheme.typography.labelMedium)
+                        voice.monitoringInterrupt -> Text("Listening on headset", style = MaterialTheme.typography.labelMedium)
+                        else -> Unit
                     }
-                    if (!interrupted && ((voice.capturing && direct) || turn != null)) {
+                    if (options && !interrupted && ((voice.capturing && direct) || turn != null)) {
                         if (!vm.localOnly && vm.useHistory && vm.state.voice.voiceAutoSend) {
                             VoiceOption("Share recent turns", "Let ${vm.model} at ${vm.serverHost} receive up to six recent text or voice exchanges already made with it in this chat. Ends when voice closes.",
                                 vm.voiceGrant == destination()) { vm.allowVoiceContext(it) }
@@ -376,7 +362,14 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit, configureModels: () ->
                         }
                     }
                 }
-                Row(horizontal.fillMaxWidth().padding(top = 12.dp),
+                if (visual && !inactive) {
+                    val prefs = vm.effectiveVoice()
+                    if (prefs.look != VoiceLook.GLOW) VoiceGraphic(prefs, phase, level = voice.level,
+                        beat = voice.speechBeat, trace = voice.trace, height = 72.dp, expanded = true)
+                    VoiceEdge(Modifier.fillMaxWidth().height(if (prefs.look == VoiceLook.GLOW) 100.dp else 36.dp),
+                        liveColors(), voice.level.coerceIn(0f, 1f))
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically) {
                     if (voice.capturing || muted) {
@@ -418,14 +411,8 @@ internal fun TalkButton(vm: AuviaModel, sent: () -> Unit, configureModels: () ->
                             }) { Text("Interrupt and talk") }
                         }
                     }
-                    FilledIconButton(onClick = { endSession() },
-                        colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.onSurface,
-                            contentColor = MaterialTheme.colorScheme.surface)) {
-                        Icon(Icons.Rounded.Close, if (voice.capturing) "Discard and close" else "End voice")
-                    }
+                    VoiceEnd { endSession() }
                 }
-            }
         }
     }
 }

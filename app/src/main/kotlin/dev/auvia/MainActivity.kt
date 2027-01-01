@@ -165,7 +165,9 @@ class MainActivity : ComponentActivity() {
     }
     override fun onPause() {
         motionMeter.stop()
-        if (LiveCall.cameraMode && LiveCall.ticket != null) LiveCall.end()
+        if (LiveCall.cameraMode && LiveCall.ticket != null) {
+            LiveCall.switchSource?.invoke(LiveSource.VOICE, null, false) ?: LiveCall.end()
+        }
         vm.foreground = false
         if (vm.teamBusy) vm.stop()
         super.onPause()

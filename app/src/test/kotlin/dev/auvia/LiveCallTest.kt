@@ -6,6 +6,14 @@ import org.junit.Test
 import java.nio.ByteBuffer
 
 class LiveCallTest {
+    @Test fun pcmMeterUsesSignedLittleEndianAndOnlyTheWrittenSlice() {
+        val pcm = byteArrayOf(0, 0, 0x42, 0x0b, 0xbe.toByte(), 0xf4.toByte(), 0, -128)
+        assertEquals(0f, pcmStrength(pcm, 0, 2), .0001f)
+        assertEquals(2882f / 5500f, pcmStrength(pcm, 2, 4), .0001f)
+        assertEquals(1f, pcmStrength(pcm, 6, 2), .0001f)
+        assertEquals(0f, pcmStrength(pcm, 6, 1), .0001f)
+    }
+
     @Test fun stripsStridePaddingWithoutReadingPastFinalRow() {
         val source = ByteBuffer.wrap(byteArrayOf(0,1,2,3,4,0,0,5,6,7,8))
         source.position(1)

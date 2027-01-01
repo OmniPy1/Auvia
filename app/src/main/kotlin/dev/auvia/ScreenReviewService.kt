@@ -22,7 +22,12 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.TimeUnit
 
+internal enum class LiveSource { VOICE, CAMERA, SCREEN }
+
 internal object LiveCall {
+    var source by mutableStateOf(LiveSource.VOICE)
+    var switchSource by mutableStateOf<((LiveSource, Intent?, Boolean) -> Unit)?>(null)
+    var photo: ((ByteArray) -> Boolean)? = null
     var ticket by mutableStateOf<String?>(null)
     var status by mutableStateOf("")
     var caption by mutableStateOf("")
@@ -30,7 +35,7 @@ internal object LiveCall {
     var muted by mutableStateOf(false)
     var paused by mutableStateOf(false)
     @Volatile var cameraSink: ((ByteArray) -> Unit)? = null
-    var cameraMode by mutableStateOf(false)
+    val cameraMode get() = source == LiveSource.CAMERA
     var control: ((String) -> Unit)? = null
     fun end() {
         cameraSink = null
@@ -49,7 +54,7 @@ class ScreenReviewService : Service() {
     private val pointer by lazy { LivePointer(this) }
     private var projection: MediaProjection? = null
     private var display: VirtualDisplay? = null
-    private var reader: ImageReader? = null
+    @Volatile private var reader: ImageReader? = null
     @Volatile private var audio: LiveDuplex? = null
     private var ticket: String? = null
     @Volatile private var socket: WebSocket? = null
@@ -64,10 +69,14 @@ class ScreenReviewService : Service() {
     private val lock = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = finish("Screen locked. Session ended.")
     }
-    private val callback = object : MediaProjection.Callback() {
-        override fun onStop() = finish("Sharing stopped.")
+    private var primary = Color.WHITE
+    private var accent = Color.WHITE
+    private var still = false
+    private var callback: MediaProjection.Callback? = null
+    private fun observer(owner: MediaProjection) = object : MediaProjection.Callback() {
+        override fun onStop() { if (projection === owner) finish("Sharing stopped.") }
         override fun onCapturedContentResize(width: Int, height: Int) {
-            if (!ended && display != null && width > 0 && height > 0)
+            if (projection === owner && !ended && display != null && width > 0 && height > 0)
                 runCatching { attach(width, height) }.onFailure { finish("Screen size changed. Start a new session.") }
         }
     }
@@ -98,16 +107,10 @@ class ScreenReviewService : Service() {
             check(allowed())
             registerReceiver(lock, IntentFilter(Intent.ACTION_SCREEN_OFF), Context.RECEIVER_NOT_EXPORTED)
             receiverAdded = true
-            if (cameraMode) {
-                LiveCall.cameraSink = { jpeg -> if (ready && !pause) send(true, jpeg) }
-            } else if (!voiceOnly) {
-                val grant = requireNotNull(intent.getParcelableExtra("grant", Intent::class.java))
-                val manager = requireNotNull(getSystemService(MediaProjectionManager::class.java))
-                projection = requireNotNull(manager.getMediaProjection(Activity.RESULT_OK, grant))
-                projection?.registerCallback(callback, main)
-                frames.start()
-                if (intent.getBooleanExtra("pointer", false)) pointer.show(intent.getIntExtra("primary", 0xffffab7b.toInt()), intent.getIntExtra("accent", 0xffffab7b.toInt()))
-            }
+            primary = intent.getIntExtra("primary", Color.WHITE)
+            accent = intent.getIntExtra("accent", Color.WHITE)
+            still = intent.getBooleanExtra("still", false)
+            if (!voiceOnly) openSource(intent.getParcelableExtra("grant", Intent::class.java), intent.getBooleanExtra("pointer", false))
             LiveCall.status = "Connecting to Gemini Live…"
             main.postDelayed({ if (!ready) finish("Gemini Live did not connect.") }, 20000)
             main.postDelayed({ finish("Three-minute session limit reached.") }, 180000)
@@ -119,6 +122,59 @@ class ScreenReviewService : Service() {
             }
         } catch (_: Exception) { finish("Unable to share. Check microphone, notification and screen access.") }
         return START_NOT_STICKY
+    }
+
+    private fun releaseSource() {
+        pause = true
+        generation++
+        LiveCall.cameraSink = null
+        pointer.remove()
+        val previous = projection
+        projection = null
+        callback?.let { runCatching { previous?.unregisterCallback(it) } }
+        callback = null
+        runCatching { display?.release() }
+        display = null
+        val previousReader = reader
+        reader = null
+        runCatching { previousReader?.close() }
+        runCatching { previous?.stop() }
+    }
+
+    private fun openSource(grant: Intent?, bubble: Boolean) {
+        if (cameraMode) {
+            LiveCall.cameraSink = { jpeg -> if (ready && !pause) send(true, jpeg) }
+        } else if (!voiceOnly) {
+            val manager = requireNotNull(getSystemService(MediaProjectionManager::class.java))
+            val owner = requireNotNull(manager.getMediaProjection(Activity.RESULT_OK, requireNotNull(grant)))
+            projection = owner
+            val listener = observer(owner)
+            callback = listener
+            owner.registerCallback(listener, main)
+            if (!frames.isAlive) frames.start()
+            if (bubble) pointer.show(primary, accent, still)
+            if (ready) startFrames()
+        }
+    }
+
+    private fun startFrames() {
+        val bounds = requireNotNull(getSystemService(WindowManager::class.java)).maximumWindowMetrics.bounds
+        attach(bounds.width(), bounds.height())
+    }
+
+    private fun changeSource(next: LiveSource, grant: Intent?, bubble: Boolean) {
+        if (!ready || ended || ticket != LiveCall.ticket || next == LiveCall.source) return
+        runCatching {
+            check(allowed())
+            releaseSource()
+            cameraMode = next == LiveSource.CAMERA
+            voiceOnly = next == LiveSource.VOICE
+            LiveCall.source = next
+            pause = false
+            LiveCall.paused = false
+            notifyCall()
+            openSource(grant, bubble)
+        }.onFailure { finish("Could not switch sharing. Call ended.") }
     }
 
     private fun allowed() = !ended && !networkPolicy.offline &&
@@ -170,7 +226,7 @@ class ScreenReviewService : Service() {
             try {
                 source.acquireLatestImage()?.use { image ->
                     val now = SystemClock.elapsedRealtime()
-                    if (now < after || !ready || pause || !allowed()) return@use
+                    if (reader !== source || now < after || !ready || pause || !allowed()) return@use
                     val token = generation
                     after = now + 1050
                     val plane = image.planes.first()
@@ -182,7 +238,7 @@ class ScreenReviewService : Service() {
                         val canvas = Canvas(frame)
                         val ink = Paint(Paint.ANTI_ALIAS_FLAG)
                         pointer.point?.let { (x,y) ->
-                            ink.color = Color.rgb(255, 171, 123)
+                            ink.color = accent
                             ink.strokeWidth = 5f
                             ink.style = Paint.Style.STROKE
                             canvas.drawCircle(x*w, y*h, minOf(w,h)*.04f, ink)
@@ -193,7 +249,7 @@ class ScreenReviewService : Service() {
                         canvas.drawRect(0f, h*.94f, w.toFloat(), h.toFloat(), ink)
                         val bytes = ByteArrayOutputStream()
                         check(frame.compress(Bitmap.CompressFormat.JPEG, 70, bytes))
-                        if (token == generation && !pause && currentFrame(SystemClock.elapsedRealtime(), now))
+                        if (reader === source && token == generation && !pause && currentFrame(SystemClock.elapsedRealtime(), now))
                             send(true, bytes.toByteArray(), token)
                     } finally { frame.recycle() }
                 }
@@ -207,14 +263,17 @@ class ScreenReviewService : Service() {
         old?.close()
     }
 
-    private fun send(video: Boolean, bytes: ByteArray, token: Int = generation) {
-        if (!allowed()) { main.post { finish("Screen locked or offline.") }; return }
-        val ws = socket ?: return
-        if (!ready || (video && (pause || token != generation)) || (!video && audio?.muted != false)) return
+    private fun send(video: Boolean, bytes: ByteArray, token: Int = generation): Boolean {
+        if (!allowed()) { main.post { finish("Screen locked or offline.") }; return false }
+        val ws = socket ?: return false
+        if (!ready || (video && (pause || token != generation)) || (!video && audio?.muted != false)) return false
         val packet = LiveWire.packet(video, bytes)
-        if (ended || (video && (pause || token != generation)) || (!video && audio?.muted != false)) return
-        if (ws.queueSize() > 512000 || !ws.send(packet))
+        if (ended || (video && (pause || token != generation)) || (!video && audio?.muted != false)) return false
+        if (ws.queueSize() > 512000 || !ws.send(packet)) {
             main.post { finish("Connection too slow. Session stopped.") }
+            return false
+        }
+        return true
     }
 
     private fun connect(key: String) {
@@ -241,10 +300,9 @@ class ScreenReviewService : Service() {
                             duplex.muted = LiveCall.muted
                             duplex.start { send(false, it) }
                             ready = true
-                            if (!cameraMode && !voiceOnly) {
-                                val bounds = requireNotNull(getSystemService(WindowManager::class.java)).maximumWindowMetrics.bounds
-                                attach(bounds.width(), bounds.height())
-                            }
+                            if (!cameraMode && !voiceOnly) startFrames()
+                            LiveCall.switchSource = ::changeSource
+                            LiveCall.photo = { bytes -> ready && voiceOnly && send(true, bytes) }
                             LiveCall.status = "Live with Gemini"
                         } catch (_: Exception) { finish("Microphone or playback unavailable.") }
                     }
@@ -286,15 +344,13 @@ class ScreenReviewService : Service() {
         socket?.cancel()
         socket = null
         runCatching { audio?.close() }
-        if (started) pointer.remove()
-        runCatching { projection?.unregisterCallback(callback) }
-        runCatching { display?.release() }
-        runCatching { reader?.close() }
-        runCatching { projection?.stop() }
+        if (started) releaseSource()
         if (receiverAdded) runCatching { unregisterReceiver(lock) }
         if (frames.isAlive) frames.quitSafely()
         if (started && LiveCall.ticket == ticket) {
             LiveCall.cameraSink = null
+            LiveCall.switchSource = null
+            LiveCall.photo = null
             LiveCall.control = null
             LiveCall.ticket = null
             LiveCall.status = message

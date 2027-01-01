@@ -74,7 +74,10 @@ internal class LiveDuplex(private val context: Context, private val failed: () -
                     }
                     val n = mic.read(data, 0, data.size)
                     check(n > 0)
-                    if (!closed && !muted) send(data.copyOf(n))
+                    if (!closed && !muted) {
+                        LiveMeter.listen(data, n)
+                        send(data.copyOf(n))
+                    }
                 }
             } catch (_: Exception) { if (!closed) failed() }
         }
@@ -105,17 +108,28 @@ internal class LiveDuplex(private val context: Context, private val failed: () -
 
 
 internal object LiveMeter {
-    @Volatile private var level = 0f
-    @Volatile private var at = 0L
-    fun clear() { level = 0f }
-    fun sample(bytes: ByteArray, start: Int, count: Int) {
-        var energy = 0.0
-        for (i in start until (start + count - 1) step 2) {
-            val v = (bytes[i].toInt() and 255) or (bytes[i + 1].toInt() shl 8)
-            energy += v.toDouble() * v
-        }
-        level = (kotlin.math.sqrt(energy / maxOf(1, count / 2)) / 5500).toFloat().coerceAtMost(1f)
-        at = android.os.SystemClock.uptimeMillis()
+    @Volatile private var speaker = 0f
+    @Volatile private var mic = 0f
+    @Volatile private var spokenAt = 0L
+    @Volatile private var heardAt = 0L
+    fun clear() { speaker = 0f; mic = 0f }
+    fun listen(bytes: ByteArray, count: Int) {
+        mic = pcmStrength(bytes, 0, count)
+        heardAt = android.os.SystemClock.uptimeMillis()
     }
-    fun read(now: Long) = if (now - at < 130) level else 0f
+    fun sample(bytes: ByteArray, start: Int, count: Int) {
+        speaker = pcmStrength(bytes, start, count)
+        spokenAt = android.os.SystemClock.uptimeMillis()
+    }
+    fun read(now: Long) = maxOf(if (now - spokenAt < 150) speaker else 0f,
+        if (now - heardAt < 130) mic * .72f else 0f)
+}
+
+internal fun pcmStrength(bytes: ByteArray, start: Int, count: Int): Float {
+    var energy = 0.0
+    for (i in start until (start + count - 1) step 2) {
+        val v = (bytes[i].toInt() and 255) or (bytes[i + 1].toInt() shl 8)
+        energy += v.toDouble() * v
+    }
+    return (kotlin.math.sqrt(energy / maxOf(1, count / 2)) / 5500).toFloat().coerceAtMost(1f)
 }

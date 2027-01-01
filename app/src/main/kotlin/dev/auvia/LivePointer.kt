@@ -13,11 +13,11 @@ internal class LivePointer(private val context: Context) {
     @Volatile var point: Pair<Float, Float>? = null
         private set
 
-    fun show(primary: Int, accent: Int) {
+    fun show(primary: Int, accent: Int, still: Boolean) {
         check(Settings.canDrawOverlays(context))
         val tide = LiveTide()
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(255, 171, 123)
+            color = accent
             style = Paint.Style.STROKE
             strokeWidth = size * .075f
         }
@@ -35,10 +35,14 @@ internal class LivePointer(private val context: Context) {
             private var dx = 0f
             private var dy = 0f
             override fun onDraw(canvas: Canvas) {
-                tide.draw(canvas, width, height, primary, accent)
-                postInvalidateDelayed(33)
+                tide.draw(canvas, width, height, primary, accent, still, orb = true)
+                if (!still && android.animation.ValueAnimator.areAnimatorsEnabled()) postInvalidateOnAnimation()
                 canvas.drawCircle(width * .5f, height * .5f, width * .38f, paint)
-                val pos = IntArray(2)
+                updatePoint()
+            }
+            private val pos = IntArray(2)
+            private fun updatePoint() {
+                if (point != null && !moved) return
                 getLocationOnScreen(pos)
                 val bounds = wm.currentWindowMetrics.bounds
                 point = (pos[0] + width * .5f) / bounds.width() to (pos[1] + height * .5f) / bounds.height()
@@ -56,8 +60,9 @@ internal class LivePointer(private val context: Context) {
                         if (!moved && kotlin.math.hypot(event.rawX - downX, event.rawY - downY) <
                             ViewConfiguration.get(context).scaledTouchSlop) return true
                         moved = true
-                        params.x = (event.rawX - dx).toInt()
-                        params.y = (event.rawY - dy).toInt()
+                        val bounds = wm.currentWindowMetrics.bounds
+                        params.x = (event.rawX - dx).toInt().coerceIn(0, maxOf(0, bounds.width() - size))
+                        params.y = (event.rawY - dy).toInt().coerceIn(0, maxOf(0, bounds.height() - size))
                         wm.updateViewLayout(this, params)
                         invalidate()
                     }
@@ -79,50 +84,50 @@ internal class LivePointer(private val context: Context) {
 
 
 internal class LiveTide {
-    private val path = Path()
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var first = 0
+    private var second = 0
+    private var main: Shader? = null
+    private var tint: Shader? = null
     private var strength = 0f
+    private var last = 0L
 
-    fun draw(canvas: Canvas, w: Int, h: Int, primary: Int, accent: Int) {
-        val now = android.os.SystemClock.uptimeMillis()
-        val animate = android.animation.ValueAnimator.areAnimatorsEnabled()
-        val target = LiveMeter.read(now)
-        strength += (target - strength) * (if (target > strength) .48f else .17f)
-        val t = if (animate) now / 820.0 else 0.0
-        val radius = minOf(w, h) * .36f
-        canvas.save()
-        canvas.translate(w / 2f, h / 2f)
-        for (layer in 0..4) {
-            path.rewind()
-            val phase = t + layer * 1.16
-            for (i in 0..96) {
-                val a = i * Math.PI / 48
-                val ripple = kotlin.math.sin(3*a + phase) + .5*kotlin.math.cos(5*a - phase*1.7)
-                val r = radius * (.78 - layer*.092 + strength*.09 + ripple*(.04 + strength*.04))
-                if (i == 0) path.moveTo(r.toFloat(), 0f) else path.lineTo((r*kotlin.math.cos(a)).toFloat(), (r*kotlin.math.sin(a)).toFloat())
-            }
-            path.close()
-            ink.color = if (layer % 2 == 0) primary else accent
-            ink.alpha = 45 + 38*layer
-            canvas.drawPath(path, ink)
+    private fun glow(color: Int) = RadialGradient(0f, 0f, 1f,
+        color, color and 0x00ffffff, Shader.TileMode.CLAMP)
+
+    fun draw(canvas: Canvas, w: Int, h: Int, primary: Int, accent: Int, still: Boolean,
+             orb: Boolean = false, level: Float? = null, clock: Float? = null) {
+        if (w <= 0 || h <= 0) return
+        if (first != primary || second != accent || main == null) {
+            first = primary
+            second = accent
+            main = glow(primary)
+            tint = glow(accent)
         }
-        canvas.restore()
-        if (w > h && h > 0) {
-            for (layer in 0..2) {
-                path.rewind()
-                path.moveTo(0f, h.toFloat())
-                for (i in 0..80) {
-                    val x = i / 80f
-                    val wave = kotlin.math.sin(x*6.28 + t + layer*1.5)
-                    val y = .92 + .025*layer - (.04 + .09*strength)*wave
-                    path.lineTo(w*x, (h*y).toFloat())
-                }
-                path.lineTo(w.toFloat(), h.toFloat())
-                path.close()
-                ink.color = if (layer == 1) accent else primary
-                ink.alpha = 58
-                canvas.drawPath(path, ink)
-            }
+        val now = android.os.SystemClock.uptimeMillis()
+        val animate = !still && android.animation.ValueAnimator.areAnimatorsEnabled()
+        val target = if (animate) level ?: LiveMeter.read(now) else 0f
+        val dt = (now - last).coerceIn(1L, 80L)
+        last = now
+        val tau = if (target > strength) 54f else 210f
+        strength += (target - strength) * (1f - kotlin.math.exp(-dt.toFloat() / tau))
+        val t = if (animate) now / 900.0 else 0.0
+        val breath = (.5 + .5 * kotlin.math.sin(if (clock == null) t * 1.34 else clock * 2.0 * Math.PI)).toFloat()
+        for (i in 0..4) {
+            val phase = t * (1 + i * .12) + i * 1.5
+            val dx = kotlin.math.cos(phase).toFloat()
+            val dy = kotlin.math.sin(phase * 1.7).toFloat()
+            val x = if (orb) .5f + dx * .13f else .1f + .20f*i + dx*.11f
+            val y = if (orb) .5f + dy * .11f else 1f - (.04f + .16f * strength) * (1f + dy)
+            val rx = if (orb) .32f + .08f * breath else .44f
+            val ry = if (orb) rx else .32f + .18f * breath + .24f * strength + dy*.09f
+            canvas.save()
+            canvas.translate(w*x, h*y)
+            canvas.scale(w*rx, h*ry)
+            ink.shader = if (i % 2 == 0) main else tint
+            ink.alpha = (125 + 50*breath + 78*strength).toInt().coerceIn(0, 255)
+            canvas.drawCircle(0f, 0f, 1f, ink)
+            canvas.restore()
         }
     }
 }

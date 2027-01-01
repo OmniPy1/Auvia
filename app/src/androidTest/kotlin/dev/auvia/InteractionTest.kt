@@ -17,6 +17,26 @@ class InteractionTest {
         return vm
     }
 
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 34)
+    @Test fun liveSourceSelectionDoesNotStartCaptureOrChangeDraft() {
+        val vm = model()
+        ui.runOnIdle { vm.draft = "Keep this"; vm.livePanel = true }
+        ui.onNodeWithContentDescription("Call options").performClick()
+        ui.onNodeWithText("Follow theme colors").assertExists()
+        ui.onNodeWithContentDescription("Call options").performClick()
+        ui.onNodeWithText("Camera").performClick().assertIsSelected()
+        ui.onNodeWithText("Screen").performClick().assertIsSelected()
+        ui.onNodeWithText("Floating pointer").assertExists()
+        ui.onNodeWithText("Voice").performClick().assertIsSelected()
+        ui.onNodeWithText("Floating pointer").assertDoesNotExist()
+        ui.runOnIdle {
+            assertNull(LiveCall.ticket)
+            assertNull(LiveCall.cameraSink)
+            assertEquals("Keep this", vm.draft)
+            vm.livePanel = false
+        }
+    }
+
     @Test fun oneWaveformNeverOpensVoiceSetup() {
         val vm = model()
         ui.onAllNodesWithContentDescription("Talk to Auvia").assertCountEquals(1)
