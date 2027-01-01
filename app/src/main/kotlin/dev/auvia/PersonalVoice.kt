@@ -72,12 +72,29 @@ internal fun VoicePrefs.withoutPersonalVoice() = copy(
 )
 
 private val synthesisLock = Mutex()
+private var warmEngine: OfflineTts? = null
+private val cleanup = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+private var expiry: Job? = null
+
+private fun releaseEngine() {
+    warmEngine?.release()
+    warmEngine = null
+}
+internal suspend fun replaceReference(context: Context, value: String) = synthesisLock.withLock {
+    expiry?.cancel()
+    releaseEngine()
+    personalRecord(context).write(value)
+}
+internal fun clearPersonalCache() {
+    cleanup.launch { synthesisLock.withLock { expiry?.cancel(); releaseEngine() } }
+}
 internal suspend fun speakPersonal(context: Context, text: String, chunks: SendChannel<Pair<String, FloatArray>>) {
     synthesisLock.withLock {
         val bytes = Base64.getDecoder().decode(requireNotNull(personalRecord(context).read()))
         val sample = try { voiceReference(bytes) } finally { bytes.fill(0) }
         try {
-            val engine = personalEngine(context)
+            expiry?.cancel()
+            val engine = warmEngine ?: personalEngine(context).also { warmEngine = it }
             try {
                 check(engine.sampleRate() == 24000)
                 val config = GenerationConfig(referenceAudio = sample, referenceSampleRate = SAMPLE_RATE)
@@ -100,7 +117,15 @@ internal suspend fun speakPersonal(context: Context, text: String, chunks: SendC
                         chunks.send(part to result.samples)
                     }
                 }
-            } finally { engine.release() }
+            } catch (failure: Throwable) {
+                releaseEngine()
+                throw failure
+            } finally {
+                if (warmEngine != null) expiry = cleanup.launch {
+                    delay(30000)
+                    synthesisLock.withLock { ensureActive(); releaseEngine() }
+                }
+            }
         } finally { sample.fill(0f) }
     }
 }

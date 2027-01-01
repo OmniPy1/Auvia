@@ -249,6 +249,7 @@ class VoiceController(private val app: Application) {
 
     fun close() {
         stop()
+        clearPersonalCache()
         scope.cancel()
     }
 

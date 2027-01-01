@@ -1,7 +1,8 @@
 package dev.auvia
 
 import androidx.test.platform.app.InstrumentationRegistry
-import com.k2fsa.sherpa.onnx.GenerationConfig
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import org.junit.Test
 import org.junit.Assert.*
 
@@ -9,18 +10,30 @@ class PersonalSpeechTest {
     @Test fun offlineSynthesisWithSyntheticReference() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         check(isDisposableTestPackage(context.packageName))
-        val engine = personalEngine(context)
-        try {
-            assertEquals(24000,engine.sampleRate())
-            val sample = FloatArray(96000) { i -> if (i % 77 < 3) .15f else 0f }
-            var count = 0
-            val audio = engine.generateWithConfigAndCallback("Hello there.",
-                GenerationConfig(referenceAudio = sample, referenceSampleRate = 16000)) { pcm ->
-                count += pcm.size
-                1
+        runBlocking {
+            check(personalRecord(context).read() == null)
+            val sample = ByteArray(192000) { i -> if (i % 2 == 1 && (i/2) % 77 < 5) 21 else 0 }
+            try {
+                replaceReference(context, java.util.Base64.getEncoder().encodeToString(sample))
+                val chunks = Channel<Pair<String, FloatArray>>(1)
+                val task = launch(Dispatchers.Default) {
+                    try { speakPersonal(context, "Hello there.", chunks) } finally { chunks.close() }
+                }
+                var samples = 0
+                var peak = 0f
+                for ((_, data) in chunks) {
+                    samples += data.size
+                    for (v in data) {
+                        check(v.isFinite())
+                        peak = maxOf(peak, kotlin.math.abs(v))
+                    }
+                }
+                task.join()
+                assertTrue(samples > 0 && peak > 0f)
+            } finally {
+                replaceReference(context, "")
+                assertNull(personalRecord(context).read())
             }
-            assertTrue(count > 0 || audio.samples.isNotEmpty())
-            assertTrue(audio.samples.all { it.isFinite() })
-        } finally { engine.release() }
+        }
     }
 }

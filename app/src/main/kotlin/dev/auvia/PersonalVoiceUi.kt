@@ -27,6 +27,7 @@ internal fun PersonalVoiceControls(vm: AuviaModel, output: VoicePrefs, select: (
     val selected = output.voiceName == PERSONAL_VOICE
     val idle = vm.loaded && vm.foreground && !vm.busy && !vm.temporary && !vm.importing &&
         !voice.running && !voice.sessionVisible && LiveCall.ticket == null
+    DisposableEffect(Unit) { onDispose { if (voice.previewing) voice.stop() } }
     LaunchedEffect(Unit) {
         try { saved = vault.read() != null }
         catch (e: CancellationException) { throw e }
@@ -45,7 +46,7 @@ internal fun PersonalVoiceControls(vm: AuviaModel, output: VoicePrefs, select: (
                 try {
                     ensureActive()
                     check(vm.foreground && !vm.temporary)
-                    vault.write(Base64.getEncoder().encodeToString(data))
+                    replaceReference(context, Base64.getEncoder().encodeToString(data))
                     saved = true
                     message = "Saved on this device. Try a preview."
                 } finally { data.fill(0) }
@@ -106,7 +107,7 @@ internal fun PersonalVoiceControls(vm: AuviaModel, output: VoicePrefs, select: (
                     confirm = ""
                     if (!delete) capture() else scope.launch {
                         try {
-                            vault.write("")
+                            replaceReference(context, "")
                             saved = false
                             vm.update(vm.state.copy(voice = vm.state.voice.withoutPersonalVoice()))
                             message = "Recording deleted."
