@@ -559,7 +559,10 @@ fun VoiceControls(vm: AuviaModel) {
                 val custom = key != null && key in prefs.modelVoices
                 fun changeOutput(next: VoicePrefs) = apply(prefs.withOutput(if (custom) key else null, next))
                 val neural = SpeechPack.fromId(output.voiceName) != null
-                PersonalVoiceControls(vm, output, ::changeOutput)
+                PersonalVoiceControls(vm, output) { next ->
+                    apply(prefs.withOutput(if (custom) key else null, next)
+                        .copy(personalTone = next.personalTone, readReplies = next.readReplies))
+                }
                 val available = voice.speakers
                 if (voice.installedPacks.isNotEmpty() || available.isNotEmpty() || output.voiceName.isNotEmpty()) {
                     val neuralStyles = SpeechPack.entries.reversed().filter { it in voice.installedPacks }

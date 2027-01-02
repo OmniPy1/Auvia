@@ -341,7 +341,13 @@ class VoiceController(private val app: Application) {
         }
     }
 
-    private fun readNeural(text: String, prefs: VoicePrefs, pack: SpeechPack?) {
+    internal fun previewPersonal(text: String, prefs: VoicePrefs, draft: ByteArray?, original: Boolean, onHeard: () -> Unit) {
+        readNeural(text, prefs, null, draft, original, onHeard)
+        previewing = running
+    }
+
+    private fun readNeural(text: String, prefs: VoicePrefs, pack: SpeechPack?,
+                           draft: ByteArray? = null, original: Boolean = false, onHeard: (() -> Unit)? = null) {
         stop()
         val id = prefs.voiceName.substringAfter(':')
         if (pack != null && (id !in NeuralVoice.ids || pack !in installedPacks)) {
@@ -354,7 +360,8 @@ class VoiceController(private val app: Application) {
         timeout(120000)
         neuralJob = scope.launch {
             try {
-                val rate = if (pack == null) 24000 else 44100
+                val rate = if (original) 16000 else if (pack == null) 24000 else 44100
+                val tone = PersonalTone(if (pack == null && !original) prefs.personalTone else 0)
                 val track = AudioTrack.Builder().setAudioAttributes(attributes)
                     .setAudioFormat(AudioFormat.Builder().setSampleRate(rate)
                         .setEncoding(AudioFormat.ENCODING_PCM_FLOAT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
@@ -363,6 +370,12 @@ class VoiceController(private val app: Application) {
                     .setTransferMode(AudioTrack.MODE_STREAM).build()
                 try {
                     player = track
+                    if (pack == null && !original && (prefs.pitch != 100 || prefs.speed != 100)) {
+                        track.playbackParams = PlaybackParams().allowDefaults()
+                            .setPitch(prefs.pitch.coerceIn(80, 120) / 100f)
+                            .setSpeed(prefs.speed.coerceIn(75, 130) / 100f)
+                            .setAudioFallbackMode(PlaybackParams.AUDIO_FALLBACK_MODE_FAIL)
+                    }
                     val queue = ArrayDeque<MeterClip>()
                     meter(track, session, queue)
                     // Bound lookahead so long responses never fill RAM with decoded audio.
@@ -371,7 +384,12 @@ class VoiceController(private val app: Application) {
                         launch(Dispatchers.Default) producer@{
                             try {
                                 if (pack == null) {
-                                    speakPersonal(app, text, chunks)
+                                    if (original) {
+                                        val bytes = draft?.copyOf() ?: java.util.Base64.getDecoder()
+                                            .decode(requireNotNull(personalRecord(app).read()))
+                                        try { chunks.send("" to voiceReference(bytes)) }
+                                        finally { bytes.fill(0) }
+                                    } else speakPersonal(app, text, chunks, draft)
                                     return@producer
                                 }
                                 val language = pack.outputLanguage(prefs.neuralLanguage)
@@ -390,6 +408,7 @@ class VoiceController(private val app: Application) {
                                 speaking = true
                                 armPlayback(track, session)
                             }
+                            tone.apply(samples)
                             queue.addLast(MeterClip(written, samples, phrase))
                             var start = 0
                             while (start < samples.size) {
@@ -405,6 +424,17 @@ class VoiceController(private val app: Application) {
                             }
                         }
                         check(written > 0)
+                        // Time stretching buffers a short tail. Feed silence to drain the last word.
+                        if (pack == null && !original && (prefs.pitch != 100 || prefs.speed != 100)) {
+                            val tail = FloatArray(rate / 5)
+                            var offset = 0
+                            while (offset < tail.size) {
+                                ensureActive()
+                                val n = track.write(tail, offset, tail.size - offset, AudioTrack.WRITE_NON_BLOCKING)
+                                check(n >= 0)
+                                if (n == 0) delay(15) else offset += n
+                            }
+                        }
                         while ((track.playbackHeadPosition.toLong() and 0xffffffffL) < written) delay(25)
                     }
                 } finally {
@@ -418,6 +448,7 @@ class VoiceController(private val app: Application) {
                     stop()
                     playbackCompleted = true
                     completedPlaybacks++
+                    onHeard?.invoke()
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

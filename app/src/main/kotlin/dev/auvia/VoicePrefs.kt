@@ -55,7 +55,8 @@ data class VoicePrefs(
     val pronunciations: Map<String, String> = emptyMap(),
     val neuralLanguage: String = "en",
     val replyGap: ReplyGap = ReplyGap.QUICK,
-    val unmeteredVoiceDownloads: Boolean = true
+    val unmeteredVoiceDownloads: Boolean = true,
+    val personalTone: Int = 0
 ) {
     init {
         require(speed in 50..200 && pitch in 70..130)
@@ -93,7 +94,7 @@ data class VoicePrefs(
     fun encode(): JSONObject = JSONObject()
         .put("voice", voiceName).put("input", inputTag).put("neuralLanguage", neuralLanguage)
         .put("speed", speed).put("pitch", pitch)
-        .put("readReplies", readReplies).put("visual", showVisual).put("look", look.name)
+        .put("personalTone", personalTone).put("readReplies", readReplies).put("visual", showVisual).put("look", look.name)
 
         .put("longPauses", longPauses).put("autoStop", autoStop)
         .put("liveTranscript", liveTranscript).put("soundEffects", soundEffects).put("voiceAutoSend", voiceAutoSend)
@@ -138,6 +139,7 @@ data class VoicePrefs(
             }.orEmpty(),
             neuralLanguage = json.optString("neuralLanguage").takeIf { it in studioVoiceLanguages } ?: "en",
             replyGap = ReplyGap.entries.firstOrNull { it.name == json.optString("replyGap") } ?: ReplyGap.QUICK,
+            personalTone = json.optInt("personalTone", 0).coerceIn(-50, 50),
             unmeteredVoiceDownloads = json.optBoolean("unmeteredVoiceDownloads", true)
         )
     }
