@@ -16,6 +16,8 @@ val testIdentity = if (candidateBuild && (testRun != null || testAttempt != null
 } else "262"
 val ownerStore = System.getenv("AUVIA_RELEASE_STORE")
 android {
+    // Compose layout tests launch an empty activity in the target process.
+    if (candidateBuild) sourceSets.getByName("release").manifest.srcFile("src/candidate/AndroidManifest.xml")
     sourceSets.getByName("main").assets.srcDir("build/personal-voice/assets")
     androidResources { noCompress += "onnx" }
     namespace = "dev.auvia"
